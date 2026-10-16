@@ -292,8 +292,12 @@ impl EngineAdapter for SglangAdapter {
             .lock()
             .await
             .observe(live("sglang_prompt_tokens_total"), now);
+        // The decode mean comes from the live gauge when it is present. The
+        // counter's running mean is the mean of completion-time deltas — a
+        // per-request token count, not a throughput — so it is only the
+        // fallback for a release with no `gen_throughput` gauge.
         let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) =
-            retained.mean_rates(gen_delta_tps, prompt_tokens_per_sec);
+            retained.mean_rates(tokens_per_sec, prompt_tokens_per_sec);
         let drafter = self.drafter_configured().await;
 
         Some(engine_metrics(
