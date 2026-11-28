@@ -184,8 +184,12 @@ const PROBE_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_mil
 
 /// The HTTP client detection probes candidates with (`detect_engines`): the
 /// engines' own 2 s request timeout, and `PROBE_CONNECT_TIMEOUT` to connect.
+/// It keeps no idle connections: probes run every 5 s, and vLLM's uvicorn
+/// closes a keep-alive connection after exactly 5 s idle, so a pooled one is
+/// often reused just as the server drops it and the probe fails at once.
 pub fn probe_client() -> reqwest::Client {
     reqwest::Client::builder()
+        .pool_max_idle_per_host(0)
         .timeout(std::time::Duration::from_secs(2))
         .connect_timeout(PROBE_CONNECT_TIMEOUT)
         .build()
@@ -221,8 +225,8 @@ fn note_unverified_container(
         )
     };
     tracing::info!(
-        "{} container {} (image {}, network {}) did not answer as {} on {}{untried}; it is \
-         not shown until it does. If it is not still starting, the dashboard cannot reach it \
+        "{} container {} (image {}, network {}) did not answer as {} on {}{untried} this \
+         round; it is retried every detection round. If it is not still starting, the dashboard cannot reach it \
          there: publish its port, or configure it with --engine-url <url>. A dashboard in a \
          bridge-networked container reaches neither a container's IP on another network nor \
          a port published on the host's localhost: publish the port and point --engine-url \
@@ -2078,6 +2082,42 @@ async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every probe opens its own connection: a keep-alive server must see
+    /// one connection per request, never a pooled one reused after the
+    /// server's idle timeout (vLLM closes at 5 s, detection runs every 5 s).
+    #[tokio::test]
+    async fn probe_client_opens_a_fresh_connection_per_request() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/health", listener.local_addr().unwrap());
+        let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = accepted.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 1024];
+                    // Keep-alive: answer every request, never close.
+                    while let Ok(n) = sock.read(&mut buf).await {
+                        if n == 0 {
+                            break;
+                        }
+                        let _ = sock
+                            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+                            .await;
+                    }
+                });
+            }
+        });
+
+        let client = probe_client();
+        for _ in 0..3 {
+            assert!(client.get(&url).send().await.unwrap().status().is_success());
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
 
     fn to_args(parts: &[&str]) -> Vec<OsString> {
         parts.iter().map(OsString::from).collect()
