@@ -70,8 +70,10 @@ engine no longer running.
 _Avoid_: metrics locked, unauthorized, auth error
 
 **Provider**:
-The organization that published a model, taken from its HuggingFace-style org
-prefix and used to pick the logo beside it. Not a synonym for engine — one engine
+The Hugging Face organization (or user) owning the repo the engine loaded —
+read from the engine's launch, never from the name it serves the model under —
+whose Hugging Face avatar is the mark beside the model. A model with no known
+repo has no provider. Not a synonym for engine — one engine
 serves models from many providers, though the older
 `SPARK_DASHBOARD_PROVIDER_API_KEY` flag uses the word that way.
 _Avoid_: vendor, org, publisher
