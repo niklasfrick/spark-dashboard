@@ -7,6 +7,8 @@
 use super::common::EngineHttp;
 use super::{ModelInfo, ModelMetadataError, ModelResolution};
 use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
@@ -18,6 +20,13 @@ pub(crate) struct ModelResolver {
     /// `/v1/models` returns a bare slug without the HF-style `Provider/`
     /// prefix — see `resolve` for the precedence rules.
     served_model: Option<String>,
+    /// The HF repo the launch command line loaded (`--model`, `--model-path`,
+    /// positional `serve`) — never a `--served-model-name`. Where the model's
+    /// avatar comes from (`hf_org_of`).
+    pub(crate) hf_repo: Option<String>,
+    /// Whether `/v1/models` `data[0].root` names the loaded repo when the
+    /// launch is unknown. vLLM only: SGLang's `root` is its served name.
+    pub(crate) root_is_repo: bool,
     /// Cached HuggingFace model metadata. Once successfully fetched, this
     /// lives for the lifetime of the adapter (model params and quantization
     /// do not change at runtime).
@@ -32,6 +41,8 @@ impl ModelResolver {
     pub(crate) fn new(served_model: Option<String>) -> Self {
         Self {
             served_model,
+            hf_repo: None,
+            root_is_repo: false,
             hf_model_cache: Mutex::new(None),
             last_hf_error: Mutex::new(None),
         }
@@ -48,11 +59,16 @@ impl ModelResolver {
         // an auth-gated deployment answers 401/403 here while `/metrics`
         // keeps working, and that rejection must reach the operator instead
         // of silently degrading to the command-line fallback (issue #90).
+        // `data[0].root`: the repo the engine loaded, whatever it serves it as.
+        let mut root = None;
         let reply = match http.get("/v1/models").send().await {
             Ok(resp) if resp.status().is_success() => {
                 match resp.json::<OpenAIModelsResponse>().await {
                     Ok(models) => match models.data.first() {
-                        Some(m) => ModelsEndpointReply::Resolved(m.id.clone()),
+                        Some(m) => {
+                            root = m.root.clone();
+                            ModelsEndpointReply::Resolved(m.id.clone())
+                        }
                         None => ModelsEndpointReply::Empty,
                     },
                     Err(e) => {
@@ -110,10 +126,17 @@ impl ModelResolver {
 
         // Try HF enrichment — fetch_hf_model_info caches successes and
         // throttles retries internally.
-        let model = match self.fetch_hf_model_info(http.endpoint(), &name).await {
+        let mut model = match self.fetch_hf_model_info(http.endpoint(), &name).await {
             Some(enriched) => enriched,
             None => ModelInfo::named(name),
         };
+        // The avatar's owner is the repo the launch loaded, never the served
+        // name: a `--served-model-name a/b` must not pick `a`'s avatar.
+        model.hf_org = self
+            .hf_repo
+            .as_deref()
+            .or(root.as_deref().filter(|_| self.root_is_repo))
+            .and_then(hf_org_of);
 
         ModelResolution {
             model: Some(model),
@@ -306,13 +329,13 @@ async fn fetch_hf_model_info(
     let model_type = hf.config.as_ref().and_then(|c| c.model_type.clone());
 
     let result = ModelInfo {
-        name: model_id.to_string(),
         parameter_size,
         quantization,
         precision,
         tensor_type,
         model_type,
         pipeline_tag: hf.pipeline_tag,
+        ..ModelInfo::named(model_id)
     };
 
     *cache.lock().await = Some(result.clone());
@@ -376,6 +399,129 @@ fn normalize_model_id(id: &str) -> String {
     }
 
     id.to_string()
+}
+
+/// The HF organization (or user) that owns the repo `id` names: `org` of
+/// `org/name`, after `normalize_model_id` maps a hub-cache path back to its
+/// repo id. `None` for a bare name, a filesystem path, or an `org` that is not
+/// a valid HF name (it goes into a URL path).
+pub(crate) fn hf_org_of(id: &str) -> Option<String> {
+    let id = normalize_model_id(id);
+    if id.starts_with(['/', '.', '~']) {
+        return None;
+    }
+    let (org, name) = id.split_once('/')?;
+    let valid_org = !org.is_empty()
+        && org
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    (valid_org && !name.is_empty() && !name.contains('/')).then(|| org.to_string())
+}
+
+/// Every org's avatar looked up so far — a hit or a miss, for the process
+/// lifetime (avatars change rarely, and a restart re-reads them) — and the
+/// orgs being looked up or cooling down after a failed lookup.
+pub(crate) struct AvatarCache {
+    base: String,
+    orgs: std::sync::Mutex<HashMap<String, AvatarState>>,
+}
+
+enum AvatarState {
+    /// A hit, or a miss (`None`): never asked again.
+    Known(Option<String>),
+    /// A lookup is running; the next poll after it ends reads its result.
+    InFlight,
+    /// The last lookup failed at this instant: retried after `HF_RETRY_COOLDOWN`.
+    Failed(Instant),
+}
+
+/// Never Hugging Face from a test: the discard port refuses at once.
+const HF_BASE: &str = if cfg!(test) {
+    "http://127.0.0.1:9"
+} else {
+    "https://huggingface.co"
+};
+
+/// Shared by every engine: one lookup per org.
+pub(crate) static HF_AVATARS: LazyLock<Arc<AvatarCache>> =
+    LazyLock::new(|| Arc::new(AvatarCache::new(HF_BASE)));
+
+impl AvatarCache {
+    pub(crate) fn new(base: &str) -> Self {
+        Self {
+            base: base.to_string(),
+            orgs: std::sync::Mutex::default(),
+        }
+    }
+
+    /// The avatar URL of HF org (or user) `org`, `None` when it has none or it
+    /// is not known yet. Never waits on the network: an org neither known,
+    /// nor in flight, nor cooling down starts one lookup in the background.
+    pub(crate) fn avatar(self: &Arc<Self>, org: &str) -> Option<String> {
+        let mut orgs = self.orgs.lock().unwrap_or_else(|e| e.into_inner());
+        let failed_before = match orgs.get(org) {
+            Some(AvatarState::Known(avatar)) => return avatar.clone(),
+            Some(AvatarState::InFlight) => return None,
+            Some(AvatarState::Failed(when)) if when.elapsed() < HF_RETRY_COOLDOWN => return None,
+            Some(AvatarState::Failed(_)) => true,
+            None => false,
+        };
+        orgs.insert(org.to_string(), AvatarState::InFlight);
+        let (cache, org) = (Arc::clone(self), org.to_string());
+        tokio::spawn(async move {
+            let state = match lookup_avatar(&cache.base, &org).await {
+                Ok(avatar) => {
+                    tracing::debug!(org, avatar = ?avatar, "Looked up HF avatar");
+                    AvatarState::Known(avatar)
+                }
+                // Warn once per org: an offline host fails every cooldown.
+                Err(error) if failed_before => {
+                    tracing::debug!(org, %error, "HF avatar lookup failed again");
+                    AvatarState::Failed(Instant::now())
+                }
+                Err(error) => {
+                    tracing::warn!(org, %error, "HF avatar lookup failed");
+                    AvatarState::Failed(Instant::now())
+                }
+            };
+            cache
+                .orgs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(org, state);
+        });
+        None
+    }
+}
+
+/// `GET {base}/api/organizations/{org}/avatar`, then `/api/users/…` on a 404.
+/// A 404 from both is an org without an avatar, as is a JSON answer whose
+/// `avatarUrl` is null, missing or not `https://`. Anything else — a 401/403,
+/// another status, no answer, a body that is not JSON — is an error, to retry.
+async fn lookup_avatar(base: &str, org: &str) -> Result<Option<String>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .map_err(|e| e.to_string())?;
+    for kind in ["organizations", "users"] {
+        let resp = client
+            .get(format!("{base}/api/{kind}/{org}/avatar"))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        match resp.status().as_u16() {
+            200..=299 => {
+                let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+                return Ok(body["avatarUrl"]
+                    .as_str()
+                    .filter(|u| u.starts_with("https://"))
+                    .map(str::to_string));
+            }
+            404 => {}
+            status => return Err(format!("{kind} answered {status}")),
+        }
+    }
+    Ok(None)
 }
 
 /// HuggingFace returns these statuses when a model id isn't publicly
@@ -452,6 +598,8 @@ struct OpenAIModelsResponse {
 #[derive(Deserialize)]
 struct OpenAIModel {
     id: String,
+    #[serde(default)]
+    root: Option<String>,
 }
 
 /// Response shape for GET https://huggingface.co/api/models/{model_id}
@@ -635,13 +783,8 @@ mod tests {
     async fn hf_cache_serves_only_the_id_it_was_filled_from() {
         let resolver = ModelResolver::new(None);
         *resolver.hf_model_cache.lock().await = Some(ModelInfo {
-            name: "google/gemma-4-31B-it".into(),
             parameter_size: Some("31.0B params".into()),
-            quantization: None,
-            precision: None,
-            tensor_type: None,
-            model_type: None,
-            pipeline_tag: None,
+            ..ModelInfo::named("google/gemma-4-31B-it")
         });
         *resolver.last_hf_error.lock().await = Some(Instant::now());
 
@@ -661,6 +804,220 @@ mod tests {
             miss.is_none(),
             "a different id must not be renamed to the stale cache entry"
         );
+    }
+
+    #[test]
+    fn hf_org_of_reads_the_owner_of_a_repo_id_only() {
+        assert_eq!(hf_org_of("Qwen/Qwen3-8B").as_deref(), Some("Qwen"));
+        assert_eq!(
+            hf_org_of(
+                "/root/.cache/huggingface/hub/models--unsloth--Qwen3-GGUF/snapshots/abc/q.gguf"
+            )
+            .as_deref(),
+            Some("unsloth"),
+            "a hub-cache path names its repo"
+        );
+        assert_eq!(
+            hf_org_of("bartowski/Qwen3-8B-GGUF:Q4_K_M").as_deref(),
+            Some("bartowski")
+        );
+        for not_a_repo in [
+            "my-alias",
+            "/models/x.gguf",
+            "./models/x",
+            "~/m/x",
+            "a/b/c",
+            "a b/c",
+            "/x",
+        ] {
+            assert_eq!(hf_org_of(not_a_repo), None, "{not_a_repo}");
+        }
+    }
+
+    /// The avatar's owner is the repo the launch loaded: a served name with a
+    /// `/` does not win over it, vLLM's `data[0].root` stands in when the
+    /// launch is unknown, SGLang's (its served name) never does, and a served
+    /// name alone names nobody. Inside the HF cooldown, so the enrichment
+    /// cannot reach the network.
+    #[tokio::test]
+    async fn hf_org_comes_from_the_loaded_repo_never_the_served_name() {
+        use super::super::test_server::TestServer;
+        const ROOT_QWEN: &str =
+            r#"{"data":[{"id":"team/alias","root":"/hub/models--Qwen--Qwen3-8B/snapshots/abc"}]}"#;
+        let cases = [
+            (
+                Some("meta-llama/Llama-3.1-8B"),
+                true,
+                r#"{"data":[{"id":"team/alias"}]}"#,
+                Some("meta-llama"),
+            ),
+            (None, true, ROOT_QWEN, Some("Qwen")),
+            // SGLang: `root` is `--served-model-name`, not a repo.
+            (
+                None,
+                false,
+                r#"{"data":[{"id":"team/alias","root":"team/alias"}]}"#,
+                None,
+            ),
+            (None, false, ROOT_QWEN, None),
+            (None, true, r#"{"data":[{"id":"team/alias"}]}"#, None),
+        ];
+        for (repo, root_is_repo, body, org) in cases {
+            let server = TestServer::start(move |_| (200, body.to_string())).await;
+            let mut resolver = ModelResolver::new(None);
+            resolver.hf_repo = repo.map(str::to_string);
+            resolver.root_is_repo = root_is_repo;
+            *resolver.last_hf_error.lock().await = Some(Instant::now());
+            let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
+            let model = resolver.resolve(&http).await.model.expect("a model");
+            assert_eq!(model.name, "team/alias", "display name unchanged");
+            assert_eq!(model.hf_org.as_deref(), org, "{body}");
+        }
+    }
+
+    /// Organizations first, then users on a 404; a 404 from both is a miss.
+    #[tokio::test]
+    async fn avatar_lookup_falls_back_to_users_on_a_404() {
+        use super::super::test_server::TestServer;
+        let server = TestServer::start(|request| match request.path.as_str() {
+            "/api/organizations/Qwen/avatar" => (
+                200,
+                r#"{"avatarUrl":"https://cdn-avatars.huggingface.co/q.png"}"#.into(),
+            ),
+            "/api/users/bartowski/avatar" => (
+                200,
+                r#"{"avatarUrl":"https://cdn-avatars.huggingface.co/b.png"}"#.into(),
+            ),
+            _ => (404, r#"{"error":"Not found"}"#.into()),
+        })
+        .await;
+        assert_eq!(
+            lookup_avatar(&server.url, "Qwen").await,
+            Ok(Some("https://cdn-avatars.huggingface.co/q.png".into()))
+        );
+        assert_eq!(
+            lookup_avatar(&server.url, "bartowski").await,
+            Ok(Some("https://cdn-avatars.huggingface.co/b.png".into()))
+        );
+        assert_eq!(lookup_avatar(&server.url, "nobody").await, Ok(None));
+        let paths: Vec<_> = server.requests().into_iter().map(|r| r.path).collect();
+        assert_eq!(
+            paths,
+            [
+                "/api/organizations/Qwen/avatar",
+                "/api/organizations/bartowski/avatar",
+                "/api/users/bartowski/avatar",
+                "/api/organizations/nobody/avatar",
+                "/api/users/nobody/avatar",
+            ]
+        );
+    }
+
+    /// A JSON answer without an `https://` avatar is a miss; a 401/403, any
+    /// other status, or a body that is not JSON is an error to retry.
+    #[tokio::test]
+    async fn avatar_lookup_misses_without_an_https_url_and_fails_otherwise() {
+        use super::super::test_server::TestServer;
+        for body in [
+            r#"{"avatarUrl":null}"#,
+            r#"{}"#,
+            r#"{"avatarUrl":"http://cdn-avatars.huggingface.co/q.png"}"#,
+            r#"{"avatarUrl":"javascript:alert(1)"}"#,
+            r#"{"avatarUrl":7}"#,
+        ] {
+            let server = TestServer::start(move |_| (200, body.into())).await;
+            assert_eq!(lookup_avatar(&server.url, "org").await, Ok(None), "{body}");
+        }
+        for (status, body) in [
+            (200, "<html>portal</html>"),
+            (401, ""),
+            (403, ""),
+            (503, ""),
+        ] {
+            let server = TestServer::start(move |_| (status, body.into())).await;
+            assert!(
+                lookup_avatar(&server.url, "org").await.is_err(),
+                "{status} {body}"
+            );
+            assert_eq!(server.requests().len(), 1, "no users fallback on {status}");
+        }
+    }
+
+    /// Wait for the background lookup of `org` to land in `cache`.
+    async fn settled(cache: &AvatarCache, org: &str) {
+        for _ in 0..500 {
+            let in_flight = matches!(
+                cache.orgs.lock().unwrap().get(org),
+                Some(AvatarState::InFlight)
+            );
+            if !in_flight {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("{org} still in flight");
+    }
+
+    /// The cache never waits on the network: an unknown org answers `None`
+    /// and starts one lookup, asks made while it runs start none, and the
+    /// result — a hit or a miss — answers every later ask.
+    #[tokio::test]
+    async fn avatar_cache_looks_each_org_up_once_in_the_background() {
+        use super::super::test_server::TestServer;
+        let server = TestServer::start_delayed(|request| match request.path.as_str() {
+            "/api/organizations/Qwen/avatar" => (
+                200,
+                r#"{"avatarUrl":"https://cdn-avatars.huggingface.co/q.png"}"#.into(),
+                Duration::from_millis(100),
+            ),
+            _ => (404, String::new(), Duration::ZERO),
+        })
+        .await;
+        let cache = Arc::new(AvatarCache::new(&server.url));
+        assert_eq!(cache.avatar("Qwen"), None, "not known yet");
+        assert_eq!(cache.avatar("Qwen"), None, "in flight");
+        settled(&cache, "Qwen").await;
+        cache.avatar("nobody");
+        settled(&cache, "nobody").await;
+        for _ in 0..2 {
+            assert_eq!(
+                cache.avatar("Qwen").as_deref(),
+                Some("https://cdn-avatars.huggingface.co/q.png")
+            );
+            assert_eq!(cache.avatar("nobody"), None);
+        }
+        assert_eq!(server.requests().len(), 3, "one lookup per org");
+    }
+
+    /// A failure is not cached as a miss: it cools down that org alone, and
+    /// once the cooldown has passed the org is looked up again.
+    #[tokio::test]
+    async fn avatar_failure_cools_down_its_own_org_only() {
+        use super::super::test_server::TestServer;
+        let server = TestServer::start(|request| match request.path.as_str() {
+            "/api/organizations/bad/avatar" => (503, String::new()),
+            _ => (
+                200,
+                r#"{"avatarUrl":"https://cdn-avatars.huggingface.co/q.png"}"#.into(),
+            ),
+        })
+        .await;
+        let cache = Arc::new(AvatarCache::new(&server.url));
+        cache.avatar("bad");
+        settled(&cache, "bad").await;
+        cache.avatar("Qwen");
+        settled(&cache, "Qwen").await;
+        assert!(cache.avatar("Qwen").is_some(), "another org is not held up");
+        assert_eq!(cache.avatar("bad"), None);
+        assert_eq!(server.requests().len(), 2, "bad is cooling down");
+
+        cache.orgs.lock().unwrap().insert(
+            "bad".into(),
+            AvatarState::Failed(Instant::now() - HF_RETRY_COOLDOWN),
+        );
+        cache.avatar("bad");
+        settled(&cache, "bad").await;
+        assert_eq!(server.requests().len(), 3, "asked again after the cooldown");
     }
 
     #[test]

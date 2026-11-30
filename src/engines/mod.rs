@@ -204,6 +204,12 @@ pub struct ModelInfo {
     pub tensor_type: Option<String>,
     pub model_type: Option<String>,
     pub pipeline_tag: Option<String>,
+    /// The HF organization (or user) owning the repo the engine loaded — from
+    /// its launch, never its served name. `None` when no HF repo is known.
+    pub hf_org: Option<String>,
+    /// `hf_org`'s avatar picture on Hugging Face's CDN; `None` when it has
+    /// none or it could not be read.
+    pub avatar_url: Option<String>,
 }
 
 impl ModelInfo {
@@ -218,6 +224,8 @@ impl ModelInfo {
             tensor_type: None,
             model_type: None,
             pipeline_tag: None,
+            hf_org: None,
+            avatar_url: None,
         }
     }
 }
@@ -245,6 +253,11 @@ pub struct LoadedModel {
     /// When the engine unloads the model if it stays idle, RFC 3339 exactly as
     /// the engine wrote it; `None` when it gives no time.
     pub expires_at: Option<String>,
+    /// The HF organization of a model pulled from Hugging Face
+    /// (`hf.co/org/repo:tag`); `None` for a library model (`qwen3:8b`).
+    pub hf_org: Option<String>,
+    /// `hf_org`'s avatar URL, as on `ModelInfo`.
+    pub avatar_url: Option<String>,
 }
 
 /// Tail-latency percentiles in milliseconds, derived from a Prometheus
@@ -630,6 +643,8 @@ pub struct EngineState {
     /// Docker container id captured at detection time (Linux Docker scan only).
     /// Forwarded into each `EngineSnapshot` for the log viewer to consume.
     pub container_id: Option<String>,
+    /// Where the models' HF avatars are read from.
+    pub avatars: Arc<model_info::AvatarCache>,
 }
 
 impl EngineState {
@@ -647,6 +662,7 @@ impl EngineState {
             model_attempted_at: None,
             pids: Vec::new(),
             container_id: None,
+            avatars: Arc::clone(&model_info::HF_AVATARS),
         }
     }
 
@@ -813,7 +829,16 @@ impl EngineState {
             self.adapter.refresh_loaded_models().await;
         }
 
-        self.snapshot(status, model, metrics)
+        let mut snapshot = self.snapshot(status, model, metrics);
+        // Read from the cache only: a lookup it starts lands on a later poll.
+        let avatar = |org: &Option<String>| org.as_deref().and_then(|o| self.avatars.avatar(o));
+        if let Some(model) = snapshot.model.as_mut() {
+            model.avatar_url = avatar(&model.hf_org);
+        }
+        for model in snapshot.loaded_models.iter_mut().flatten() {
+            model.avatar_url = avatar(&model.hf_org);
+        }
+        snapshot
     }
 
     /// Returns true when the engine has been in Stopped state for longer than
@@ -933,21 +958,23 @@ pub fn create_adapter(
     endpoint: String,
     client: reqwest::Client,
     model_hint: Option<String>,
+    hf_repo: Option<String>,
     api_key: Option<String>,
 ) -> Box<dyn EngineAdapter> {
     match engine_type {
-        EngineType::Vllm => Box::new(vllm::VllmAdapter::new(
-            client, endpoint, model_hint, api_key,
-        )),
-        EngineType::Sglang => Box::new(sglang::SglangAdapter::new(
-            client, endpoint, model_hint, api_key,
-        )),
+        EngineType::Vllm => Box::new(
+            vllm::VllmAdapter::new(client, endpoint, model_hint, api_key).with_hf_repo(hf_repo),
+        ),
+        EngineType::Sglang => Box::new(
+            sglang::SglangAdapter::new(client, endpoint, model_hint, api_key).with_hf_repo(hf_repo),
+        ),
         // Ollama names no model on its command line; what it has loaded comes
         // from its own API.
         EngineType::Ollama => Box::new(ollama::OllamaAdapter::new(client, endpoint, api_key)),
-        EngineType::LlamaCpp => Box::new(llamacpp::LlamaCppAdapter::new(
-            client, endpoint, model_hint, api_key,
-        )),
+        EngineType::LlamaCpp => Box::new(
+            llamacpp::LlamaCppAdapter::new(client, endpoint, model_hint, api_key)
+                .with_hf_repo(hf_repo),
+        ),
     }
 }
 
@@ -1090,6 +1117,7 @@ pub async fn engine_collector_loop(
             ov.endpoint.clone(),
             client.clone(),
             None,
+            None,
             ov.api_key.clone(),
         );
         let key = (ov.engine_type.clone(), ov.endpoint.clone());
@@ -1137,6 +1165,7 @@ pub async fn engine_collector_loop(
                         d.endpoint.clone(),
                         client.clone(),
                         d.served_model.clone(),
+                        d.hf_repo.clone(),
                         api_keys.resolve(&d.endpoint),
                     );
                     tracing::info!(
@@ -1261,15 +1290,7 @@ mod tests {
     }
 
     fn model(name: &str) -> ModelInfo {
-        ModelInfo {
-            name: name.to_string(),
-            parameter_size: None,
-            quantization: None,
-            precision: None,
-            tensor_type: None,
-            model_type: None,
-            pipeline_tag: None,
-        }
+        ModelInfo::named(name)
     }
 
     /// A fetch that resolved cleanly from the engine's own endpoint.
@@ -1501,6 +1522,7 @@ mod tests {
                 reqwest::Client::new(),
                 None,
                 None,
+                None,
             );
             engine_map.insert(
                 (EngineType::Vllm, server.url),
@@ -1521,6 +1543,75 @@ mod tests {
             took < Duration::from_secs(6),
             "one hung engine's timeouts, not the sum of both: {took:?}"
         );
+    }
+
+    /// `create_adapter` hands each engine the repo its launch loaded, and the
+    /// poll fills each model's avatar from the cache: absent on the first
+    /// poll, which starts the lookup, present on a later one. Ollama's
+    /// `hf.co/` models get theirs the same way. One server plays the engines
+    /// and Hugging Face; the bare served name keeps the model-info
+    /// enrichment off the network.
+    #[tokio::test]
+    async fn the_poll_fills_each_models_avatar_from_the_cache() {
+        use test_server::TestServer;
+        const AVATAR: &str = "https://cdn-avatars.huggingface.co/q.png";
+        let server = TestServer::start(|request| match request.path.as_str() {
+            "/api/organizations/Qwen/avatar" => (200, format!(r#"{{"avatarUrl":"{AVATAR}"}}"#)),
+            "/api/version" => (200, r#"{"version":"0.12.0"}"#.into()),
+            "/api/ps" => (
+                200,
+                r#"{"models":[{"name":"hf.co/Qwen/Qwen3-8B-GGUF:Q4_K_M"}]}"#.into(),
+            ),
+            "/v1/models" => (200, r#"{"data":[{"id":"alias"}]}"#.into()),
+            "/props" | "/models" => (404, String::new()),
+            path if path.starts_with("/api/") => (404, String::new()),
+            _ => (200, String::new()),
+        })
+        .await;
+        let avatars = Arc::new(model_info::AvatarCache::new(&server.url));
+        for engine_type in [
+            EngineType::Vllm,
+            EngineType::Sglang,
+            EngineType::LlamaCpp,
+            EngineType::Ollama,
+        ] {
+            let adapter = create_adapter(
+                engine_type.clone(),
+                server.url.clone(),
+                reqwest::Client::new(),
+                Some("alias".into()),
+                Some("Qwen/Qwen3-8B".into()),
+                None,
+            );
+            let mut state = EngineState::new(adapter, DeploymentMode::Native);
+            state.avatars = avatars.clone();
+            let orgs_and_avatars = |snapshot: &EngineSnapshot| match &snapshot.loaded_models {
+                Some(models) => (models[0].hf_org.clone(), models[0].avatar_url.clone()),
+                None => {
+                    let model = snapshot.model.as_ref().expect("a model");
+                    (model.hf_org.clone(), model.avatar_url.clone())
+                }
+            };
+            let mut seen = orgs_and_avatars(&state.poll().await);
+            assert_eq!(seen.0.as_deref(), Some("Qwen"), "{engine_type:?}");
+            if engine_type == EngineType::Vllm {
+                assert_eq!(seen.1, None, "the first poll only starts the lookup");
+            }
+            for _ in 0..200 {
+                if seen.1.is_some() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                seen = orgs_and_avatars(&state.poll().await);
+            }
+            assert_eq!(seen.1.as_deref(), Some(AVATAR), "{engine_type:?}");
+        }
+        let avatar_asks = server
+            .requests()
+            .iter()
+            .filter(|r| r.path.ends_with("/avatar"))
+            .count();
+        assert_eq!(avatar_asks, 1, "one lookup for the org every engine shares");
     }
 
     #[test]
@@ -1623,6 +1714,7 @@ mod tests {
             endpoint: endpoint.to_string(),
             deployment_mode: DeploymentMode::Docker,
             served_model: None,
+            hf_repo: None,
             pids: vec![42],
             container_id: container_id.map(str::to_string),
             fallback_endpoints: others.iter().map(|e| e.to_string()).collect(),
@@ -1725,9 +1817,17 @@ mod tests {
             "http://a:8000".into(),
             client.clone(),
             None,
+            None,
             Some("k".into()),
         );
-        let _without = create_adapter(EngineType::Vllm, "http://a:8000".into(), client, None, None);
+        let _without = create_adapter(
+            EngineType::Vllm,
+            "http://a:8000".into(),
+            client,
+            None,
+            None,
+            None,
+        );
     }
 
     /// The wire name of each group. Exhaustive on purpose: a new group does not

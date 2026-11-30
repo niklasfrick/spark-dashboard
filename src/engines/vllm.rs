@@ -47,9 +47,12 @@ impl VllmAdapter {
         served_model: Option<String>,
         api_key: Option<String>,
     ) -> Self {
+        let mut model = ModelResolver::new(served_model);
+        // vLLM's `/v1/models` `root` is the repo it loaded.
+        model.root_is_repo = true;
         Self {
             http: EngineHttp::new(client, endpoint, api_key),
-            model: ModelResolver::new(served_model),
+            model,
             gen_rate: Mutex::default(),
             prompt_rate: Mutex::default(),
             prev_spec_decode: Mutex::new(None),
@@ -58,6 +61,12 @@ impl VllmAdapter {
                 WARMUP_TRIGGER_KEY,
             )),
         }
+    }
+
+    /// The adapter for a launch that loaded HF repo `hf_repo`.
+    pub fn with_hf_repo(mut self, hf_repo: Option<String>) -> Self {
+        self.model.hf_repo = hf_repo;
+        self
     }
 }
 
