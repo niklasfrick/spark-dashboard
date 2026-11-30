@@ -16,6 +16,12 @@ pub struct DetectedEngine {
     /// fallback when `/v1/models` returns a bare slug without the HF-style
     /// `Provider/` prefix that the operator actually started the server with.
     pub served_model: Option<String>,
+    /// The Hugging Face repo the launch loaded, whatever it serves it as:
+    /// vLLM's `--model`/`serve <id>`, SGLang's `--model-path`/`--model`/
+    /// `serve <id>` (never `--served-model-name`), llama.cpp's `-hf` repo
+    /// without its `:quant`, or its hub-cache `-m` path. Where the model's
+    /// avatar comes from; the display name stays `served_model`'s.
+    pub hf_repo: Option<String>,
     /// Host-namespace PIDs belonging to this engine: the detected process and
     /// its descendants (native scan), or every process `docker top` reports
     /// for the container. Matched against NVML's per-device compute-process
@@ -366,6 +372,10 @@ fn join_on_endpoint(candidates: &mut Vec<DetectedEngine>, candidate: DetectedEng
     if container_names_model || existing.served_model.is_none() {
         existing.served_model = candidate.served_model;
     }
+    // One server, one repo: either view's will do.
+    if existing.hf_repo.is_none() {
+        existing.hf_repo = candidate.hf_repo;
+    }
     if candidate.deployment_mode == DeploymentMode::Docker {
         existing.deployment_mode = DeploymentMode::Docker;
     }
@@ -430,8 +440,13 @@ fn absorb_container_processes(
         if !c.pids.is_empty() {
             return true;
         }
-        if container.served_model.is_none() && c.engine_type == container.engine_type {
-            container.served_model = c.served_model.take();
+        if c.engine_type == container.engine_type {
+            if container.served_model.is_none() {
+                container.served_model = c.served_model.take();
+            }
+            if container.hf_repo.is_none() {
+                container.hf_repo = c.hf_repo.take();
+            }
         }
         false
     });
@@ -544,6 +559,22 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         // container with its environment too (`llamacpp_launch`).
         EngineType::LlamaCpp => {
             llamacpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None).served_model()
+        }
+    }
+}
+
+/// The HF repo named on a pre-joined command line (`DetectedEngine::hf_repo`).
+#[cfg(any(target_os = "linux", test))]
+fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
+    match engine_type {
+        EngineType::Vllm => parse_model_from_command_str(cmd),
+        EngineType::Sglang => sglang_model_arg(
+            &cmd.split_whitespace().collect::<Vec<_>>(),
+            &SGLANG_REPO_FLAGS,
+        ),
+        EngineType::Ollama => None,
+        EngineType::LlamaCpp => {
+            llamacpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None).hf_repo_id()
         }
     }
 }
@@ -1023,6 +1054,19 @@ impl LlamaCppLaunch {
             .map(str::to_string)
     }
 
+    /// The HF repo it loaded: `-hf`'s without the `:quant` suffix, else a
+    /// `-m` path into the HF hub cache (`…/models--Org--Repo/…`). `None` for
+    /// a plain local GGUF, whatever its alias.
+    fn hf_repo_id(&self) -> Option<String> {
+        let hf_repo = self
+            .hf_repo
+            .as_deref()
+            .map(|repo| repo.split_once(':').map_or(repo, |(repo, _quant)| repo));
+        hf_repo
+            .or(self.model.as_deref().filter(|m| m.contains("models--")))
+            .map(str::to_string)
+    }
+
     /// Where it listens over TCP: the first TCP address of its `--host`,
     /// and its `--port` — or, naming none, `default_ports`, to be tried in
     /// order. `None` when the launch names no TCP port to reach: a server
@@ -1297,7 +1341,7 @@ fn engines_from_processes(
         let Some(engine_type) = engine_type else {
             continue;
         };
-        let (endpoint, fallback_endpoints, served_model) = match engine_type {
+        let (endpoint, fallback_endpoints, served_model, hf_repo) = match engine_type {
             EngineType::Ollama => {
                 let value = env_of(pid, "OLLAMA_HOST");
                 if value.is_err() {
@@ -1310,7 +1354,7 @@ fn engines_from_processes(
                     host.endpoint()
                 );
                 // Ollama loads models on demand; none is named at launch.
-                (host.endpoint(), Vec::new(), None)
+                (host.endpoint(), Vec::new(), None, None)
             }
             EngineType::LlamaCpp => {
                 let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
@@ -1324,18 +1368,28 @@ fn engines_from_processes(
                     continue;
                 };
                 let (endpoint, fallback_endpoints) = listen.endpoints();
-                (endpoint, fallback_endpoints, launch.served_model())
+                (
+                    endpoint,
+                    fallback_endpoints,
+                    launch.served_model(),
+                    launch.hf_repo_id(),
+                )
             }
             EngineType::Vllm | EngineType::Sglang => {
                 let default_endpoint = format!("http://localhost:{}", default_port(&engine_type));
                 let endpoint =
                     parse_endpoint_from_args(cmd, &default_endpoint).unwrap_or(default_endpoint);
-                let served_model = if engine_type == EngineType::Vllm {
-                    parse_model_from_args(cmd)
+                let (served_model, hf_repo) = if engine_type == EngineType::Vllm {
+                    let model = parse_model_from_args(cmd);
+                    (model.clone(), model)
                 } else {
-                    parse_sglang_model_from_args(cmd)
+                    let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
+                    (
+                        parse_sglang_model_from_args(cmd),
+                        sglang_model_arg(&args, &SGLANG_REPO_FLAGS),
+                    )
                 };
-                (endpoint, Vec::new(), served_model)
+                (endpoint, Vec::new(), served_model, hf_repo)
             }
         };
         match seen_endpoints.get(&(engine_type.clone(), endpoint.clone())) {
@@ -1347,6 +1401,7 @@ fn engines_from_processes(
                     endpoint,
                     deployment_mode: DeploymentMode::Native,
                     served_model,
+                    hf_repo,
                     pids: vec![pid],
                     container_id: None,
                     fallback_endpoints,
@@ -1632,10 +1687,22 @@ fn parse_sglang_model_from_args(args: &[OsString]) -> Option<String> {
     parse_sglang_model_parts(&args)
 }
 
+/// The flags SGLang names its model by, in the order the served-model hint
+/// prefers them.
+const SGLANG_MODEL_FLAGS: [&str; 3] = ["--model-path", "--model", "--served-model-name"];
+
+/// The flags naming the HF repo SGLang loads: never `--served-model-name`.
+const SGLANG_REPO_FLAGS: [&str; 2] = ["--model-path", "--model"];
+
 /// Shared by the OsString and pre-joined-string forms.
 fn parse_sglang_model_parts<S: AsRef<str>>(args: &[S]) -> Option<String> {
-    let flags = ["--model-path", "--model", "--served-model-name"];
-    for flag in flags {
+    sglang_model_arg(args, &SGLANG_MODEL_FLAGS)
+}
+
+/// The value of the first of `flags` the launch gives, else its positional
+/// `serve <model>`.
+fn sglang_model_arg<S: AsRef<str>>(args: &[S], flags: &[&str]) -> Option<String> {
+    for &flag in flags {
         for (i, arg) in args.iter().enumerate() {
             let arg = arg.as_ref();
             if arg == flag {
@@ -1839,7 +1906,9 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
         };
         let env_var = |name: &str| env_var_in(env.iter().map(|e| e.as_bytes()), name);
 
-        let (endpoint, fallback_endpoints, served_model) = if engine_type == EngineType::Ollama {
+        let (endpoint, fallback_endpoints, served_model, hf_repo) = if engine_type
+            == EngineType::Ollama
+        {
             // Ollama listens where the container's OLLAMA_HOST says — the
             // image sets 0.0.0.0:11434 — and names no model at launch. Its
             // process list holds each loaded model's runner, `--port` and
@@ -1860,7 +1929,7 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                 );
                 continue;
             };
-            (endpoint, endpoints.collect(), None)
+            (endpoint, endpoints.collect(), None, None)
         } else if engine_type == EngineType::LlamaCpp {
             // llama-server listens where its command line says, else its
             // LLAMA_ARG_* environment — the official images set
@@ -1897,7 +1966,12 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                 );
                 continue;
             };
-            (endpoint, endpoints.collect(), launch.served_model())
+            (
+                endpoint,
+                endpoints.collect(),
+                launch.served_model(),
+                launch.hf_repo_id(),
+            )
         } else {
             // The port it listens on inside the container from its own
             // command string, else its process list (`listen_port`), else
@@ -1911,6 +1985,11 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                 commands
                     .iter()
                     .find_map(|c| parse_model_for(&engine_type, c))
+            });
+            let hf_repo = parse_repo_for(&engine_type, container_cmd).or_else(|| {
+                commands
+                    .iter()
+                    .find_map(|c| parse_repo_for(&engine_type, c))
             });
 
             // No `--port` in the command or the container's process list
@@ -1933,7 +2012,7 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                 );
                 continue;
             };
-            (endpoint, endpoints.collect(), served_model)
+            (endpoint, endpoints.collect(), served_model, hf_repo)
         };
         tracing::debug!(
             "Docker engine candidate: image={}, endpoint={}, then {:?}, model={:?}",
@@ -1947,6 +2026,7 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             endpoint,
             deployment_mode: DeploymentMode::Docker,
             served_model,
+            hf_repo,
             pids,
             container_id: container.id.clone(),
             fallback_endpoints,
@@ -2428,6 +2508,7 @@ mod tests {
             endpoint: endpoint.to_string(),
             deployment_mode: mode,
             served_model: None,
+            hf_repo: None,
             pids: pids.to_vec(),
             container_id: None,
             fallback_endpoints: Vec::new(),
@@ -3007,6 +3088,64 @@ mod tests {
             parse_model_for(&EngineType::Vllm, "vllm serve Qwen/Qwen3-8B").as_deref(),
             Some("Qwen/Qwen3-8B")
         );
+    }
+
+    /// The HF repo — the avatar's owner — is what the launch loaded, never
+    /// the name it serves it under: SGLang's `--served-model-name` alone
+    /// names no repo, and llama.cpp's alias does not hide its `-hf` repo
+    /// (without the `:quant`) or its hub-cache `-m` path. A plain GGUF path
+    /// names none.
+    #[test]
+    fn the_hf_repo_is_what_the_launch_loaded_not_what_it_serves() {
+        let repo = |engine: EngineType, cmd: &str| parse_repo_for(&engine, cmd);
+        assert_eq!(
+            repo(
+                EngineType::Vllm,
+                "vllm serve Qwen/Qwen3-8B --served-model-name team/alias"
+            )
+            .as_deref(),
+            Some("Qwen/Qwen3-8B")
+        );
+        assert_eq!(
+            repo(
+                EngineType::Sglang,
+                "sglang serve --served-model-name team/alias --model-path meta-llama/Llama-3.1-8B"
+            )
+            .as_deref(),
+            Some("meta-llama/Llama-3.1-8B")
+        );
+        assert_eq!(
+            repo(
+                EngineType::Sglang,
+                "sglang serve --served-model-name team/alias"
+            ),
+            None
+        );
+        assert_eq!(
+            repo(EngineType::Sglang, "sglang serve Qwen/Qwen3-8B").as_deref(),
+            Some("Qwen/Qwen3-8B")
+        );
+
+        let alias = "llama-server -hf org/repo:Q4_K_M -a alias";
+        assert_eq!(
+            parse_model_for(&EngineType::LlamaCpp, alias).as_deref(),
+            Some("alias")
+        );
+        assert_eq!(
+            repo(EngineType::LlamaCpp, alias).as_deref(),
+            Some("org/repo")
+        );
+        let cached = "llama-server -m /hub/models--unsloth--Qwen3-GGUF/snapshots/abc/q.gguf";
+        assert_eq!(
+            repo(EngineType::LlamaCpp, cached).as_deref(),
+            Some("/hub/models--unsloth--Qwen3-GGUF/snapshots/abc/q.gguf"),
+            "a hub-cache path, de-mangled where the org is read (`hf_org_of`)"
+        );
+        assert_eq!(
+            repo(EngineType::LlamaCpp, "llama-server -m /models/q.gguf -a q"),
+            None
+        );
+        assert_eq!(repo(EngineType::Ollama, "ollama serve"), None);
     }
 
     #[test]
@@ -4652,6 +4791,7 @@ mod tests {
         let container = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("docker-env".into()),
+            hf_repo: None,
             container_id: Some("c0ffee".into()),
             ..candidate("http://localhost:18092", DeploymentMode::Docker, &[700])
         };
@@ -4735,12 +4875,14 @@ mod tests {
         let host_view = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("/models/qwen.gguf".into()),
+            hf_repo: None,
             fallback_endpoints: vec![llama.url.clone()],
             ..candidate(NOTHING_THERE, DeploymentMode::Native, &[500])
         };
         let container = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("docker-env".into()),
+            hf_repo: None,
             container_id: Some("c0ffee".into()),
             ..candidate(&llama.url, DeploymentMode::Docker, &[])
         };
@@ -4843,11 +4985,13 @@ mod tests {
         let host_view = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("/models/qwen2.5-1.5b-instruct-q4_k_m.gguf".into()),
+            hf_repo: None,
             ..candidate("http://localhost:8080", DeploymentMode::Native, &[500])
         };
         let container = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("qwen-small".into()),
+            hf_repo: None,
             container_id: Some("c0ffee".into()),
             ..candidate("http://localhost:8080", DeploymentMode::Docker, &[])
         };
@@ -4857,6 +5001,7 @@ mod tests {
 
         let unnamed = DetectedEngine {
             served_model: None,
+            hf_repo: None,
             ..container
         };
         assert_eq!(joined([&host_view, &unnamed]), host_view.served_model);

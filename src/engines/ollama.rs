@@ -10,6 +10,7 @@
 //! declares no metric group and reports server status and loaded models only.
 
 use super::common::EngineHttp;
+use super::model_info::hf_org_of;
 use super::{
     EngineAdapter, EngineMetrics, EngineStatus, EngineType, LoadedModel, MetricGroup,
     ModelResolution,
@@ -173,6 +174,9 @@ fn loaded_model(entry: PsModel) -> Option<LoadedModel> {
     let name = present(entry.name).or_else(|| present(entry.model))?;
     let details = entry.details.unwrap_or_default();
     let bytes = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok()).unwrap_or(0);
+    // Only a model pulled from Hugging Face names its repo; a library
+    // model (`qwen3:8b`) has no HF owner.
+    let hf_org = name.strip_prefix("hf.co/").and_then(hf_org_of);
     Some(LoadedModel {
         name,
         parameter_size: present(details.parameter_size),
@@ -184,6 +188,8 @@ fn loaded_model(entry: PsModel) -> Option<LoadedModel> {
             .and_then(|n| u32::try_from(n).ok())
             .filter(|&n| n > 0),
         expires_at: present(entry.expires_at).filter(|t| !is_zero_time(t)),
+        hf_org,
+        avatar_url: None,
     })
 }
 
@@ -418,6 +424,8 @@ mod tests {
             vram_bytes: 800_454_656,
             context_length: Some(2048),
             expires_at: Some("2026-10-16T10:54:20.322299928+02:00".into()),
+            hf_org: None,
+            avatar_url: None,
         }
     }
 
@@ -538,6 +546,25 @@ mod tests {
     #[test]
     fn a_loaded_model_carries_what_ollama_says_about_it() {
         assert_eq!(parse_ps(PS_LOADED), Some(vec![tinyllama()]));
+    }
+
+    /// Only a model pulled from Hugging Face (`hf.co/org/repo:tag`) has an
+    /// HF owner; a library model has none.
+    #[test]
+    fn only_a_hugging_face_model_names_an_hf_org() {
+        for (name, org) in [
+            ("hf.co/bartowski/Qwen3-8B-GGUF:Q4_K_M", Some("bartowski")),
+            ("qwen3:8b", None),
+            ("tinyllama:latest", None),
+        ] {
+            let ps = ps_loaded_with(|model| model["name"] = name.into());
+            let models = parse_ps(&ps).expect("a list");
+            assert_eq!(models[0].hf_org.as_deref(), org, "{name}");
+            assert_eq!(
+                models[0].avatar_url, None,
+                "filled from the avatar cache on poll"
+            );
+        }
     }
 
     /// Ollama lists the longest-lived model first, an order that reshuffles
@@ -707,6 +734,8 @@ mod tests {
                 "vram_bytes": 800454656u64,
                 "context_length": 2048,
                 "expires_at": "2026-10-16T10:54:20.322299928+02:00",
+                "hf_org": null,
+                "avatar_url": null,
             }])
         );
     }

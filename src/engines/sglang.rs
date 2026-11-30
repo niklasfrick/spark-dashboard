@@ -83,6 +83,12 @@ impl SglangAdapter {
         }
     }
 
+    /// The adapter for a launch that loaded HF repo `hf_repo`.
+    pub fn with_hf_repo(mut self, hf_repo: Option<String>) -> Self {
+        self.model.hf_repo = hf_repo;
+        self
+    }
+
     /// Whether the server is configured with a drafter, `None` while that is
     /// unknown. `/server_info` gathers every scheduler's internal state, so
     /// it is asked once rather than every poll — again a minute after a
