@@ -66,6 +66,8 @@ function engine(endpoint: string, status: EngineSnapshot['status'] = { type: 'Ru
       tensor_type: null,
       model_type: null,
       pipeline_tag: null,
+      hf_org: null,
+      avatar_url: null,
     },
     metrics: status.type === 'Running' ? ({ tokens_per_sec: TOKENS[endpoint] } as EngineMetrics) : null,
     recent_requests: [],

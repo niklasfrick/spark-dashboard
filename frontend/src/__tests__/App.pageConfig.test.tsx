@@ -61,6 +61,8 @@ function engine(endpoint: string, model: string, tokensPerSec: number): EngineSn
       tensor_type: null,
       model_type: null,
       pipeline_tag: null,
+      hf_org: null,
+      avatar_url: null,
     },
     metrics: { tokens_per_sec: tokensPerSec } as EngineMetrics,
     recent_requests: [],

@@ -17,7 +17,7 @@ import {
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 import { metricGroupOf } from '../lib/engineMetrics'
 import { LLAMA_CPP_GROUPS, SGLANG_GROUPS } from '../test/engineGroups'
-import { HF_QWEN, OLLAMA_ENDPOINT, TINYLLAMA, ollamaEngine } from '../test/ollama'
+import { HF_QWEN, OLLAMA_ENDPOINT, QWEN_AVATAR, TINYLLAMA, ollamaEngine } from '../test/ollama'
 import {
   METRIC_GROUPS,
   type EngineMetrics,
@@ -121,9 +121,14 @@ function engineMetrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
   }
 }
 
-/** A served model, identified by name alone; specs that care about the rest
- *  spread this and override what they need. */
-function modelNamed(name: string): ModelInfo {
+/** An organization's Hugging Face avatar, as the backend reports it. */
+const avatarOf = (org: string) => `https://cdn-avatars.huggingface.co/${org}.png`
+
+/** A served model, identified by name, loaded from a Hugging Face repo of
+ *  `org`, so it carries the org and its avatar as the backend
+ *  reports them. Specs that care about the rest spread this and override what
+ *  they need. */
+function modelNamed(name: string, org: string): ModelInfo {
   return {
     name,
     parameter_size: null,
@@ -132,6 +137,8 @@ function modelNamed(name: string): ModelInfo {
     tensor_type: null,
     model_type: null,
     pipeline_tag: null,
+    hf_org: org,
+    avatar_url: avatarOf(org),
   }
 }
 
@@ -144,7 +151,7 @@ function makeEngine(
     engine_type: 'Vllm',
     endpoint,
     status: { type: 'Running' },
-    model: modelNamed('Qwen/Qwen3-8B'),
+    model: modelNamed('Qwen/Qwen3-8B', 'Qwen'),
     metrics: engineMetrics(metricOverrides),
     recent_requests: [],
     deployment_mode: 'Native',
@@ -362,7 +369,7 @@ describe('the engine panels on a grid page', () => {
       makeSnapshot(1000, [
         makeEngine(ALPHA, {
           model: {
-            ...modelNamed('Qwen/Qwen3-8B'),
+            ...modelNamed('Qwen/Qwen3-8B', 'Qwen'),
             parameter_size: '8B',
             quantization: 'AWQ',
             precision: 'bf16',
@@ -445,7 +452,7 @@ describe('the engine panels on a grid page', () => {
     receive(
       makeSnapshot(1000, [
         makeEngine(ALPHA, {
-          model: modelNamed('google/gemma-4-31B-it'),
+          model: modelNamed('google/gemma-4-31B-it', 'google'),
           model_metadata_error: 'AuthRequired',
         }),
       ]),
@@ -523,7 +530,7 @@ describe('the engine panels on a grid page', () => {
         makeEngine(ALPHA, {}, { tokens_per_sec: 120, active_requests: 3, queued_requests: 1 }),
         makeEngine(
           BETA,
-          { model: modelNamed('meta-llama/Llama-3.1-8B') },
+          { model: modelNamed('meta-llama/Llama-3.1-8B', 'meta-llama') },
           { tokens_per_sec: 640, active_requests: 4, queued_requests: 2 },
         ),
       ]),
@@ -652,7 +659,7 @@ describe('the engine panels on a grid page', () => {
     receive(
       makeSnapshot(1000, [
         makeEngine(ALPHA, {}, { tokens_per_sec: 120 }),
-        makeEngine(BETA, { model: modelNamed('meta-llama/Llama-3.1-8B') }, { tokens_per_sec: 640 }),
+        makeEngine(BETA, { model: modelNamed('meta-llama/Llama-3.1-8B', 'meta-llama') }, { tokens_per_sec: 640 }),
       ]),
     )
 
@@ -674,11 +681,11 @@ describe('the engine panels on a grid page', () => {
     // two engines on localhost do not carry in their endpoints.
     expect(within(alpha).getByRole('img', { name: 'Qwen' })).toHaveAttribute(
       'src',
-      '/icons/providers/qwen.svg',
+      avatarOf('Qwen'),
     )
     expect(within(beta).getByRole('img', { name: 'meta-llama' })).toHaveAttribute(
       'src',
-      '/icons/providers/meta.svg',
+      avatarOf('meta-llama'),
     )
   })
 
@@ -712,7 +719,7 @@ describe('the engine panels on a grid page', () => {
       makeSnapshot(1000, [
         makeEngine(ALPHA),
         makeEngine(BETA, {
-          model: modelNamed('meta-llama/Llama-3.1-8B'),
+          model: modelNamed('meta-llama/Llama-3.1-8B', 'meta-llama'),
           model_metadata_error: 'AuthRequired',
         }),
       ]),
@@ -2053,7 +2060,7 @@ describe('an Ollama engine', () => {
     expect(within(panel).queryByRole('img')).not.toBeInTheDocument()
   })
 
-  it('marks the identity row only for a single model whose name spells out its provider', async () => {
+  it('marks the identity row only for a single model with an avatar', async () => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
         {
@@ -2071,7 +2078,7 @@ describe('an Ollama engine', () => {
     receive(makeSnapshot(1000, [makeEngine(ALPHA), ollamaEngine([HF_QWEN])]))
     expect(within(region('Ollama requests')).getByRole('img', { name: 'Qwen' })).toHaveAttribute(
       'src',
-      '/icons/providers/qwen.svg',
+      QWEN_AVATAR,
     )
 
     // tinyllama carries "llama" in its name and is still not Meta's.
@@ -2137,10 +2144,10 @@ describe('the Engine panel on an Ollama engine', () => {
       expect(within(tinyllama).getByText(fact), fact).toBeInTheDocument()
     }
 
-    // A row is marked when its name spells out a provider; tinyllama's does not.
+    // A row is marked when its model has an avatar; tinyllama, a library model, has none.
     expect(within(qwen).getByRole('img', { name: 'Qwen' })).toHaveAttribute(
       'src',
-      '/icons/providers/qwen.svg',
+      QWEN_AVATAR,
     )
     expect(within(tinyllama).queryByRole('img')).not.toBeInTheDocument()
     // The engine as a whole holds two providers' models, so it wears no mark:

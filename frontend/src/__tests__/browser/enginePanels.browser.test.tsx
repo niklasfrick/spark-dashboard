@@ -32,6 +32,8 @@ function engine(extra: Partial<EngineMetrics> = {}): EngineSnapshot {
       tensor_type: null,
       model_type: null,
       pipeline_tag: null,
+      hf_org: null,
+      avatar_url: null,
     },
     metrics: {
       tokens_per_sec: 120,

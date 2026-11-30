@@ -156,6 +156,8 @@ describe('engineModelLabel', () => {
     tensor_type: null,
     model_type: null,
     pipeline_tag: null,
+    hf_org: null,
+    avatar_url: null,
   })
 
   it('names a single-model engine by its model, without the organization prefix', () => {

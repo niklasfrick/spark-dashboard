@@ -143,6 +143,12 @@ export interface ModelInfo {
   tensor_type: string | null
   model_type: string | null
   pipeline_tag: string | null
+  /** The Hugging Face organization (or user) owning the repo the engine
+   *  loaded — from its launch, never its served name; null when unknown. */
+  hf_org: string | null
+  /** `hf_org`'s avatar picture on Hugging Face's CDN; null when it has none
+   *  or it could not be read. */
+  avatar_url: string | null
 }
 
 /** One model an engine that loads models on demand (Ollama) holds in memory
@@ -166,6 +172,11 @@ export interface LoadedModel {
   /** When the engine unloads the model if it stays idle, RFC 3339 as the
    *  engine served it; null when it does not say. */
   expires_at: string | null
+  /** The Hugging Face organization of a model pulled as
+   *  `hf.co/org/repo:tag`; null for a library model (`qwen3:8b`). */
+  hf_org: string | null
+  /** `hf_org`'s avatar URL, as on `ModelInfo`. */
+  avatar_url: string | null
 }
 
 /** Tail-latency percentiles in milliseconds, derived from a Prometheus

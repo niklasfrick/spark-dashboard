@@ -9,6 +9,9 @@ import type { EngineSnapshot, LoadedModel } from '@/types/metrics'
 /** Where an Ollama server listens unless `OLLAMA_HOST` says otherwise. */
 export const OLLAMA_ENDPOINT = 'http://localhost:11434'
 
+/** The Qwen organization's Hugging Face avatar, as the backend reports it. */
+export const QWEN_AVATAR = 'https://cdn-avatars.huggingface.co/v1/production/uploads/qwen.png'
+
 /**
  * tinyllama as a real Ollama 0.19.0 on a DGX Spark reported it from `/api/ps`
  * (`src/engines/fixtures/ollama_ps_loaded.json`), mapped field by field the
@@ -22,11 +25,13 @@ export const TINYLLAMA: LoadedModel = {
   vram_bytes: 800454656,
   context_length: 2048,
   expires_at: '2026-10-16T10:54:20.322299928+02:00',
+  hf_org: null,
+  avatar_url: null,
 }
 
 /**
  * A model pulled straight from Hugging Face, whose name carries its
- * organization — and, unlike tinyllama, only partly in VRAM. Not captured:
+ * organization — so the backend reports its org and avatar — and, unlike tinyllama, only partly in VRAM. Not captured:
  * the shape is the capture's, the values are the second model a spec needs.
  */
 export const HF_QWEN: LoadedModel = {
@@ -37,6 +42,8 @@ export const HF_QWEN: LoadedModel = {
   vram_bytes: 4 * 1024 ** 3,
   context_length: 4096,
   expires_at: null,
+  hf_org: 'Qwen',
+  avatar_url: QWEN_AVATAR,
 }
 
 /**

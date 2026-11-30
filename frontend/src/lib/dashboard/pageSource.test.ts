@@ -22,6 +22,8 @@ function engine(endpoint: string, model: string | null): EngineSnapshot {
           tensor_type: null,
           model_type: null,
           pipeline_tag: null,
+          hf_org: null,
+          avatar_url: null,
         }
       : null,
     metrics: null,

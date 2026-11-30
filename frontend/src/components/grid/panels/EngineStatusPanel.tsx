@@ -1,4 +1,4 @@
-import { engineProviderLogo, getNamespacedProviderLogo } from '@/lib/providerLogo'
+import { engineProviderLogo, modelAvatar } from '@/lib/providerLogo'
 import {
   NO_MODEL_LOADED,
   engineDisplayName,
@@ -139,15 +139,15 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
  * says when the engine will unload it. Drawn from the snapshot alone, so a
  * model loaded or unloaded shows on the next tick.
  *
- * Each row carries its own provider mark where the model's name spells one out
- * — the engine as a whole can hold several providers' models, which is why the
+ * Each row carries its own provider mark where the model has a Hugging Face
+ * avatar — the engine as a whole can hold several providers' models, which is why the
  * headline above wears a mark only for exactly one.
  */
 function LoadedModelList({ models }: { models: readonly LoadedModel[] }) {
   return (
     <ul aria-label="Loaded models" className="basis-full min-w-0 flex flex-col gap-1">
       {models.map((model) => {
-        const logo = getNamespacedProviderLogo(model.name)
+        const logo = modelAvatar(model)
         const contextLength = formatContextLength(model.context_length)
         return (
           <li
