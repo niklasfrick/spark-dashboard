@@ -9,30 +9,25 @@ import type { DeploymentMode } from '@/types/metrics'
  */
 
 /**
- * The provider mark: a white tile, because the logos are drawn for light
- * backgrounds and several are near-black on this one.
+ * The provider mark: the model's Hugging Face organization avatar, a square
+ * picture filling its rounded tile.
  *
- * A missing asset hides the tile rather than leaving a broken image — the
- * mapping recognizes more provider names than there are icon files shipped, so
- * an operator serving an unlisted model sees the name alone, not a gap.
+ * An avatar that fails to load hides itself rather than leaving a broken image,
+ * so an operator sees the name alone, not a gap.
  */
 export function ProviderMark({ logo, size = 'sm' }: { logo: ProviderLogo; size?: 'sm' | 'lg' }) {
   return (
-    <span
+    <img
+      src={logo.url}
+      alt={logo.alt}
+      referrerPolicy="no-referrer"
       className={`${
         size === 'lg' ? 'h-7 w-7' : 'h-4 w-4'
-      } shrink-0 rounded bg-white p-0.5 flex items-center justify-center ring-1 ring-white/[0.06]`}
-    >
-      <img
-        src={logo.url}
-        alt={logo.alt}
-        className="h-full w-full object-contain"
-        onError={(event) => {
-          const tile = event.currentTarget.parentElement
-          if (tile) tile.style.display = 'none'
-        }}
-      />
-    </span>
+      } shrink-0 rounded object-cover ring-1 ring-white/[0.06]`}
+      onError={(event) => {
+        event.currentTarget.style.display = 'none'
+      }}
+    />
   )
 }
 
@@ -45,7 +40,8 @@ export function EngineChip({ label, iconSrc }: { label: string; iconSrc?: string
           src={iconSrc}
           alt=""
           aria-hidden="true"
-          className="h-3 w-3 shrink-0 object-contain"
+          referrerPolicy="no-referrer"
+          className="h-3 w-3 shrink-0 rounded-sm object-contain"
           onError={(event) => {
             event.currentTarget.style.display = 'none'
           }}

@@ -1,6 +1,7 @@
 import {
   METRIC_GROUPS,
   type EngineMetrics,
+  type ModelInfo,
   type EngineSnapshot,
   type LatencyPercentiles,
   type MetricGroup,
@@ -8,13 +9,7 @@ import {
 import { contributesGroup, metricGroupOf, type NumericEngineMetric } from './engineMetrics'
 import { LATENCY_GROUPS } from './latencyMode'
 import { NO_MODEL_LOADED } from './format'
-import {
-  getNamespacedProviderLogo,
-  getProviderLogo,
-  modelNamespace,
-  providerPrefix,
-  type ProviderLogo,
-} from './providerLogo'
+import { modelAvatar, type ProviderLogo } from './providerLogo'
 
 /**
  * The metric groups whose combined figures are token-weighted means: the
@@ -311,26 +306,25 @@ function aggregatePercentiles(
  * "All Engines" header to show per-provider pill chips in place of a subtitle.
  */
 export interface ProviderGroup {
-  /** Null when the served model has no recognizable provider. */
+  /** The organization's Hugging Face avatar; null when it has none. */
   logo: ProviderLogo | null
-  /** Display label: resolved provider name, raw `Org/` prefix, or 'Unknown'. */
+  /** Display label: the Hugging Face organization as written, or 'Unknown'. */
   label: string
-  /** Stable React key — slug for resolved providers, fallback key otherwise. */
+  /** Stable React key. */
   key: string
   /** Count of running engines whose served model maps to this provider. */
   count: number
 }
 
 /**
- * Groups running engines by the provider of their served model. Providers
- * with no resolvable logo fall back to the raw `Org/` prefix or 'unknown'
- * so every running engine is still accounted for.
+ * Groups running engines by the Hugging Face organization owning the repo each
+ * loaded (`hf_org`). An engine whose repo is unknown falls under 'Unknown', so
+ * every running engine is still accounted for.
  *
  * An engine holding a list of models (Ollama) counts once too, on the
- * engine-level logo rule: one model is filed under the provider its name
- * spells out — never one guessed from a keyword — while an idle engine reads
- * as having no model loaded and one holding several as several models, since
- * no one provider is theirs.
+ * engine-level logo rule: one model is filed under its organization, while an
+ * idle engine reads as having no model loaded and one holding several as
+ * several models, since no one provider is theirs.
  */
 export function groupRunningByProvider(
   engines: readonly EngineSnapshot[],
@@ -362,20 +356,18 @@ function providerOf(engine: EngineSnapshot): Omit<ProviderGroup, 'count'> {
   if (loaded != null) {
     if (loaded.length === 0) return { key: 'no-model', label: NO_MODEL_LOADED, logo: null }
     if (loaded.length > 1) return { key: 'several-models', label: 'Multi-model', logo: null }
-    const [only] = loaded
-    return byProvider(getNamespacedProviderLogo(only.name), modelNamespace(only.name))
+    return byProvider(loaded[0])
   }
-
-  const name = engine.model?.name ?? null
-  return byProvider(getProviderLogo(name), providerPrefix(name))
+  return byProvider(engine.model)
 }
 
-/** A resolved provider by its mark; otherwise the organization as written, or
- *  'Unknown' when the name carries none. */
-function byProvider(logo: ProviderLogo | null, rawOrg: string | null): Omit<ProviderGroup, 'count'> {
-  if (logo) return { key: logo.slug, label: logo.alt, logo }
-  if (rawOrg) return { key: `raw:${rawOrg.toLowerCase()}`, label: rawOrg, logo: null }
-  return UNKNOWN_PROVIDER
+/** A model's organization as written, with its avatar; 'Unknown' without one. */
+function byProvider(
+  model: Pick<ModelInfo, 'hf_org' | 'avatar_url'> | null,
+): Omit<ProviderGroup, 'count'> {
+  const org = model?.hf_org
+  if (!org) return UNKNOWN_PROVIDER
+  return { key: `org:${org}`, label: org, logo: modelAvatar(model) }
 }
 
 export function aggregateEngines(engines: readonly EngineSnapshot[]): AggregateSnapshot {

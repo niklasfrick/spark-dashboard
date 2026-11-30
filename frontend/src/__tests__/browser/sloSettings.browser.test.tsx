@@ -95,6 +95,8 @@ function engine(endpoint: string, model: string): EngineSnapshot {
       tensor_type: null,
       model_type: null,
       pipeline_tag: null,
+      hf_org: null,
+      avatar_url: null,
     },
     metrics: engineMetrics(),
     recent_requests: [],

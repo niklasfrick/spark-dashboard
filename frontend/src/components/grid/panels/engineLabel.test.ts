@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HF_QWEN, TINYLLAMA, ollamaEngine } from '@/test/ollama'
+import { HF_QWEN, QWEN_AVATAR, TINYLLAMA, ollamaEngine } from '@/test/ollama'
 import type { EngineSnapshot } from '@/types/metrics'
 import { engineIdentity } from './engineLabel'
 
@@ -21,14 +21,14 @@ describe('engineIdentity for an Ollama engine', () => {
     })
   })
 
-  it('names the one model it holds, marked only when its name spells out a provider', () => {
+  it('names the one model it holds, marked only when it has an avatar', () => {
     expect(row(ollamaEngine([TINYLLAMA]))).toMatchObject({
       model: 'tinyllama:latest',
       logo: null,
     })
     expect(row(ollamaEngine([HF_QWEN]))).toMatchObject({
       model: 'Qwen3-8B-GGUF:Q4_K_M',
-      logo: { slug: 'qwen' },
+      logo: { url: QWEN_AVATAR, alt: 'Qwen' },
     })
   })
 
