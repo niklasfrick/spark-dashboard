@@ -1,4 +1,5 @@
 mod common;
+pub mod demo;
 pub mod detector;
 pub mod histogram;
 pub mod llamacpp;
@@ -1081,10 +1082,65 @@ fn apply_detections(
     clear_stale_pids(engine_map, &detected_keys);
 }
 
+/// What the collector tracks an engine under: its type and endpoint.
+type EngineKey = (EngineType, String);
+type EngineMap = HashMap<EngineKey, EngineState>;
+
+/// The engines the collector starts with, all pinned — detection cannot find
+/// them, so the grace period must not drop them: the `--engine-url` manual
+/// overrides (D-12), or under `--demo` (`demo_start`) the demo engines alone.
+/// A demo shows only simulated data, so it ignores the overrides.
+fn seed_engines(
+    overrides: &[EngineOverride],
+    client: &reqwest::Client,
+    demo_start: Option<Instant>,
+) -> (EngineMap, std::collections::HashSet<EngineKey>) {
+    let adapters = match demo_start {
+        Some(start) => {
+            if !overrides.is_empty() {
+                tracing::warn!(
+                    "--demo ignores the {} manual engine override(s) (--engine/--engine-url)",
+                    overrides.len()
+                );
+            }
+            demo::demo_adapters(start)
+        }
+        None => overrides
+            .iter()
+            .map(|ov| {
+                tracing::info!(
+                    "Manual engine override registered: {} at {}",
+                    ov.engine_type,
+                    ov.endpoint
+                );
+                create_adapter(
+                    ov.engine_type.clone(),
+                    ov.endpoint.clone(),
+                    client.clone(),
+                    None,
+                    None,
+                    ov.api_key.clone(),
+                )
+            })
+            .collect(),
+    };
+
+    let mut engine_map = HashMap::new();
+    let mut pinned = std::collections::HashSet::new();
+    for adapter in adapters {
+        let key = (adapter.engine_type(), adapter.endpoint().to_string());
+        pinned.insert(key.clone());
+        engine_map.insert(key, EngineState::new(adapter, DeploymentMode::Native));
+    }
+    (engine_map, pinned)
+}
+
 /// Runs the engine detection and metrics collection loop.
 ///
 /// This function is spawned as a background tokio task. It:
 /// 1. Detects engines every 5 seconds via process scan + Docker + API probe
+///    — except under `--demo` (`demo_start` set), whose engines are all
+///    seeded and which must show nothing real
 /// 2. Polls each active engine every 1 second for health + metrics
 /// 3. Resolves model info from `/v1/models` only on first success, then reuses
 ///    the cached value — re-resolving on engine restart or every 10 minutes
@@ -1095,6 +1151,7 @@ pub async fn engine_collector_loop(
     shared_snapshots: Arc<RwLock<Vec<EngineSnapshot>>>,
     overrides: Vec<EngineOverride>,
     api_keys: ApiKeyResolver,
+    demo_start: Option<Instant>,
 ) {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
@@ -1107,28 +1164,8 @@ pub async fn engine_collector_loop(
     let probe_client = detector::probe_client();
 
     let mut sys = sysinfo::System::new();
-    let mut engine_map: HashMap<(EngineType, String), EngineState> = HashMap::new();
-
-    // Seed manual overrides into the engine map at startup (D-12)
-    let mut pinned = std::collections::HashSet::new();
-    for ov in &overrides {
-        let adapter = create_adapter(
-            ov.engine_type.clone(),
-            ov.endpoint.clone(),
-            client.clone(),
-            None,
-            None,
-            ov.api_key.clone(),
-        );
-        let key = (ov.engine_type.clone(), ov.endpoint.clone());
-        pinned.insert(key.clone());
-        engine_map.insert(key, EngineState::new(adapter, DeploymentMode::Native));
-        tracing::info!(
-            "Manual engine override registered: {} at {}",
-            ov.engine_type,
-            ov.endpoint
-        );
-    }
+    let (mut engine_map, pinned) = seed_engines(&overrides, &client, demo_start);
+    let detect = demo_start.is_none();
 
     let mut detection_interval = tokio::time::interval(Duration::from_secs(5));
     let mut poll_interval = tokio::time::interval(Duration::from_secs(1));
@@ -1139,7 +1176,7 @@ pub async fn engine_collector_loop(
 
     loop {
         tokio::select! {
-            _ = detection_interval.tick() => {
+            _ = detection_interval.tick(), if detect => {
                 // Refresh process list for scanning
                 detector::refresh_process_table(&mut sys);
 
@@ -2265,5 +2302,81 @@ mod tests {
         let snapshot = state_reporting(BTreeSet::new()).snapshot(EngineStatus::Running, None, None);
         let json = serde_json::to_value(&snapshot).unwrap();
         assert_eq!(json["metric_groups"], serde_json::json!([]));
+    }
+
+    fn override_at(endpoint: &str) -> EngineOverride {
+        EngineOverride {
+            engine_type: EngineType::Sglang,
+            endpoint: endpoint.into(),
+            api_key: None,
+        }
+    }
+
+    fn sorted_keys<'a>(
+        keys: impl Iterator<Item = &'a (EngineType, String)>,
+    ) -> Vec<(String, String)> {
+        let mut keys: Vec<_> = keys.map(|(t, e)| (t.to_string(), e.clone())).collect();
+        keys.sort();
+        keys
+    }
+
+    fn demo_keys() -> Vec<(String, String)> {
+        vec![
+            ("Ollama".into(), "http://127.0.0.1:11434".into()),
+            ("vLLM".into(), "http://127.0.0.1:8000".into()),
+        ]
+    }
+
+    #[test]
+    fn without_demo_or_overrides_nothing_is_seeded() {
+        let (map, pinned) = seed_engines(&[], &reqwest::Client::new(), None);
+        assert!(map.is_empty() && pinned.is_empty());
+    }
+
+    #[test]
+    fn manual_overrides_are_seeded_and_pinned() {
+        let overrides = [override_at("http://10.0.0.5:30000")];
+        let (map, pinned) = seed_engines(&overrides, &reqwest::Client::new(), None);
+        let want = vec![("SGLang".to_string(), "http://10.0.0.5:30000".to_string())];
+        assert_eq!(sorted_keys(map.keys()), want);
+        assert_eq!(sorted_keys(pinned.iter()), want);
+    }
+
+    /// A demo shows its two engines alone, pinned like overrides, and the
+    /// overrides it was given are left out.
+    #[test]
+    fn a_demo_seeds_only_its_engines_pinned() {
+        for overrides in [vec![], vec![override_at("http://10.0.0.5:30000")]] {
+            let (map, pinned) =
+                seed_engines(&overrides, &reqwest::Client::new(), Some(Instant::now()));
+            assert_eq!(sorted_keys(map.keys()), demo_keys());
+            assert_eq!(sorted_keys(pinned.iter()), demo_keys());
+        }
+    }
+
+    /// The collector loop under `--demo` publishes the demo engines and
+    /// nothing else, its overrides left out.
+    #[tokio::test]
+    async fn the_demo_collector_publishes_only_the_demo_engines() {
+        let shared = Arc::new(RwLock::new(Vec::new()));
+        let task = tokio::spawn(engine_collector_loop(
+            shared.clone(),
+            vec![override_at("http://127.0.0.1:1")],
+            ApiKeyResolver::default(),
+            Some(Instant::now()),
+        ));
+        let _ = tokio::time::timeout(Duration::from_millis(500), async {
+            while shared.read().await.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        task.abort();
+        let snapshots = shared.read().await;
+        let keys: Vec<_> = snapshots
+            .iter()
+            .map(|s| (s.engine_type.clone(), s.endpoint.clone()))
+            .collect();
+        assert_eq!(sorted_keys(keys.iter()), demo_keys());
     }
 }

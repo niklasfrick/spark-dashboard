@@ -174,9 +174,7 @@ fn loaded_model(entry: PsModel) -> Option<LoadedModel> {
     let name = present(entry.name).or_else(|| present(entry.model))?;
     let details = entry.details.unwrap_or_default();
     let bytes = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok()).unwrap_or(0);
-    // Only a model pulled from Hugging Face names its repo; a library
-    // model (`qwen3:8b`) has no HF owner.
-    let hf_org = name.strip_prefix("hf.co/").and_then(hf_org_of);
+    let hf_org = hf_org_of_name(&name);
     Some(LoadedModel {
         name,
         parameter_size: present(details.parameter_size),
@@ -191,6 +189,13 @@ fn loaded_model(entry: PsModel) -> Option<LoadedModel> {
         hf_org,
         avatar_url: None,
     })
+}
+
+/// The HF org of a loaded model's name. Only a model pulled from Hugging
+/// Face (`hf.co/org/repo:tag`) names its repo; a library model (`qwen3:8b`)
+/// has no HF owner.
+pub(crate) fn hf_org_of_name(name: &str) -> Option<String> {
+    name.strip_prefix("hf.co/").and_then(hf_org_of)
 }
 
 /// Whether a timestamp is Go's zero `time.Time` (`0001-01-01T00:00:00Z`),

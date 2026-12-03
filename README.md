@@ -290,6 +290,7 @@ spark-dashboard service status
       --state-dir <DIR>       Directory for saved state [default: /var/lib/spark-dashboard] [env: SPARK_DASHBOARD_STATE_DIR]
       --gpu-index <IDX>       Optional NVML GPU index to monitor [env: SPARK_DASHBOARD_GPU_INDEX]
       --simulate-gpus <N>     Append N fictive GPUs with simulated data (dev aid) [env: SPARK_DASHBOARD_SIMULATE_GPUS]
+      --demo                  Run on simulated GPUs, engines and host metrics only (demos, screenshots) [env: SPARK_DASHBOARD_DEMO]
       --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp or ollama [env: SPARK_DASHBOARD_ENGINE]
       --engine-url <URL>      Manual engine endpoint (requires --engine) [env: SPARK_DASHBOARD_ENGINE_URL]
       --engine-api-key <KEY>  API key for an endpoint, paired by index with --engine-url [env: SPARK_DASHBOARD_ENGINE_API_KEY]
@@ -539,6 +540,23 @@ panel names the engine (or *All models*) it is showing.
   the page to it.
 - **It pauses while you edit a layout** and starts a fresh countdown after
   *Save layout* or *Discard*.
+
+### Demo mode (`--demo`)
+
+`--demo` (or `SPARK_DASHBOARD_DEMO=1`) runs the dashboard on simulated data
+only, for demos, screenshots and recordings on any machine: two simulated GPUs
+(or `--simulate-gpus N`), a vLLM serving `Qwen/Qwen3-32B` with every metric
+panel filled, an Ollama with two models loaded, and simulated CPU (per core),
+memory, disk and network. Nothing is read from the host: NVML and engine
+detection are off, and `--engine`/`--engine-url` are ignored. The values move
+smoothly but are a pure function of the time since start, and the clock starts
+at 2026-01-01 12:00 UTC, so every run looks the same. The demo clock restarts at 12:00 on every server
+start, so reload an open tab after restarting. The models' Hugging Face
+avatars are still fetched, so they need internet access.
+
+```bash
+spark-dashboard --demo --port 3001 --state-dir "$(mktemp -d)"
+```
 
 ### Log viewer (`--enable-log-viewer`, Linux only, opt-in)
 

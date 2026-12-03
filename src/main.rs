@@ -119,6 +119,23 @@ struct RunArgs {
     #[arg(long, env = "SPARK_DASHBOARD_SIMULATE_GPUS", default_value_t = 0)]
     simulate_gpus: u32,
 
+    /// Run on simulated data only, for demos and screenshots.
+    ///
+    /// Shows simulated GPUs (two, or --simulate-gpus N; 0 also means two), a
+    /// vLLM and an Ollama engine, and simulated CPU, memory, disk and
+    /// network. NVML and engine detection are off, --engine/--engine-url are
+    /// ignored, and the clock starts at 2026-01-01 12:00 UTC. Hugging Face
+    /// avatars of the demo models are still fetched.
+    #[arg(
+        long,
+        env = "SPARK_DASHBOARD_DEMO",
+        value_parser = clap::builder::BoolishValueParser::new(),
+        num_args = 0..=1,
+        default_value_t = false,
+        default_missing_value = "true"
+    )]
+    demo: bool,
+
     /// Manually specify engine type: vllm, sglang, llamacpp or ollama (use
     /// with --engine-url).
     ///
@@ -232,6 +249,16 @@ fn engine_overrides(args: &RunArgs, api_keys: &ApiKeyResolver) -> Vec<EngineOver
         .collect()
 }
 
+/// How many GPUs to simulate: `--simulate-gpus`, except that a demo shows at
+/// least [`metrics::demo::DEFAULT_GPUS`] when it is not given (or given 0).
+fn simulated_gpu_count(args: &RunArgs) -> u32 {
+    if args.demo && args.simulate_gpus == 0 {
+        metrics::demo::DEFAULT_GPUS
+    } else {
+        args.simulate_gpus
+    }
+}
+
 fn run_server(args: RunArgs) -> Result<(), Box<dyn std::error::Error>> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -257,8 +284,16 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
 
     let overrides = engine_overrides(&args, &api_keys);
 
-    if !overrides.is_empty() {
+    if !args.demo && !overrides.is_empty() {
         tracing::info!("Manual engine overrides: {:?}", overrides);
+    }
+
+    // Under --demo every figure is a function of the time since this moment.
+    let demo_start = args.demo.then(std::time::Instant::now);
+    if demo_start.is_some() {
+        tracing::info!(
+            "Demo mode: simulated GPUs, engines and system metrics; NVML and engine detection are off"
+        );
     }
 
     let (tx, _rx) = broadcast::channel::<String>(16);
@@ -272,16 +307,29 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         engine_state.clone(),
         overrides,
         api_keys,
+        demo_start,
     ));
 
-    // Pass engine_state to metrics collector so it includes engines in snapshots
-    let metrics_task = tokio::spawn(metrics::metrics_collector(
-        tx.clone(),
-        args.poll_interval,
-        args.gpu_index,
-        args.simulate_gpus,
-        engine_state.clone(),
-    ));
+    // Pass engine_state to metrics collector so it includes engines in
+    // snapshots. A demo's collector replaces the platform one, so nothing
+    // reads the host.
+    let gpu_count = simulated_gpu_count(&args);
+    let metrics_task = match demo_start {
+        Some(start) => tokio::spawn(metrics::demo::collector(
+            tx.clone(),
+            args.poll_interval,
+            gpu_count,
+            engine_state.clone(),
+            start,
+        )),
+        None => tokio::spawn(metrics::metrics_collector(
+            tx.clone(),
+            args.poll_interval,
+            args.gpu_index,
+            gpu_count,
+            engine_state.clone(),
+        )),
+    };
 
     // Enable the log viewer if the opt-in flag was passed (Linux only).
     // This registers /ws/logs in the router; nothing is exposed by default.
@@ -500,5 +548,31 @@ mod tests {
                 assert_eq!(args.engine_url, vec!["http://127.0.0.1:9000"]);
             },
         );
+    }
+
+    #[test]
+    fn demo_is_off_by_default_and_on_with_the_flag() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!parse(&[]).demo);
+        assert!(parse(&["--demo"]).demo);
+        assert!(!parse(&["--demo=false"]).demo);
+    }
+
+    #[test]
+    fn demo_reads_its_env_var() {
+        with_env_vars(&[("SPARK_DASHBOARD_DEMO", "1")], || {
+            assert!(parse(&[]).demo);
+        });
+    }
+
+    #[test]
+    fn a_demo_simulates_two_gpus_unless_told_otherwise() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let count = |args: &[&str]| simulated_gpu_count(&parse(args));
+        assert_eq!(count(&["--demo"]), 2);
+        assert_eq!(count(&["--demo", "--simulate-gpus", "0"]), 2);
+        assert_eq!(count(&["--demo", "--simulate-gpus", "3"]), 3);
+        assert_eq!(count(&["--simulate-gpus", "1"]), 1);
+        assert_eq!(count(&[]), 0);
     }
 }
