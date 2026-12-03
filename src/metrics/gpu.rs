@@ -70,8 +70,8 @@ fn pcie_bytes_per_sec(
     }
 }
 
-/// Empty GPU metric used when NVML or a selected GPU is unavailable.
-#[cfg(target_os = "linux")]
+/// Empty GPU metric used when NVML or a selected GPU is unavailable, or a
+/// demo simulates no GPU.
 pub fn empty_gpu_metrics() -> GpuMetrics {
     GpuMetrics {
         index: None,

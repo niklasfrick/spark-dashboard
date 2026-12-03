@@ -1,4 +1,5 @@
 pub mod cpu;
+pub mod demo;
 pub mod disk;
 pub mod gpu;
 pub mod gpu_sim;
