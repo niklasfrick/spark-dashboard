@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.18.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.17.1...spark-dashboard-v0.18.0) (2026-12-05)
+
+
+### Features
+
+* add a --demo mode with simulated engines and system metrics ([6035247](https://github.com/niklasfrick/spark-dashboard/commit/6035247e95f9bc99dfc45ea50eb33e2a59172e4f))
+* **engines:** detect infernix-serve processes and containers ([d504230](https://github.com/niklasfrick/spark-dashboard/commit/d50423037a6c84dd953eb3daabb68f0a7f3433a0))
+* **engines:** report an infernix server and what its counters say ([cc140ec](https://github.com/niklasfrick/spark-dashboard/commit/cc140ecdd8974ba39e5abd506d397ad800bfedaa))
+* **engines:** report each model's Hugging Face org and avatar ([09ed29e](https://github.com/niklasfrick/spark-dashboard/commit/09ed29e6d73389d0c935a3f61aad5279284afaa1))
+* **engines:** report infernix per-request decode speed from its decode counters ([a23dd80](https://github.com/niklasfrick/spark-dashboard/commit/a23dd80026aa8f7f8ea77f27c04cd76bd3de9491))
+* **frontend:** mark models with their Hugging Face org avatar ([090c315](https://github.com/niklasfrick/spark-dashboard/commit/090c315e00794abb68caa9d19ebe152c69e27796))
+* **frontend:** name infernix engines ([7c97c0f](https://github.com/niklasfrick/spark-dashboard/commit/7c97c0f22a32a5cb8d1e149040fda1a4bf96154d))
+
+
+### Bug Fixes
+
+* **docker:** pass the engine settings through to the container ([beb0c45](https://github.com/niklasfrick/spark-dashboard/commit/beb0c4529ccc450334611001d5c6c9aefa5de9c0))
+* **engines:** don't take a keyed infernix server for llama-server ([fcf41b8](https://github.com/niklasfrick/spark-dashboard/commit/fcf41b85850adc8353dcb5c7a11301577939d092))
+* **engines:** log a Docker engine that fails verification at info ([b66ece5](https://github.com/niklasfrick/spark-dashboard/commit/b66ece5eb13a881a6a6d10bebb15382c212698f6))
+* **engines:** open a fresh connection for every detection probe ([3e37a66](https://github.com/niklasfrick/spark-dashboard/commit/3e37a66ede3b1219682e8a43bcd3948ad420d18a))
+* **engines:** probe Docker engines on their container IP when no port is published ([e507860](https://github.com/niklasfrick/spark-dashboard/commit/e50786025b679e60554f3c5fcf474df221ba7dcd))
+
+
+### Dependencies & Chores
+
+* **release:** include commit authors in release notes ([efd1331](https://github.com/niklasfrick/spark-dashboard/commit/efd13318e73d6574c539878032dd3925a735cc7a))
+
 ## [0.17.1](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.17.0...spark-dashboard-v0.17.1) (2026-11-23)
 
 
