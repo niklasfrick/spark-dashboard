@@ -118,14 +118,21 @@
 }
 
 @layer base {
+  /* The app is dark-only (`.dark` is never applied), and its own surface is
+     #08080a. iOS paints the status bar, toolbar and overscroll from the
+     document canvas and theme-color, so the canvas must be that same near-black
+     instead of the unused light theme's white. */
   * {
     @apply border-border outline-ring/50;
     }
   body {
-    @apply bg-background text-foreground;
+    @apply text-foreground;
+    background-color: #08080a;
     }
   html {
     @apply font-sans;
+    color-scheme: dark;
+    background-color: #08080a;
     }
 }
 
