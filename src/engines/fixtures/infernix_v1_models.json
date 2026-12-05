@@ -1,0 +1,1 @@
+{"data":[{"chat_template_caps":{"supports_tools":true},"created":1796472774,"id":"qwen4-35b-a3b","max_model_len":262144,"meta":{"ftype":"nvfp4_mul","n_ctx":262144,"n_ctx_train":1048576,"n_embd":2048,"n_params":0,"n_vocab":248320,"size":22816580864},"object":"model","owned_by":"infernix"}],"object":"list"}

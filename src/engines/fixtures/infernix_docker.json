@@ -1,0 +1,103 @@
+{
+  "Name": "/infernix-qwen4",
+  "Config": {
+    "Image": "infernix-deps:local",
+    "Cmd": [
+      "/src/build-native/apps/infernix-serve",
+      "/models/Qwen4-35B-A3B-NVFP4-FastQ-RHT16-Infernix.infernix",
+      "--model-id",
+      "qwen4-35b-a3b",
+      "--expert-a4-activations",
+      "--vision",
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "auto",
+      "--lm-head-draft",
+      "--ngram-volume",
+      "/models/Qwen4-35B-A3B-NVFP4-Infernix.infernix.ngram",
+      "--ngram-residency",
+      "ram",
+      "--ngram-cache-mib",
+      "16384",
+      "--ngram-draft-tokens",
+      "31",
+      "--ngram-min-match",
+      "8",
+      "--kv-dtype",
+      "int8",
+      "--kv-capacity",
+      "1048576",
+      "--max-context",
+      "262144",
+      "--temperature",
+      "1.0",
+      "--top-p",
+      "0.95",
+      "--min-p",
+      "0.0",
+      "--top-k",
+      "20",
+      "--prefill-chunk",
+      "4096",
+      "--default-max-tokens",
+      "32768",
+      "--preserve-thinking",
+      "--restore-tool-reasoning",
+      "--reasoning-effort",
+      "high",
+      "--reasoning-loop",
+      "conclude",
+      "--host-context-mib",
+      "24576",
+      "--prefix-cache-file",
+      "/cache/prefix-cache.bin",
+      "--prefix-cache-save-mins",
+      "30",
+      "--tolerant-tool-calls",
+      "--max-concurrency",
+      "8",
+      "--max-pending-requests",
+      "32",
+      "--pending-timeout-ms",
+      "300000",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8000",
+      "--api-key",
+      "REDACTED_API_KEY"
+    ],
+    "Entrypoint": [
+      "/opt/nvidia/nvidia_entrypoint.sh"
+    ],
+    "ExposedPorts": {
+      "8000/tcp": {}
+    }
+  },
+  "HostConfig": {
+    "PortBindings": {
+      "8000/tcp": [
+        {
+          "HostIp": "",
+          "HostPort": "8000"
+        }
+      ]
+    },
+    "NetworkMode": "kigilde_default"
+  },
+  "NetworkSettings": {
+    "Ports": {
+      "8000/tcp": [
+        {
+          "HostIp": "0.0.0.0",
+          "HostPort": "8000"
+        },
+        {
+          "HostIp": "::",
+          "HostPort": "8000"
+        }
+      ]
+    }
+  }
+}

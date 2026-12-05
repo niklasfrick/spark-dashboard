@@ -1,0 +1,340 @@
+# HELP infernix_constraint_requests_total Settled constrained requests by language completion.
+# TYPE infernix_constraint_requests_total counter
+infernix_constraint_requests_total{outcome="terminated"} 22
+infernix_constraint_requests_total{outcome="complete_interrupted"} 0
+infernix_constraint_requests_total{outcome="incomplete_interrupted"} 0
+# HELP infernix_constraint_cache_total Compilation cache access for settled constrained requests.
+# TYPE infernix_constraint_cache_total counter
+infernix_constraint_cache_total{result="hit"} 21
+infernix_constraint_cache_total{result="built"} 1
+infernix_constraint_cache_total{result="waited"} 0
+# HELP infernix_constraint_prepare_seconds_total Observed constraint preparation work.
+# TYPE infernix_constraint_prepare_seconds_total counter
+infernix_constraint_prepare_seconds_total 0.26822297200000006
+# HELP infernix_constraint_mask_seconds_total Observed CPU mask work, including lookahead rollback.
+# TYPE infernix_constraint_mask_seconds_total counter
+infernix_constraint_mask_seconds_total 0.10633729100000006
+# HELP infernix_constraint_matcher_seconds_total Observed matcher acceptance and discard work.
+# TYPE infernix_constraint_matcher_seconds_total counter
+infernix_constraint_matcher_seconds_total 0.0054121559999999926
+# HELP infernix_constraint_mask_positions_total Evaluated constrained prediction positions.
+# TYPE infernix_constraint_mask_positions_total counter
+infernix_constraint_mask_positions_total 19542
+# HELP infernix_constraint_mask_upload_bytes_total Submitted mask payload bytes.
+# TYPE infernix_constraint_mask_upload_bytes_total counter
+infernix_constraint_mask_upload_bytes_total 611184496
+# HELP infernix_constraint_draft_wait_seconds_total Draft-ready wait, counted once per batch.
+# TYPE infernix_constraint_draft_wait_seconds_total counter
+infernix_constraint_draft_wait_seconds_total 0
+# HELP infernix_engine_ready Whether Engine can accept work.
+# TYPE infernix_engine_ready gauge
+infernix_engine_ready 1
+# HELP infernix_server_start_time_seconds Unix time at service attachment after warmup.
+# TYPE infernix_server_start_time_seconds gauge
+infernix_server_start_time_seconds 1796467332.9477553
+# HELP infernix_model_info Resident model and speculative backend.
+# TYPE infernix_model_info gauge
+infernix_model_info{model_name="qwen4-35b-a3b",speculative_backend="mtp",kv="int8"} 1
+# HELP infernix_max_concurrency Maximum resident execution lanes.
+# TYPE infernix_max_concurrency gauge
+infernix_max_concurrency 8
+# HELP infernix_max_context_tokens Per-request logical context limit.
+# TYPE infernix_max_context_tokens gauge
+infernix_max_context_tokens 262144
+# HELP infernix_spec_decode_draft_window Configured speculative draft window.
+# TYPE infernix_spec_decode_draft_window gauge
+infernix_spec_decode_draft_window 7
+# HELP infernix_requests_running Resident requests, including prefill and decode.
+# TYPE infernix_requests_running gauge
+infernix_requests_running 0
+# HELP infernix_requests_waiting Requests waiting for initial admission.
+# TYPE infernix_requests_waiting gauge
+infernix_requests_waiting 0
+# HELP infernix_requests_paused Paused requests waiting for recovery.
+# TYPE infernix_requests_paused gauge
+infernix_requests_paused 0
+# HELP infernix_requests_prefilling Resident requests in initial prefill.
+# TYPE infernix_requests_prefilling gauge
+infernix_requests_prefilling 0
+# HELP infernix_requests_decode_ready Resident requests ready for decode.
+# TYPE infernix_requests_decode_ready gauge
+infernix_requests_decode_ready 0
+# HELP infernix_requests_replaying Resident requests rebuilding committed history.
+# TYPE infernix_requests_replaying gauge
+infernix_requests_replaying 0
+# HELP infernix_requests_materializing Requests with a binding transaction in progress.
+# TYPE infernix_requests_materializing gauge
+infernix_requests_materializing 0
+# HELP infernix_prompt_tokens_total Full input tokens counted once on initial binding.
+# TYPE infernix_prompt_tokens_total counter
+infernix_prompt_tokens_total 31067424
+# HELP infernix_prompt_tokens_cached_total Input tokens supplied by exact checkpoints.
+# TYPE infernix_prompt_tokens_cached_total counter
+infernix_prompt_tokens_cached_total 15260593
+# HELP infernix_prefill_tokens_total Initial input tokens actually computed, excluding Replay.
+# TYPE infernix_prefill_tokens_total counter
+infernix_prefill_tokens_total 15806831
+# HELP infernix_generation_tokens_total Committed output tokens, including first and control tokens.
+# TYPE infernix_generation_tokens_total counter
+infernix_generation_tokens_total 132912
+# HELP infernix_decode_tokens_total Committed decode/control tokens, excluding the first token.
+# TYPE infernix_decode_tokens_total counter
+infernix_decode_tokens_total 131949
+# HELP infernix_replayed_tokens_total History tokens recomputed during recovery.
+# TYPE infernix_replayed_tokens_total counter
+infernix_replayed_tokens_total 0
+# HELP infernix_decode_rounds_total Decode batch executions.
+# TYPE infernix_decode_rounds_total counter
+infernix_decode_rounds_total 21227
+# HELP infernix_decode_row_rounds_total Sum of decode batch sizes.
+# TYPE infernix_decode_row_rounds_total counter
+infernix_decode_row_rounds_total 57067
+# HELP infernix_preemptions_total Resource-pressure pauses.
+# TYPE infernix_preemptions_total counter
+infernix_preemptions_total 0
+# HELP infernix_snapshot_restores_total Restores from a prefix-cache snapshot at the paused frontier.
+# TYPE infernix_snapshot_restores_total counter
+infernix_snapshot_restores_total 0
+# HELP infernix_replay_restores_total Recovery operations that rebuild history.
+# TYPE infernix_replay_restores_total counter
+infernix_replay_restores_total 0
+# HELP infernix_root_selections_total Initial bindings without prefix reuse.
+# TYPE infernix_root_selections_total counter
+infernix_root_selections_total 511
+# HELP infernix_prefix_selections_total Initial bindings from a prefix-cache snapshot.
+# TYPE infernix_prefix_selections_total counter
+infernix_prefix_selections_total 452
+# HELP infernix_spec_decode_rounds_total Native speculative verification rounds.
+# TYPE infernix_spec_decode_rounds_total counter
+infernix_spec_decode_rounds_total 56560
+# HELP infernix_spec_decode_draft_tokens_total Draft tokens evaluated by native verification.
+# TYPE infernix_spec_decode_draft_tokens_total counter
+infernix_spec_decode_draft_tokens_total 147088
+# HELP infernix_spec_decode_accepted_tokens_total Draft tokens accepted by native verification.
+# TYPE infernix_spec_decode_accepted_tokens_total counter
+infernix_spec_decode_accepted_tokens_total 74904
+# HELP infernix_spec_decode_fallback_steps_total Speculative fallback steps without drafts.
+# TYPE infernix_spec_decode_fallback_steps_total counter
+infernix_spec_decode_fallback_steps_total 507
+# HELP infernix_device_state_used_slots Occupied device StateImage slots.
+# TYPE infernix_device_state_used_slots gauge
+infernix_device_state_used_slots 0
+# HELP infernix_device_state_capacity_slots Total device StateImage slots, including resident lanes.
+# TYPE infernix_device_state_capacity_slots gauge
+infernix_device_state_capacity_slots 8
+# HELP infernix_device_kv_used_pages Occupied physical Main KV pages, including retained history.
+# TYPE infernix_device_kv_used_pages gauge
+infernix_device_kv_used_pages 16392
+# HELP infernix_device_kv_capacity_pages Main KV pool capacity in pages.
+# TYPE infernix_device_kv_capacity_pages gauge
+infernix_device_kv_capacity_pages 16392
+# HELP infernix_device_backend_kv_used_pages Occupied speculative backend KV pages.
+# TYPE infernix_device_backend_kv_used_pages gauge
+infernix_device_backend_kv_used_pages 0
+# HELP infernix_prefix_cache_blocks Prefix-cache tree blocks, Device or Host.
+# TYPE infernix_prefix_cache_blocks gauge
+infernix_prefix_cache_blocks 33618
+# HELP infernix_prefix_cache_device_blocks Prefix-cache tree blocks resident in Device KV.
+# TYPE infernix_prefix_cache_device_blocks gauge
+infernix_prefix_cache_device_blocks 16382
+# HELP infernix_prefix_cache_evictable_blocks Device-resident tree blocks no request holds.
+# TYPE infernix_prefix_cache_evictable_blocks gauge
+infernix_prefix_cache_evictable_blocks 15274
+# HELP infernix_prefix_cache_snapshots Prefix-cache state snapshots, Device or Host.
+# TYPE infernix_prefix_cache_snapshots gauge
+infernix_prefix_cache_snapshots 149
+# HELP infernix_host_context_used_bytes Host context-cache bytes in occupied slabs.
+# TYPE infernix_host_context_used_bytes gauge
+infernix_host_context_used_bytes 25768050688
+# HELP infernix_host_context_capacity_bytes Host context-cache capacity.
+# TYPE infernix_host_context_capacity_bytes gauge
+infernix_host_context_capacity_bytes 25769631744
+# HELP infernix_prefix_cache_snapshot_hits_total Admissions that resumed from a prefix-cache snapshot.
+# TYPE infernix_prefix_cache_snapshot_hits_total counter
+infernix_prefix_cache_snapshot_hits_total 452
+# HELP infernix_prefix_cache_evicted_blocks_total Tree blocks evicted from the prefix cache.
+# TYPE infernix_prefix_cache_evicted_blocks_total counter
+infernix_prefix_cache_evicted_blocks_total 252745
+# HELP infernix_host_context_snapshot_evictions_total Snapshots evicted from the Host tier.
+# TYPE infernix_host_context_snapshot_evictions_total counter
+infernix_host_context_snapshot_evictions_total 1045
+# HELP infernix_host_context_write_bytes_total Bytes copied into the Host tier.
+# TYPE infernix_host_context_write_bytes_total counter
+infernix_host_context_write_bytes_total 231421564416
+# HELP infernix_host_context_restore_bytes_total Bytes restored from the Host tier.
+# TYPE infernix_host_context_restore_bytes_total counter
+infernix_host_context_restore_bytes_total 46133403648
+# HELP infernix_expert_cache_frames VRAM expert-cache frames backed now, one routed expert each.
+# TYPE infernix_expert_cache_frames gauge
+infernix_expert_cache_frames 0
+# HELP infernix_expert_cache_routed_total Routed (layer, expert) uses.
+# TYPE infernix_expert_cache_routed_total counter
+infernix_expert_cache_routed_total 0
+# HELP infernix_expert_cache_hits_total Routed uses served from a VRAM frame.
+# TYPE infernix_expert_cache_hits_total counter
+infernix_expert_cache_hits_total 0
+# HELP infernix_expert_cache_promotions_total Experts copied into frames by the cache policy.
+# TYPE infernix_expert_cache_promotions_total counter
+infernix_expert_cache_promotions_total 0
+# HELP infernix_expert_cache_landed_total Staged misses adopted into frames.
+# TYPE infernix_expert_cache_landed_total counter
+infernix_expert_cache_landed_total 0
+# HELP infernix_expert_cache_cpu_served_total Misses computed by the CPU expert team.
+# TYPE infernix_expert_cache_cpu_served_total counter
+infernix_expert_cache_cpu_served_total 0
+# HELP infernix_host_work_seconds_total Exclusive Engine Host phases, excluding device waits.
+# TYPE infernix_host_work_seconds_total counter
+infernix_host_work_seconds_total{phase="engine_boundary"} 5.813531877
+infernix_host_work_seconds_total{phase="program_submit"} 3427.398644288
+infernix_host_work_seconds_total{phase="program_post"} 0
+infernix_host_work_seconds_total{phase="engine_commit_output"} 0.17201283000000001
+infernix_host_work_seconds_total{phase="engine_maintenance"} 0.010985811
+# HELP infernix_device_wait_seconds_total Engine wall time waiting for device work, not kernel time.
+# TYPE infernix_device_wait_seconds_total counter
+infernix_device_wait_seconds_total 0
+# HELP infernix_executions_total Engine execution units by kind.
+# TYPE infernix_executions_total counter
+infernix_executions_total{kind="prefill"} 5313
+infernix_executions_total{kind="replay"} 0
+infernix_executions_total{kind="control"} 0
+infernix_executions_total{kind="decode"} 21227
+# HELP infernix_execution_seconds_total Engine execution units' wall time by kind.
+# TYPE infernix_execution_seconds_total counter
+infernix_execution_seconds_total{kind="prefill"} 2810.934787313
+infernix_execution_seconds_total{kind="replay"} 0
+infernix_execution_seconds_total{kind="control"} 0
+infernix_execution_seconds_total{kind="decode"} 626.80352949099995
+# HELP infernix_execution_max_seconds The longest execution unit since the warm-up, by kind.
+# TYPE infernix_execution_max_seconds gauge
+infernix_execution_max_seconds{kind="prefill"} 0.78174412800000004
+infernix_execution_max_seconds{kind="replay"} 0
+infernix_execution_max_seconds{kind="control"} 0
+infernix_execution_max_seconds{kind="decode"} 0.21257898
+# HELP infernix_decode_batch_rounds_total Decode rounds by batch size.
+# TYPE infernix_decode_batch_rounds_total counter
+infernix_decode_batch_rounds_total{batch="1"} 9537
+infernix_decode_batch_rounds_total{batch="2"} 5829
+infernix_decode_batch_rounds_total{batch="3"} 269
+infernix_decode_batch_rounds_total{batch="4"} 323
+infernix_decode_batch_rounds_total{batch="5"} 2651
+infernix_decode_batch_rounds_total{batch="6"} 116
+infernix_decode_batch_rounds_total{batch="7"} 194
+infernix_decode_batch_rounds_total{batch="8"} 2308
+# HELP infernix_decode_batch_seconds_total Decode rounds' wall time by batch size.
+# TYPE infernix_decode_batch_seconds_total counter
+infernix_decode_batch_seconds_total{batch="1"} 176.89075765699999
+infernix_decode_batch_seconds_total{batch="2"} 144.44016770499999
+infernix_decode_batch_seconds_total{batch="3"} 10.968257872000001
+infernix_decode_batch_seconds_total{batch="4"} 14.491710597000001
+infernix_decode_batch_seconds_total{batch="5"} 126.452405891
+infernix_decode_batch_seconds_total{batch="6"} 6.2538654859999996
+infernix_decode_batch_seconds_total{batch="7"} 11.437101172
+infernix_decode_batch_seconds_total{batch="8"} 135.86926311100001
+# HELP infernix_decode_batch_max_seconds The longest decode round since the warm-up by batch size.
+# TYPE infernix_decode_batch_max_seconds gauge
+infernix_decode_batch_max_seconds{batch="1"} 0.100784817
+infernix_decode_batch_max_seconds{batch="2"} 0.11588306299999999
+infernix_decode_batch_max_seconds{batch="3"} 0.10667835000000001
+infernix_decode_batch_max_seconds{batch="4"} 0.21257898
+infernix_decode_batch_max_seconds{batch="5"} 0.18581692999999999
+infernix_decode_batch_max_seconds{batch="6"} 0.185132402
+infernix_decode_batch_max_seconds{batch="7"} 0.189652444
+infernix_decode_batch_max_seconds{batch="8"} 0.19749066500000001
+# HELP infernix_requests_total Generation attempts entering preparation, by terminal outcome.
+# TYPE infernix_requests_total counter
+infernix_requests_total{outcome="completed"} 963
+infernix_requests_total{outcome="cancelled"} 0
+infernix_requests_total{outcome="failed"} 0
+infernix_requests_total{outcome="rejected"} 0
+# HELP infernix_response_failures_total Response rendering, storage or transport failures after generation settlement.
+# TYPE infernix_response_failures_total counter
+infernix_response_failures_total 0
+# HELP infernix_chat_reasoning_missing_total Chat Completions assistant tool-call turns received without their reasoning.
+# TYPE infernix_chat_reasoning_missing_total counter
+infernix_chat_reasoning_missing_total 0
+# HELP infernix_chat_reasoning_restored_total Of those, turns given back the reasoning this server generated (--restore-tool-reasoning).
+# TYPE infernix_chat_reasoning_restored_total counter
+infernix_chat_reasoning_restored_total 0
+# HELP infernix_time_to_first_token_seconds Preparation through first committed token; observed once, before completion.
+# TYPE infernix_time_to_first_token_seconds histogram
+infernix_time_to_first_token_seconds_bucket{le="0.001"} 0
+infernix_time_to_first_token_seconds_bucket{le="0.002"} 0
+infernix_time_to_first_token_seconds_bucket{le="0.0050000000000000001"} 0
+infernix_time_to_first_token_seconds_bucket{le="0.01"} 0
+infernix_time_to_first_token_seconds_bucket{le="0.025000000000000001"} 0
+infernix_time_to_first_token_seconds_bucket{le="0.050000000000000003"} 2
+infernix_time_to_first_token_seconds_bucket{le="0.10000000000000001"} 5
+infernix_time_to_first_token_seconds_bucket{le="0.25"} 17
+infernix_time_to_first_token_seconds_bucket{le="0.5"} 49
+infernix_time_to_first_token_seconds_bucket{le="1"} 113
+infernix_time_to_first_token_seconds_bucket{le="2.5"} 265
+infernix_time_to_first_token_seconds_bucket{le="5"} 525
+infernix_time_to_first_token_seconds_bucket{le="10"} 651
+infernix_time_to_first_token_seconds_bucket{le="20"} 727
+infernix_time_to_first_token_seconds_bucket{le="40"} 803
+infernix_time_to_first_token_seconds_bucket{le="80"} 863
+infernix_time_to_first_token_seconds_bucket{le="160"} 955
+infernix_time_to_first_token_seconds_bucket{le="320"} 963
+infernix_time_to_first_token_seconds_bucket{le="640"} 963
+infernix_time_to_first_token_seconds_bucket{le="1280"} 963
+infernix_time_to_first_token_seconds_bucket{le="+Inf"} 963
+infernix_time_to_first_token_seconds_sum 18208.582332760005
+infernix_time_to_first_token_seconds_count 963
+# HELP infernix_request_duration_seconds Generation request duration through settlement, including cancellation.
+# TYPE infernix_request_duration_seconds histogram
+infernix_request_duration_seconds_bucket{le="0.001"} 0
+infernix_request_duration_seconds_bucket{le="0.002"} 0
+infernix_request_duration_seconds_bucket{le="0.0050000000000000001"} 0
+infernix_request_duration_seconds_bucket{le="0.01"} 0
+infernix_request_duration_seconds_bucket{le="0.025000000000000001"} 0
+infernix_request_duration_seconds_bucket{le="0.050000000000000003"} 0
+infernix_request_duration_seconds_bucket{le="0.10000000000000001"} 2
+infernix_request_duration_seconds_bucket{le="0.25"} 3
+infernix_request_duration_seconds_bucket{le="0.5"} 4
+infernix_request_duration_seconds_bucket{le="1"} 5
+infernix_request_duration_seconds_bucket{le="2.5"} 112
+infernix_request_duration_seconds_bucket{le="5"} 275
+infernix_request_duration_seconds_bucket{le="10"} 640
+infernix_request_duration_seconds_bucket{le="20"} 725
+infernix_request_duration_seconds_bucket{le="40"} 802
+infernix_request_duration_seconds_bucket{le="80"} 863
+infernix_request_duration_seconds_bucket{le="160"} 955
+infernix_request_duration_seconds_bucket{le="320"} 963
+infernix_request_duration_seconds_bucket{le="640"} 963
+infernix_request_duration_seconds_bucket{le="1280"} 963
+infernix_request_duration_seconds_bucket{le="+Inf"} 963
+infernix_request_duration_seconds_sum 20967.083120515996
+infernix_request_duration_seconds_count 963
+# HELP infernix_request_queue_seconds Initial Engine queue wait of settled generation requests.
+# TYPE infernix_request_queue_seconds histogram
+infernix_request_queue_seconds_bucket{le="0.001"} 230
+infernix_request_queue_seconds_bucket{le="0.002"} 233
+infernix_request_queue_seconds_bucket{le="0.0050000000000000001"} 234
+infernix_request_queue_seconds_bucket{le="0.01"} 234
+infernix_request_queue_seconds_bucket{le="0.025000000000000001"} 234
+infernix_request_queue_seconds_bucket{le="0.050000000000000003"} 234
+infernix_request_queue_seconds_bucket{le="0.10000000000000001"} 235
+infernix_request_queue_seconds_bucket{le="0.25"} 235
+infernix_request_queue_seconds_bucket{le="0.5"} 319
+infernix_request_queue_seconds_bucket{le="1"} 455
+infernix_request_queue_seconds_bucket{le="2.5"} 724
+infernix_request_queue_seconds_bucket{le="5"} 859
+infernix_request_queue_seconds_bucket{le="10"} 923
+infernix_request_queue_seconds_bucket{le="20"} 931
+infernix_request_queue_seconds_bucket{le="40"} 939
+infernix_request_queue_seconds_bucket{le="80"} 947
+infernix_request_queue_seconds_bucket{le="160"} 963
+infernix_request_queue_seconds_bucket{le="320"} 963
+infernix_request_queue_seconds_bucket{le="640"} 963
+infernix_request_queue_seconds_bucket{le="1280"} 963
+infernix_request_queue_seconds_bucket{le="+Inf"} 963
+infernix_request_queue_seconds_sum 3865.4164023459994
+infernix_request_queue_seconds_count 963
+vllm:num_requests_running 0
+vllm:num_requests_waiting 0
+vllm:request_success_total 963
+vllm:spec_decode_num_drafts_total 56560
+vllm:spec_decode_num_draft_tokens_total 147088
+vllm:spec_decode_num_accepted_tokens_total 74904
+vllm:prefix_cache_hits_total 15260593
+vllm:prefix_cache_queries_total 31067424
