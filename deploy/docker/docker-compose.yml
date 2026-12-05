@@ -62,6 +62,14 @@ services:
       - SPARK_DASHBOARD_GPU_INDEX
       - SPARK_DASHBOARD_SIMULATE_GPUS=${SPARK_DASHBOARD_SIMULATE_GPUS:-0}
       - SPARK_DASHBOARD_PROVIDER_API_KEY=${SPARK_DASHBOARD_PROVIDER_API_KEY:-}
+      # Manual engine endpoints. Bare names (no `=`) so the variable reaches the
+      # container only when set in .env: an empty SPARK_DASHBOARD_ENGINE would
+      # parse as one engine of type "" and log an "Unknown engine type" warning.
+      # ENGINE and ENGINE_URL are comma-separated and paired by position;
+      # ENGINE_API_KEY pairs with ENGINE_URL by position and works without ENGINE.
+      - SPARK_DASHBOARD_ENGINE
+      - SPARK_DASHBOARD_ENGINE_URL
+      - SPARK_DASHBOARD_ENGINE_API_KEY
       # Opt-in log viewer (/ws/logs). Off by default: the endpoint is
       # unauthenticated and engine logs can contain prompts — see the README's
       # "Log viewer" section before enabling.
