@@ -253,6 +253,8 @@ fn subtract_baseline(parsed: &ParsedMetrics, baseline: &HistogramBaseline) -> Pa
     ParsedMetrics {
         gauges: parsed.gauges.clone(),
         counters,
+        // Not baseline-subtracted: see the field's doc.
+        counter_series: HashMap::new(),
         histograms,
     }
 }
@@ -303,6 +305,7 @@ mod tests {
                     ((*k).to_string(), vec![series])
                 })
                 .collect(),
+            counter_series: HashMap::new(),
         }
     }
 
