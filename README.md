@@ -386,8 +386,14 @@ dashboard never reads a key from the process; without one the panels say
 authentication is required. It reports throughput, running, queued and
 preempted requests, the request total, time to first token and end-to-end
 latency (mean and percentiles), queue time, KV and prefix cache, and speculative
-decoding (MTP and draft counters). Batch size, inter-token latency and time per
-output token read "not reported": infernix has no series that measures them.
+decoding (MTP and draft counters). Time per output token (mean only) and
+per-request decode speed come from its decode counters: decode tokens over the
+request-seconds of decode, each decode round's wall time counted once for every
+request in the round. A decode round's wall time leaves out the time a prefill
+holds decode up, so the figure can read a little faster than vLLM's for the same
+load. Both are token-weighted (total request-seconds over total decode tokens),
+where vLLM's average per-request TPOT. Batch size, inter-token latency and TPOT percentiles read "not reported":
+infernix has no series that measures them.
 KV cache utilization is the share of KV pages eviction cannot free right now:
 pages the prefix cache keeps but can evict count as free, as on vLLM. What
 infernix's used-pages gauge counts depends on the model's architecture, which
