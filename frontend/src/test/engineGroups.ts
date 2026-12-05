@@ -21,10 +21,10 @@ export const LLAMA_CPP_GROUPS: MetricGroup[] = [
   'ItlMean',
 ]
 
-/** What an infernix server reports: everything but batch size and the
- *  inter-token and per-output-token latencies, which no series of its
- *  measures. Preemptions it does count. */
+/** What an infernix server reports: everything but batch size, the
+ *  inter-token latency, which no series of its measures, and TPOT
+ *  percentiles — its TPOT mean comes from decode counters, which have no
+ *  distribution. Preemptions it does count. */
 export const INFERNIX_GROUPS: MetricGroup[] = METRIC_GROUPS.filter(
-  (group) =>
-    !['BatchSize', 'ItlMean', 'ItlPercentiles', 'TpotMean', 'TpotPercentiles'].includes(group),
+  (group) => !['BatchSize', 'ItlMean', 'ItlPercentiles', 'TpotPercentiles'].includes(group),
 )

@@ -7,7 +7,7 @@ import {
   includedIn,
   panelCoverage,
 } from './engineAggregate'
-import { SGLANG_GROUPS } from '@/test/engineGroups'
+import { INFERNIX_GROUPS, SGLANG_GROUPS } from '@/test/engineGroups'
 import { HF_QWEN, QWEN_AVATAR, TINYLLAMA, ollamaEngine } from '@/test/ollama'
 import {
   METRIC_GROUPS,
@@ -637,6 +637,24 @@ describe('aggregateEngines over engines that report different metric groups', ()
     expect(noRequests.coverage.included.QueueTime).toBe(1)
     expect(noRequests.inter_token_latency_ms).toBeCloseTo(26, 5)
     expect(noRequests.coverage.included.ItlMean).toBe(2)
+  })
+
+  it('enters an infernix engine into TPOT and per-request decode speed, request-weighted like vLLM', () => {
+    const vllm = engine('Running', fullMetrics({
+      tpot_ms: 10, per_request_tps: 100, total_requests: 10, total_generation_tokens: 9000,
+    }))
+    const infernix = reporting(
+      fullMetrics({ tpot_ms: 20, per_request_tps: 50, total_requests: 30, total_generation_tokens: 1000 }),
+      INFERNIX_GROUPS,
+    )
+
+    const snap = aggregateEngines([vllm, infernix])
+    // (10·10 + 20·30) / 40 and (100·10 + 50·30) / 40.
+    expect(snap.tpot_ms).toBeCloseTo(17.5, 5)
+    expect(snap.per_request_tps).toBeCloseTo(62.5, 5)
+    expect(snap.coverage.included.TpotMean).toBe(2)
+    // No distribution: its TPOT percentiles stay out.
+    expect(snap.coverage.included.TpotPercentiles).toBe(1)
   })
 
   it('combines the inter-token latency of a vLLM-only host weighted by generated tokens', () => {

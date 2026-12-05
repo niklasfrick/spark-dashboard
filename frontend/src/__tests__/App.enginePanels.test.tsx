@@ -1137,10 +1137,15 @@ describe('a tile whose metric group is not reported', () => {
     expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
     expect(within(tile(latency, 'Queue')).getByText('12')).toBeInTheDocument()
     expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'TPOT')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
     expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
     expect(within(latency).getByTestId('chart-series-TTFT')).toBeInTheDocument()
-    expect(within(latency).queryByTestId('chart-series-TPOT')).not.toBeInTheDocument()
+    expect(within(latency).getByTestId('chart-series-TPOT')).toBeInTheDocument()
+
+    // Its decode counters give the per-request decode speed.
+    const decode = region('Decode Throughput')
+    expect(within(tile(decode, 'Per-Req Avg')).getByText('40.0')).toBeInTheDocument()
+    expect(within(decode).getByTestId('chart-series-Per-req')).toBeInTheDocument()
 
     const requests = region('Requests')
     expect(within(tile(requests, 'Active')).getByText('3')).toBeInTheDocument()
