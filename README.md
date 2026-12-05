@@ -4,7 +4,7 @@ Real-time hardware and LLM inference monitoring for Linux systems with NVIDIA
 GPUs. Developed and tested on the NVIDIA DGX Spark, but works on any Linux
 host with NVIDIA drivers — discrete-GPU workstations, DGX boxes, cloud VMs.
 A Rust backend collects GPU, CPU, memory, disk, and network metrics alongside
-vLLM, SGLang and llama.cpp engine statistics (plus status and loaded models for
+vLLM, SGLang, llama.cpp and infernix engine statistics (plus status and loaded models for
 Ollama) and streams them over WebSocket to a React frontend.
 
 ![Stack](https://img.shields.io/badge/Rust-Axum-orange) ![Stack](https://img.shields.io/badge/React_19-TypeScript-blue) ![Stack](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4) ![Stack](https://img.shields.io/badge/Vite_8-646CFF) ![License](https://img.shields.io/badge/license-MIT-green)
@@ -80,7 +80,7 @@ for details on what each script does.
   (e.g. DGX Spark GB10, GH200)
 - Disk and network I/O throughput
 
-**LLM Engine Monitoring** (vLLM, SGLang and llama.cpp via Prometheus metrics)
+**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp and infernix via Prometheus metrics)
 - Tokens per second (generation + prompt)
 - Time to first token, inter-token latency, end-to-end latency, queue time
 - Active/queued requests, batch size
@@ -291,7 +291,7 @@ spark-dashboard service status
       --gpu-index <IDX>       Optional NVML GPU index to monitor [env: SPARK_DASHBOARD_GPU_INDEX]
       --simulate-gpus <N>     Append N fictive GPUs with simulated data (dev aid) [env: SPARK_DASHBOARD_SIMULATE_GPUS]
       --demo                  Run on simulated GPUs, engines and host metrics only (demos, screenshots) [env: SPARK_DASHBOARD_DEMO]
-      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp or ollama [env: SPARK_DASHBOARD_ENGINE]
+      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix or ollama [env: SPARK_DASHBOARD_ENGINE]
       --engine-url <URL>      Manual engine endpoint (requires --engine) [env: SPARK_DASHBOARD_ENGINE_URL]
       --engine-api-key <KEY>  API key for an endpoint, paired by index with --engine-url [env: SPARK_DASHBOARD_ENGINE_API_KEY]
       --provider-api-key <KEY> Fallback API key for any endpoint [env: SPARK_DASHBOARD_PROVIDER_API_KEY]
@@ -300,8 +300,8 @@ spark-dashboard service status
 
 On multi-GPU hosts, Spark Dashboard monitors all available NVIDIA GPUs by
 default. Use `--gpu-index` to focus on one device. Engines are auto-detected via
-process scan and Docker API (vLLM, SGLang, llama.cpp and Ollama, on their
-default ports 8000, 30000, 9931 — 8080 before llama.cpp v0.7.0 — and 11434).
+process scan and Docker API (vLLM, SGLang, llama.cpp, infernix and Ollama, on their
+default ports 8000, 30000, 9931 (8080 before llama.cpp v0.7.0), 8080 and 11434).
 A containerized engine is probed on the host network, on the host port that
 publishes its listening port (then on any other port it publishes), or — on a
 bridge or Compose network — on the container's own IP on that network.
@@ -355,6 +355,49 @@ children of a llama.cpp router, never show up as engines of their own; a router
 (started with no model) shows as running with nothing reported. The dashboard's
 polling does not keep a server from sleeping under `--sleep-idle-seconds`: it
 reads `/slots` only while requests are running.
+
+infernix (`infernix-serve`) is detected with no configuration: a host process
+running `infernix-serve`, or a container whose command runs it (the image name
+does not matter), is found and confirmed as infernix by its own `/health` and
+`/metrics`. It listens on its `--port` and `--host`, otherwise on 8080; to point
+at one by hand, pass `--engine infernix --engine-url http://<host>:<port>`. A
+launch with `--config <file>` can set its host, port and model in that file,
+where detection does not look: a host process is then probed on port 8080 only
+(a container on the ports it publishes), so pin such a server with
+`--engine infernix --engine-url …`. Started with an API key, infernix answers
+only `/health` to requests that do not carry it, so give the dashboard the same
+key, paired with its URL:
+
+```bash
+spark-dashboard --engine infernix --engine-url http://localhost:8000 --engine-api-key <KEY>
+# or: SPARK_DASHBOARD_ENGINE=infernix SPARK_DASHBOARD_ENGINE_URL=http://localhost:8000 \
+#     SPARK_DASHBOARD_ENGINE_API_KEY=<KEY>
+```
+
+The URL must be the endpoint detection finds, character for character: the key
+is paired with that exact string, and one that differs (`127.0.0.1` for
+`localhost`) makes two engines of one server, the detected one reading
+"authentication required". A server started without `--host` or bound to
+`0.0.0.0` or `::`, and a container port published on every interface or on a
+loopback address, is found as `http://localhost:<port>`; a server bound to a
+named address (`--host 127.0.0.1` too) is found as that address. The fallback
+key, `--provider-api-key`, covers an auto-detected server without a URL. The
+dashboard never reads a key from the process; without one the panels say
+authentication is required. It reports throughput, running, queued and
+preempted requests, the request total, time to first token and end-to-end
+latency (mean and percentiles), queue time, KV and prefix cache, and speculative
+decoding (MTP and draft counters). Batch size, inter-token latency and time per
+output token read "not reported": infernix has no series that measures them.
+KV cache utilization is the share of KV pages eviction cannot free right now:
+pages the prefix cache keeps but can evict count as free, as on vLLM. What
+infernix's used-pages gauge counts depends on the model's architecture, which
+the dashboard reads once per server start from the JSON view of `/metrics`:
+for `Qwen4ExpForCausalLM`, `Qwen3_5ForCausalLM` and `Qwen3_5MoeForCausalLM` it
+counts the evictable pages, which are taken off; for `Inkling2LoopForCausalLM`
+it leaves them out already. For any other architecture, and until the
+dashboard has read it, KV cache utilization stays blank. The model name comes
+from `/v1/models`; the provider avatar appears only when the model is loaded
+from a Hugging Face hub-cache path. infernix has no `--demo` simulator.
 
 Ollama has no metric panels, and unlike SGLang no flag changes that: it exposes
 no server-side metrics at all. The dashboard still shows the engine's status,
@@ -690,6 +733,7 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │       ├── mod.rs              Engine trait, state machine, collector
 │       ├── detector.rs         Process scan + Docker discovery
 │       ├── vllm.rs             vLLM adapter (Prometheus parsing)
+│       ├── infernix.rs         infernix adapter (Prometheus parsing)
 │       └── prometheus.rs       Prometheus text-format parser
 ├── frontend/
 │   └── src/
