@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::io::BufRead;
 
-/// One label series of a gauge: the labels that tell it apart, and its value.
+/// One label series of a gauge or counter: the labels that tell it apart,
+/// and its value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GaugeSeries {
     pub labels: HashMap<String, String>,
@@ -20,6 +21,14 @@ pub struct ParsedMetrics {
     /// Counters, and histogram `_sum`/`_count` samples, summed across their
     /// label series.
     pub counters: HashMap<String, f64>,
+    /// The same counter samples as `counters`, each label series kept apart,
+    /// in exposition order — for a counter whose label carries a quantity of
+    /// its own (infernix's `batch="N"`), read through `counter_by_label`.
+    /// The warmup baseline subtracts `counters` only and leaves this empty in
+    /// the scrape it adjusts: an adapter that needs a baseline-relative
+    /// figure from per-label values folds them into a `counters` entry
+    /// before the tracker sees the scrape.
+    pub counter_series: HashMap<String, Vec<GaugeSeries>>,
     /// Histogram bucket data, keyed by the base metric name (without the
     /// `_bucket` suffix). Each entry is a list of `(le, cumulative_count)`
     /// pairs sorted ascending by `le`, including the `+Inf` bucket if present,
@@ -44,6 +53,20 @@ impl ParsedMetrics {
     pub fn gauge_mean(&self, name: &str) -> Option<f64> {
         let series = self.gauges.get(name).filter(|s| !s.is_empty())?;
         Some(series.iter().map(|g| g.value).sum::<f64>() / series.len() as f64)
+    }
+
+    /// A counter's values per value of one of its labels, each the sum of
+    /// the series that carry that label value; series without the label are
+    /// left out. `None` when the counter is absent.
+    pub fn counter_by_label(&self, name: &str, label: &str) -> Option<HashMap<String, f64>> {
+        let series = self.counter_series.get(name).filter(|s| !s.is_empty())?;
+        let mut by_value = HashMap::new();
+        for s in series {
+            if let Some(value) = s.labels.get(label) {
+                *by_value.entry(value.clone()).or_insert(0.0) += s.value;
+            }
+        }
+        Some(by_value)
     }
 }
 
@@ -78,6 +101,7 @@ pub fn parse_prometheus_text(body: &str) -> Option<ParsedMetrics> {
 
     let mut gauges: HashMap<String, Vec<GaugeSeries>> = HashMap::new();
     let mut counters: HashMap<String, f64> = HashMap::new();
+    let mut counter_series: HashMap<String, Vec<GaugeSeries>> = HashMap::new();
     let mut histograms: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
 
     for sample in &scrape.samples {
@@ -93,6 +117,13 @@ pub fn parse_prometheus_text(body: &str) -> Option<ParsedMetrics> {
             }
             prometheus_parse::Value::Counter(v) => {
                 *counters.entry(sample.metric.clone()).or_insert(0.0) += *v;
+                counter_series
+                    .entry(sample.metric.clone())
+                    .or_default()
+                    .push(GaugeSeries {
+                        labels: (*sample.labels).clone(),
+                        value: *v,
+                    });
             }
             prometheus_parse::Value::Histogram(buckets) => {
                 // `prometheus-parse` aggregates `_bucket` lines into one
@@ -121,6 +152,13 @@ pub fn parse_prometheus_text(body: &str) -> Option<ParsedMetrics> {
                 let name = &sample.metric;
                 if name.ends_with("_sum") || name.ends_with("_count") || name.ends_with("_total") {
                     *counters.entry(name.clone()).or_insert(0.0) += *v;
+                    counter_series
+                        .entry(name.clone())
+                        .or_default()
+                        .push(GaugeSeries {
+                            labels: (*sample.labels).clone(),
+                            value: *v,
+                        });
                 } else {
                     gauges.entry(name.clone()).or_default().push(GaugeSeries {
                         labels: (*sample.labels).clone(),
@@ -140,6 +178,7 @@ pub fn parse_prometheus_text(body: &str) -> Option<ParsedMetrics> {
     Some(ParsedMetrics {
         gauges,
         counters,
+        counter_series,
         histograms,
     })
 }
@@ -358,5 +397,37 @@ vllm:kv_cache_usage_perc{engine=\"1\"} 0.3
         assert!((kv - 0.4).abs() < 1e-12, "mean usage {kv}");
         assert_eq!(parsed.gauge_sum("vllm_absent"), None);
         assert_eq!(parsed.gauge_mean("vllm_absent"), None);
+    }
+
+    /// A counter split by a label keeps each label value's figure for the
+    /// caller, while `counters` still holds the sum; a gauge of the same
+    /// shape is no counter and has none.
+    #[test]
+    fn counter_by_label_keeps_each_label_value() {
+        let body = "\
+# TYPE infernix_decode_batch_seconds_total counter
+infernix_decode_batch_seconds_total{batch=\"1\"} 10.5
+infernix_decode_batch_seconds_total{batch=\"2\"} 4.0
+infernix_decode_batch_seconds_total{batch=\"2\",rank=\"1\"} 1.0
+infernix_decode_batch_seconds_total{rank=\"0\"} 7.0
+# TYPE infernix_decode_batch_max_seconds gauge
+infernix_decode_batch_max_seconds{batch=\"1\"} 0.1
+";
+        let parsed = parse_prometheus_text(body).expect("parse");
+        assert_eq!(
+            parsed.counters.get("infernix_decode_batch_seconds_total"),
+            Some(&22.5)
+        );
+        let by_batch = parsed
+            .counter_by_label("infernix_decode_batch_seconds_total", "batch")
+            .expect("counter present");
+        assert_eq!(by_batch.len(), 2);
+        assert_eq!(by_batch["1"], 10.5);
+        assert_eq!(by_batch["2"], 5.0);
+        assert_eq!(
+            parsed.counter_by_label("infernix_decode_batch_max_seconds", "batch"),
+            None
+        );
+        assert_eq!(parsed.counter_by_label("absent_total", "batch"), None);
     }
 }
