@@ -176,6 +176,7 @@ export function engineDisplayName(engineType: EngineType): string {
     Sglang: 'SGLang',
     Ollama: 'Ollama',
     LlamaCpp: 'llama.cpp',
+    Infernix: 'infernix',
   }
   return names[engineType]
 }
@@ -188,6 +189,7 @@ export function engineIconPath(engineType: EngineType): string {
     Sglang: '/icons/sglang.svg',
     Ollama: '/icons/ollama.svg',
     LlamaCpp: '/icons/llamacpp.svg',
+    Infernix: '/icons/infernix.svg',
   }
   return icons[engineType]
 }
