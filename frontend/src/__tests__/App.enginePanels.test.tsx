@@ -16,7 +16,7 @@ import {
 } from '../lib/dashboard/panels'
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 import { metricGroupOf } from '../lib/engineMetrics'
-import { LLAMA_CPP_GROUPS, SGLANG_GROUPS } from '../test/engineGroups'
+import { INFERNIX_GROUPS, LLAMA_CPP_GROUPS, SGLANG_GROUPS } from '../test/engineGroups'
 import { HF_QWEN, OLLAMA_ENDPOINT, QWEN_AVATAR, TINYLLAMA, ollamaEngine } from '../test/ollama'
 import {
   METRIC_GROUPS,
@@ -398,6 +398,7 @@ describe('the engine panels on a grid page', () => {
     ['Vllm', 'vLLM', '/icons/vllm.svg'],
     ['Sglang', 'SGLang', '/icons/sglang.svg'],
     ['LlamaCpp', 'llama.cpp', '/icons/llamacpp.svg'],
+    ['Infernix', 'infernix', '/icons/infernix.svg'],
   ] as const)('shows a %s engine under its own name and icon', async (engineType, name, icon) => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
@@ -1127,6 +1128,29 @@ describe('a tile whose metric group is not reported', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, [engine]))
   }
+
+  it('says which tiles an infernix-shaped engine does not report, and shows the rest', async () => {
+    await showEngine(declaring(ALPHA, INFERNIX_GROUPS))
+
+    const latency = region('Latency')
+    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(tile(latency, 'Queue')).getByText('12')).toBeInTheDocument()
+    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(latency, 'TPOT')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+    expect(within(latency).getByTestId('chart-series-TTFT')).toBeInTheDocument()
+    expect(within(latency).queryByTestId('chart-series-TPOT')).not.toBeInTheDocument()
+
+    const requests = region('Requests')
+    expect(within(tile(requests, 'Active')).getByText('3')).toBeInTheDocument()
+    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
+
+    const cache = region('Cache')
+    expect(within(cache).getByText('42')).toBeInTheDocument()
+    expect(within(cache).getByText('55')).toBeInTheDocument()
+    expect(within(cache).queryByText('not reported')).not.toBeInTheDocument()
+  })
 
   it('says which tiles an SGLang-shaped engine does not report, and shows the rest', async () => {
     await showEngine(declaring(ALPHA, SGLANG_GROUPS))
