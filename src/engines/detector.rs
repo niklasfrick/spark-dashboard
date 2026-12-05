@@ -509,22 +509,53 @@ fn is_llama_server(args: &[&str]) -> bool {
     matches!(program, Some("llama-server" | "llama-server.exe"))
 }
 
+/// Whether `arg` is the program `infernix-serve`, by any path (a build
+/// tree's `build/apps/infernix-serve`, a container's
+/// `/src/build-native/apps/infernix-serve`; Windows' `infernix-serve.exe`).
+/// Token-exact: `infernix-serve-wrapper` is not it.
+fn is_infernix_serve_program(arg: &str) -> bool {
+    matches!(
+        arg.rsplit(&['/', '\\'][..]).next(),
+        Some("infernix-serve" | "infernix-serve.exe")
+    )
+}
+
+/// Whether a command line runs infernix's server: the program
+/// `infernix-serve` (`is_infernix_serve_program`). Only the program counts,
+/// as for llama-server — nothing runs it as a module or a subcommand — so
+/// `journalctl -u infernix-serve` or a tmux session named after it is not
+/// one.
+fn is_infernix_serve(args: &[&str]) -> bool {
+    args.first()
+        .is_some_and(|program| is_infernix_serve_program(program))
+}
+
+/// The engine a command line's program is, when the program alone says:
+/// `ollama serve` (`is_ollama_server`), `llama-server` (`is_llama_server`)
+/// or `infernix-serve` (`is_infernix_serve`).
+fn engine_of_program(args: &[&str]) -> Option<EngineType> {
+    if is_ollama_server(args) {
+        Some(EngineType::Ollama)
+    } else if is_llama_server(args) {
+        Some(EngineType::LlamaCpp)
+    } else if is_infernix_serve(args) {
+        Some(EngineType::Infernix)
+    } else {
+        None
+    }
+}
+
 /// Which engine a command line runs, if any. Ollama's server is told by its
-/// program and subcommand together (`is_ollama_server`), llama.cpp's by its
-/// program (`is_llama_server`); otherwise the first argument that names an
-/// engine's server decides. The program comes before its arguments, so a
-/// path or flag value that happens to name the other engine — `python3 -m
-/// sglang.launch_server --download-dir /data/vllm` — cannot turn the process
-/// into that engine too. A process is at most one engine.
+/// program and subcommand together (`is_ollama_server`), llama.cpp's and
+/// infernix's by their program (`is_llama_server`, `is_infernix_serve`);
+/// otherwise the first argument that names an engine's server decides. The
+/// program comes before its arguments, so a path or flag value that happens
+/// to name the other engine — `python3 -m sglang.launch_server
+/// --download-dir /data/vllm` — cannot turn the process into that engine
+/// too. A process is at most one engine.
 fn engine_of_command<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<EngineType> {
     let args: Vec<&str> = args.into_iter().collect();
-    if is_ollama_server(&args) {
-        return Some(EngineType::Ollama);
-    }
-    if is_llama_server(&args) {
-        return Some(EngineType::LlamaCpp);
-    }
-    args.into_iter().find_map(server_named_by)
+    engine_of_program(&args).or_else(|| args.into_iter().find_map(server_named_by))
 }
 
 /// The argv form of [`engine_of_command`], for the host process scan: each
@@ -561,7 +592,9 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::LlamaCpp => {
             llamacpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None).served_model()
         }
-        EngineType::Infernix => None,
+        EngineType::Infernix => {
+            infernix_launch(&cmd.split_whitespace().collect::<Vec<_>>()).model_id
+        }
     }
 }
 
@@ -578,7 +611,9 @@ fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::LlamaCpp => {
             llamacpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None).hf_repo_id()
         }
-        EngineType::Infernix => None,
+        EngineType::Infernix => {
+            infernix_launch(&cmd.split_whitespace().collect::<Vec<_>>()).hf_repo()
+        }
     }
 }
 
@@ -640,15 +675,21 @@ fn is_llamacpp_image(image: &str) -> bool {
 ///      `lmsysorg/sglang` image whose command mentions vLLM (an env var, a
 ///      model path) is SGLang.
 ///   2. the **command** is what the entrypoint runs — its launch form, read
-///      like a host process's (`ollama serve` or `llama-server` by any path,
-///      or the first argument naming a server), so
-///      `python3 -m sglang.launch_server --model-path /models/x-vllm-awq`
-///      is SGLang. Failing a launch form, a command that mentions exactly
-///      one engine anywhere (a shell wrapper's quoted `"vllm serve ..."`)
-///      still names it.
+///      like a host process's (`ollama serve`, `llama-server` or
+///      `infernix-serve` by any path, or the first argument naming a
+///      server), so `python3 -m sglang.launch_server --model-path
+///      /models/x-vllm-awq` is SGLang. `infernix-serve` counts behind an
+///      entrypoint wrapper too (`/opt/nvidia/nvidia_entrypoint.sh
+///      /src/build-native/apps/infernix-serve ...`, the CUDA images'), as
+///      one more word naming a server: the first of them decides, so
+///      `vllm serve ... --served-model-name infernix-serve` stays vLLM.
+///      Failing a launch form, a
+///      command that mentions exactly one engine anywhere (a shell wrapper's
+///      quoted `"vllm serve ..."`) still names it.
 ///   3. the **name** is what somebody typed — a weak signal the container's
 ///      processes must confirm. "llama" alone is no llama.cpp name: it is in
-///      "ollama".
+///      "ollama". An image is never infernix's: it is built locally
+///      (`infernix-deps:local`) and names nothing.
 ///
 /// What stays tied — both engines named and no launch form to decide — goes
 /// to vLLM: no one builds a "vllm-sglang" image on purpose, and the
@@ -678,7 +719,20 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
         (false, true) => return class(EngineType::Sglang, true),
         _ => {}
     }
-    if let Some(engine_type) = engine_of_command(command.split_whitespace()) {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    if let Some(engine_type) = engine_of_program(&words) {
+        return class(engine_type, true);
+    }
+    // The first word that names a server decides: infernix-serve behind an
+    // entrypoint wrapper is infernix, and a later argument that names
+    // another server cannot make it that one — nor can an argument that
+    // names infernix-serve (a served model name, a model path) make vLLM's
+    // or SGLang's launch infernix.
+    if let Some(engine_type) = words.into_iter().find_map(|word| {
+        is_infernix_serve_program(word)
+            .then_some(EngineType::Infernix)
+            .or_else(|| server_named_by(word))
+    }) {
         return class(engine_type, true);
     }
     match mentions(command) {
@@ -704,6 +758,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
         .any(|spelling| named(spelling))
     {
         class(EngineType::LlamaCpp, false)
+    } else if named("infernix") {
+        class(EngineType::Infernix, false)
     } else {
         None
     }
@@ -804,12 +860,20 @@ fn listen_port(
     container_command: &str,
     commands: &[String],
 ) -> Option<u16> {
-    parse_port_from_command_str(container_command)
+    let port_of = |command: &str| match engine_type {
+        // infernix-serve, possibly behind an entrypoint wrapper, takes its
+        // last `--port`.
+        EngineType::Infernix => {
+            infernix_launch(&command.split_whitespace().collect::<Vec<_>>()).port
+        }
+        _ => parse_port_from_command_str(command),
+    };
+    port_of(container_command)
         .or_else(|| {
             commands
                 .iter()
                 .filter(|c| runs_engine(c, engine_type))
-                .find_map(|c| parse_port_from_command_str(c))
+                .find_map(|c| port_of(c))
         })
         .or_else(|| commands.iter().find_map(|c| parse_port_from_command_str(c)))
 }
@@ -1231,6 +1295,83 @@ fn llamacpp_container_command<'a>(command: &'a str, processes: &'a [String]) -> 
         .map_or(command, String::as_str)
 }
 
+/// What an infernix-serve launch says, from its arguments
+/// (`src/serve/serve_options.cpp`): the artifact path first, then options,
+/// each taking its value as the next argument (there is no `--flag=value`
+/// form), the last of a repeated one counting.
+#[derive(Debug, Default, PartialEq)]
+struct InfernixLaunch {
+    /// The artifact path, the first argument — absent when a `--config`
+    /// file names it instead.
+    artifact: Option<String>,
+    /// `--host`; infernix's default is the loopback.
+    host: Option<String>,
+    /// `--port`; infernix's default is `infernix::DEFAULT_PORT`.
+    port: Option<u16>,
+    /// `--model-id`: the name `/v1/models` lists the model under, when the
+    /// launch overrides the artifact's own.
+    model_id: Option<String>,
+}
+
+impl InfernixLaunch {
+    /// Where it listens, probed on localhost when bound to every interface
+    /// or the default loopback. `None` for `--port 0`, a port picked when it
+    /// binds.
+    fn endpoint(&self) -> Option<String> {
+        let port = self.port.unwrap_or(super::infernix::DEFAULT_PORT);
+        (port != 0).then(|| llamacpp_endpoint(self.host.as_deref(), port))
+    }
+
+    /// The HF repo it loaded: an artifact path into the HF hub cache
+    /// (`…/models--Org--Repo/…`). A `.infernix` file anywhere else names no
+    /// repo, whatever its file name says.
+    fn hf_repo(&self) -> Option<String> {
+        self.artifact
+            .clone()
+            .filter(|artifact| artifact.contains("models--"))
+    }
+}
+
+/// Where `infernix-serve` is among a command's words: the program itself
+/// (0), or behind an entrypoint wrapper — the first word that is the
+/// program by any path (`is_infernix_serve_program`).
+fn infernix_serve_position<S: AsRef<str>>(args: &[S]) -> Option<usize> {
+    args.iter()
+        .position(|arg| is_infernix_serve_program(arg.as_ref()))
+}
+
+/// Read an infernix-serve launch off its words: the program's own argv,
+/// or a container command that runs it behind a wrapper.
+fn infernix_launch<S: AsRef<str>>(args: &[S]) -> InfernixLaunch {
+    let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+    let args = match infernix_serve_position(&args) {
+        Some(program) => &args[program + 1..],
+        None => &args[..],
+    };
+    let mut launch = InfernixLaunch {
+        artifact: args
+            .first()
+            .filter(|arg| !arg.starts_with('-'))
+            .map(|arg| arg.to_string()),
+        ..InfernixLaunch::default()
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let value = args.get(i + 1).map(|v| v.to_string());
+        match args[i] {
+            "--host" => launch.host = value,
+            "--port" => launch.port = value.and_then(|v| v.parse().ok()),
+            "--model-id" => launch.model_id = value,
+            _ => {
+                i += 1;
+                continue;
+            }
+        }
+        i += 2;
+    }
+    launch
+}
+
 // ---------------------------------------------------------------------------
 // Layer 1: Process scan
 // ---------------------------------------------------------------------------
@@ -1378,7 +1519,19 @@ fn engines_from_processes(
                     launch.hf_repo_id(),
                 )
             }
-            EngineType::Vllm | EngineType::Sglang | EngineType::Infernix => {
+            EngineType::Infernix => {
+                let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
+                let launch = infernix_launch(&args);
+                let Some(endpoint) = launch.endpoint() else {
+                    tracing::debug!(
+                        "infernix-serve (pid {pid}) listens on --port 0; not an endpoint"
+                    );
+                    continue;
+                };
+                let hf_repo = launch.hf_repo();
+                (endpoint, Vec::new(), launch.model_id, hf_repo)
+            }
+            EngineType::Vllm | EngineType::Sglang => {
                 let default_endpoint = format!("http://localhost:{}", default_port(&engine_type));
                 let endpoint =
                     parse_endpoint_from_args(cmd, &default_endpoint).unwrap_or(default_endpoint);
@@ -1438,6 +1591,11 @@ fn engines_from_processes(
 ///   it loads: an ordinary-looking `llama-server --host 127.0.0.1 --port
 ///   <random> --alias <id> --model <path>`, whose environment carries
 ///   `LLAMA_SERVER_ROUTER_PORT`. The router is the engine.
+///
+/// vLLM and SGLang do not: their children are workers no matcher claims.
+/// Neither does infernix: `infernix-serve` is one process — its sources
+/// (`apps/serve/main.cpp`, `src/serve/`) start no other program — so there
+/// is nothing below it to keep from the matchers.
 fn owns_its_descendants(engine_type: &EngineType) -> bool {
     matches!(engine_type, EngineType::Ollama | EngineType::LlamaCpp)
 }
@@ -5145,5 +5303,265 @@ mod tests {
             assert_eq!(candidates[0].container.as_ref(), Some(&info));
             assert_eq!(candidates[0].container_id.as_deref(), Some("c0ffee"));
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // infernix
+    // -----------------------------------------------------------------------
+
+    /// The captured infernix-serve: the containerized server as the host's
+    /// process table shows it, its API key redacted.
+    const INFERNIX_PROC: &[u8] = include_bytes!("fixtures/infernix_proc.cmdline");
+
+    /// infernix-serve by its program, whichever path it was started from.
+    #[test]
+    fn infernix_serve_is_recognized_by_its_program() {
+        assert_eq!(
+            engine_of_process(&cmdline(INFERNIX_PROC)),
+            Some(EngineType::Infernix)
+        );
+        for line in [
+            "/src/build-native/apps/infernix-serve /models/m.infernix",
+            "./build/apps/infernix-serve models/m.ninfer --port 8081",
+            "infernix-serve m.infernix",
+            "C:\\infernix\\infernix-serve.exe m.infernix",
+        ] {
+            assert_eq!(
+                engine_of_process(&argv(line)),
+                Some(EngineType::Infernix),
+                "{line}"
+            );
+            assert!(runs_engine(line, &EngineType::Infernix), "{line}");
+        }
+    }
+
+    /// Only the program counts: a process that names infernix-serve among
+    /// its arguments, or a program merely named like it, is not one.
+    #[test]
+    fn nothing_else_named_infernix_serve_is_the_server() {
+        for line in [
+            "journalctl -u infernix-serve",
+            "tmux new -s infernix-serve",
+            "tail -f /var/log/infernix-serve",
+            "/usr/local/bin/infernix-serve-wrapper m.infernix",
+            "infernix m.infernix",
+            "/opt/nvidia/nvidia_entrypoint.sh /src/build-native/apps/infernix-serve m.infernix",
+        ] {
+            assert_eq!(engine_of_process(&argv(line)), None, "{line}");
+        }
+    }
+
+    /// The captured launch: probed where `--host 0.0.0.0 --port 8000`
+    /// listens, named by its `--model-id`, and with no provider — its
+    /// artifact is a `.infernix` file, not a hub-cache repo.
+    #[test]
+    fn the_captured_infernix_serve_is_probed_where_it_listens() {
+        let found = scan_argvs(&[(42, Some(1), cmdline(INFERNIX_PROC))], unreadable);
+        assert_eq!(found.len(), 1);
+        let engine = &found[0];
+        assert_eq!(engine.engine_type, EngineType::Infernix);
+        assert_eq!(engine.endpoint, "http://localhost:8000");
+        assert!(engine.fallback_endpoints.is_empty());
+        assert_eq!(engine.served_model.as_deref(), Some("qwen4-35b-a3b"));
+        assert_eq!(engine.hf_repo, None);
+        assert_eq!(engine.pids, [42]);
+        assert_eq!(engine.deployment_mode, DeploymentMode::Native);
+    }
+
+    /// Its launch forms: infernix's defaults (127.0.0.1:8080), an address
+    /// to probe on, the last of a repeated flag, an IPv6 wildcard, and a
+    /// hub-cache artifact, the only kind with a provider.
+    #[test]
+    fn an_infernix_launch_reads_like_infernix_serve_reads_it() {
+        let read = |line: &str| {
+            let launch = infernix_launch(&line.split(' ').collect::<Vec<_>>());
+            (launch.endpoint(), launch.model_id.clone(), launch.hf_repo())
+        };
+        assert_eq!(
+            read("infernix-serve m.infernix"),
+            (Some("http://localhost:8080".into()), None, None)
+        );
+        assert_eq!(
+            read("infernix-serve m.infernix --host 192.168.1.5 --port 9000 --model-id a"),
+            (
+                Some("http://192.168.1.5:9000".into()),
+                Some("a".into()),
+                None
+            )
+        );
+        assert_eq!(
+            read("infernix-serve m.infernix --port 9000 --port 9001 --model-id a --model-id b").0,
+            Some("http://localhost:9001".into())
+        );
+        assert_eq!(
+            read("infernix-serve m.infernix --host :: --port 9000").0,
+            Some("http://localhost:9000".into())
+        );
+        assert_eq!(read("infernix-serve m.infernix --port 0").0, None);
+        let hub = "/hub/models--Qwen--Qwen4-35B-A3B/snapshots/abc/q.infernix";
+        assert_eq!(
+            read(&format!("infernix-serve {hub} --port 9000"))
+                .2
+                .as_deref(),
+            Some(hub)
+        );
+        // A --config file can name the artifact instead; then there is none.
+        assert_eq!(read("infernix-serve --config serve.json").2, None);
+        // A server bound to port 0 is not a candidate.
+        assert!(scan(&[(7, None, "infernix-serve m.infernix --port 0")]).is_empty());
+    }
+
+    /// The captured container: its command runs infernix-serve behind the
+    /// CUDA images' entrypoint, which classifies it with no help from its
+    /// local image; it is probed on the published port and named by its
+    /// `--model-id`.
+    #[test]
+    fn the_captured_infernix_container_is_found_by_its_command() {
+        let container = inspected(include_str!("fixtures/infernix_docker.json"));
+        let class = classify_container(
+            &strings(&["/infernix-qwen4"]),
+            "infernix-deps:local",
+            &container.command.to_lowercase(),
+        );
+        assert_eq!(
+            class,
+            Some(ContainerClass {
+                engine_type: EngineType::Infernix,
+                strong_signal: true,
+            })
+        );
+        let port = listen_port(&EngineType::Infernix, &container.command, &[]);
+        assert_eq!(port, Some(8000));
+        let published: Vec<PublishedPort<'_>> = container
+            .published
+            .iter()
+            .map(|(port, host, ip)| published(*port, Some(*host), ip))
+            .collect();
+        assert_eq!(
+            vllm_container_endpoints(8000, container.network_mode.as_deref(), &published, &[]),
+            strings(&["http://localhost:8000"])
+        );
+        assert_eq!(
+            parse_model_for(&EngineType::Infernix, &container.command).as_deref(),
+            Some("qwen4-35b-a3b")
+        );
+        assert_eq!(
+            parse_repo_for(&EngineType::Infernix, &container.command),
+            None
+        );
+    }
+
+    /// A container named like infernix is only a candidate its processes
+    /// must confirm. The first word naming a server decides: an argument
+    /// naming another server does not make an infernix-serve command that
+    /// server, and an argument naming infernix-serve — a served model name,
+    /// a model path — does not make another server's launch infernix.
+    #[test]
+    fn infernix_containers_are_told_by_command_then_name() {
+        let class = |names: &[&str], image: &str, command: &str| {
+            classify_container(&strings(names), image, command)
+        };
+        assert_eq!(
+            class(
+                &["/infernix-qwen4"],
+                "nvcr.io/nvidia/cuda:13.0",
+                "sleep infinity"
+            ),
+            Some(ContainerClass {
+                engine_type: EngineType::Infernix,
+                strong_signal: false,
+            })
+        );
+        assert!(runs_engine(
+            "/src/build-native/apps/infernix-serve /models/m.infernix --port 8000",
+            &EngineType::Infernix
+        ));
+        assert_eq!(
+            class(
+                &["/x"],
+                "local:dev",
+                "/entrypoint.sh /opt/infernix-serve /m.infernix --model-id vllm"
+            )
+            .map(|c| c.engine_type),
+            Some(EngineType::Infernix)
+        );
+        assert_eq!(
+            class(
+                &["/x"],
+                "local:dev",
+                "llama-server --alias infernix-serve -m m.gguf"
+            )
+            .map(|c| c.engine_type),
+            Some(EngineType::LlamaCpp)
+        );
+        assert_eq!(
+            class(
+                &["/x"],
+                "vllm/vllm-openai:latest",
+                "vllm serve Qwen/Qwen3-8B"
+            )
+            .map(|c| c.engine_type),
+            Some(EngineType::Vllm)
+        );
+        for (command, engine_type) in [
+            (
+                "vllm serve Qwen/Qwen3-8B --served-model-name infernix-serve",
+                EngineType::Vllm,
+            ),
+            (
+                "python3 -m vllm.entrypoints.openai.api_server --model /data/infernix-serve",
+                EngineType::Vllm,
+            ),
+            (
+                "python3 -m sglang.launch_server --model-path /models/infernix-serve",
+                EngineType::Sglang,
+            ),
+            (
+                "/opt/nvidia/nvidia_entrypoint.sh /src/build-native/apps/infernix-serve \
+                 /m.infernix --model-id vllm",
+                EngineType::Infernix,
+            ),
+        ] {
+            assert_eq!(
+                class(&["/x"], "local:dev", command).map(|c| c.engine_type),
+                Some(engine_type),
+                "{command}"
+            );
+        }
+    }
+
+    /// infernix-serve is a single process: its descendants are not its to
+    /// keep from the matchers, as vLLM's and SGLang's are not.
+    #[test]
+    fn infernix_serve_owns_no_descendants() {
+        assert!(!owns_its_descendants(&EngineType::Infernix));
+    }
+
+    /// A keyed infernix-serve without the dashboard's key is not taken by
+    /// the llama.cpp, SGLang or Ollama probe, and is by infernix's own. Its
+    /// `/health` reads like llama-server's and it refuses `/props`, so
+    /// llama.cpp's probe would have taken it — the refusal is infernix's,
+    /// and it does not.
+    ///
+    /// vLLM's probe is not covered: it is `/health` answering 2xx and
+    /// nothing else, which infernix's public `/health` passes. That is a
+    /// known weakness of the vLLM probe, older than infernix: a candidate
+    /// reaches it only when its command line, image or container name
+    /// already says vLLM.
+    #[tokio::test]
+    async fn a_keyed_infernix_is_not_taken_by_the_llamacpp_sglang_or_ollama_probe() {
+        use super::super::test_server::TestServer;
+        const HEALTH: &str = include_str!("fixtures/infernix_health.json");
+        const NO_KEY: &str = include_str!("fixtures/infernix_no_key_401.json");
+        let server = TestServer::start(|r| match r.path.as_str() {
+            "/health" => (200, HEALTH.to_string()),
+            _ => (401, NO_KEY.to_string()),
+        })
+        .await;
+        let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
+        for engine_type in [EngineType::LlamaCpp, EngineType::Sglang, EngineType::Ollama] {
+            assert!(!probe_engine(&http, &engine_type).await, "{engine_type:?}");
+        }
+        assert!(probe_engine(&http, &EngineType::Infernix).await);
     }
 }
