@@ -51,6 +51,18 @@ const TTFT: &str = "infernix_time_to_first_token_seconds";
 /// The end-to-end histogram: a request's duration through settlement.
 const E2E: &str = "infernix_request_duration_seconds";
 
+/// Decode tokens committed: every token after a request's first, accepted
+/// speculative tokens included.
+const DECODE_TOKENS: &str = "infernix_decode_tokens_total";
+/// The wall time of the decode rounds that ran `batch="N"` requests
+/// together, one counter per batch size N.
+const DECODE_BATCH_SECONDS: &str = "infernix_decode_batch_seconds_total";
+/// Request-seconds of decode, `decode_request_seconds` of the batch counters
+/// — not a series infernix exposes, but folded into the scrape's counters
+/// under this name (colon-separated, as Prometheus names a recording rule's
+/// output) so the warmup baseline and the restart check apply to it.
+const DECODE_REQUEST_SECONDS: &str = "infernix:decode_request_seconds_total";
+
 /// The gauge that changes when the server restarts or swaps its model: the
 /// time it attached its engine, after warmup.
 const START_TIME: &str = "infernix_server_start_time_seconds";
@@ -198,20 +210,58 @@ fn refusal_signal(status: u16) -> Option<bool> {
 /// appended `vllm:` lines are dropped here, before anything sees them: the
 /// shared parser files them under `vllm_` names, the untyped `*_total` ones
 /// as counters, and the warmup tracker would baseline those and take a dip
-/// in one for a restart.
+/// in one for a restart. The decode request-seconds are folded in as a
+/// counter of their own (`DECODE_REQUEST_SECONDS`).
 fn parse_infernix(body: &str) -> Option<ParsedMetrics> {
     let mut parsed = parse_prometheus_text(body)?;
     let native = |name: &String| !name.starts_with("vllm_");
     parsed.counters.retain(|name, _| native(name));
+    parsed.counter_series.retain(|name, _| native(name));
     parsed.gauges.retain(|name, _| native(name));
     parsed.histograms.retain(|name, _| native(name));
-    parsed
+    let infernix = parsed
         .counters
         .keys()
         .chain(parsed.gauges.keys())
         .chain(parsed.histograms.keys())
-        .any(|name| name.starts_with("infernix_"))
-        .then_some(parsed)
+        .any(|name| name.starts_with("infernix_"));
+    if let Some(seconds) = decode_request_seconds(&parsed) {
+        parsed
+            .counters
+            .insert(DECODE_REQUEST_SECONDS.to_string(), seconds);
+    }
+    infernix.then_some(parsed)
+}
+
+/// Request-seconds of decode: Σ N × the wall time of the decode rounds that
+/// ran N requests together. A round of N requests advances each of them, so
+/// it adds its wall time to the decode time of N requests. That `batch` is
+/// the number of requests in the round shows in the counters themselves:
+/// Σ N × `decode_batch_rounds_total{batch="N"}` is `decode_row_rounds_total`,
+/// the sum of the batch sizes. `None` when the counter is absent, or a
+/// `batch` label is no batch size. The `decode_batch_max_seconds` series of
+/// the same label are gauges — one round each, not a running total — and
+/// never enter.
+fn decode_request_seconds(parsed: &ParsedMetrics) -> Option<f64> {
+    let mut terms = parsed
+        .counter_by_label(DECODE_BATCH_SECONDS, "batch")?
+        .into_iter()
+        .map(|(batch, seconds)| {
+            let n = batch.parse::<u32>().ok().filter(|&n| n > 0)?;
+            Some((n, seconds))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    // Sum in batch-size order: the series come out of a `HashMap`, whose
+    // order differs per instance, and float addition is order-dependent. An
+    // unsorted sum can differ by an ulp between two identical scrapes, and
+    // the warm-up tracker reads any decrease as an engine restart.
+    terms.sort_unstable_by_key(|&(n, _)| n);
+    Some(
+        terms
+            .iter()
+            .map(|&(n, seconds)| f64::from(n) * seconds)
+            .sum(),
+    )
 }
 
 /// How far the JSON view's `live.start_time` may sit from the scrape's
@@ -391,15 +441,23 @@ fn kv_cache_percent(parsed: &ParsedMetrics, architecture: Option<&str>) -> Optio
 /// - `PrefixCache`: prompt tokens served from the prefix cache over prompt
 ///   tokens, as vLLM counts hits and queries in tokens;
 /// - `SpeculativeDecoding`: the draft, accepted and per-request round
-///   counters.
+///   counters;
+/// - `TpotMean`: the decode counters. Each decode round of N requests adds
+///   its wall time to the decode time of all N, so the request-seconds of
+///   decode are Σ N × `decode_batch_seconds_total{batch="N"}`
+///   (`decode_request_seconds`); the decode tokens over them are the mean
+///   per-request decode speed, and their inverse the time per output token.
+///   One caveat: a decode round's wall time leaves out the time a prefill
+///   holds decode up, which vLLM's per-request TPOT includes — under the same
+///   load infernix's figure can read a little faster than vLLM's would.
+///   The averaging differs too: infernix's `tpot_ms` and `per_request_tps`
+///   are token-weighted pooled values (total request-seconds over total
+///   decode tokens), where vLLM's are the mean of per-request TPOT.
 ///
 /// Left out: `BatchSize` (infernix's decode rows per round is not vLLM's
 /// tokens per engine step), the inter-token latency (no series), and
-/// `TpotMean`/`TpotPercentiles` — the duration and time-to-first-token
-/// histograms and the decode-token counter cover different requests (a
-/// failed request's tokens are counted, its duration is not; a request in
-/// flight has a first token and no duration), so their difference over the
-/// tokens is no time per output token.
+/// `TpotPercentiles` — the decode counters are totals, with no distribution
+/// over requests to take percentiles of.
 fn infernix_groups() -> BTreeSet<MetricGroup> {
     BTreeSet::from([
         MetricGroup::Throughput,
@@ -414,6 +472,7 @@ fn infernix_groups() -> BTreeSet<MetricGroup> {
         MetricGroup::TtftPercentiles,
         MetricGroup::E2eMean,
         MetricGroup::E2ePercentiles,
+        MetricGroup::TpotMean,
     ])
 }
 
@@ -587,12 +646,23 @@ fn engine_metrics(
     let spec_accepted = spec_counter(raw, "accepted_tokens").filter(|_| spec);
     let spec_drafts = spec_counter(raw, "rounds").filter(|_| spec);
 
+    // Per-request decode speed and its inverse, the time per output token:
+    // decode tokens over the request-seconds of decode, both since the
+    // warmup baseline as vLLM reads its TPOT histogram.
+    let (per_request_tps, tpot_ms) = match (counter(DECODE_TOKENS), counter(DECODE_REQUEST_SECONDS))
+    {
+        (Some(tokens), Some(seconds)) if tokens > 0.0 && seconds > 0.0 => {
+            (Some(tokens / seconds), Some(seconds / tokens * 1000.0))
+        }
+        _ => (None, None),
+    };
+
     let blank = warming_up;
     let unless_warming = |value: Option<f64>| if blank { None } else { value };
     EngineMetrics {
         tokens_per_sec: unless_warming(rates.tokens_per_sec),
         avg_tokens_per_sec: unless_warming(rates.avg_tokens_per_sec),
-        per_request_tps: None,
+        per_request_tps: unless_warming(per_request_tps),
         ttft_ms: unless_warming(mean_ms(ttft_sum, counter(&format!("{TTFT}_count")))),
         active_requests: gauge("infernix_requests_running"),
         queued_requests: gauge("infernix_requests_waiting"),
@@ -629,7 +699,7 @@ fn engine_metrics(
         ttft_buckets: unless_warming_with(blank, wire_buckets(parsed, TTFT)),
         itl_buckets: None,
         e2e_buckets: unless_warming_with(blank, wire_buckets(parsed, E2E)),
-        tpot_ms: None,
+        tpot_ms: unless_warming(tpot_ms),
         tpot_percentiles: None,
         tpot_goodput_pct: None,
         tpot_buckets: None,
@@ -803,12 +873,164 @@ mod tests {
         assert_eq!(m.ttft_buckets.expect("ttft buckets").len(), 21);
         assert_eq!(m.e2e_buckets.expect("e2e buckets").len(), 21);
 
+        // Decode: 131949 tokens over Σ N × seconds of batch N, 2393.44
+        // request-seconds — 55.1 tokens/s per request, 18.1 ms per token.
+        assert_close(
+            m.per_request_tps,
+            131_949.0 / FIXTURE_DECODE_REQUEST_SECONDS,
+        );
+        assert_close(
+            m.tpot_ms,
+            FIXTURE_DECODE_REQUEST_SECONDS / 131_949.0 * 1000.0,
+        );
+        assert!((m.per_request_tps.unwrap() - 55.13).abs() < 0.01);
+        assert!((m.tpot_ms.unwrap() - 18.139).abs() < 0.001);
+
         // No series measures these.
         assert_eq!(m.inter_token_latency_ms, None);
         assert!(m.itl_percentiles.is_none());
-        assert_eq!(m.tpot_ms, None);
-        assert_eq!(m.per_request_tps, None);
+        assert!(m.tpot_percentiles.is_none());
         assert_eq!(m.avg_batch_size, None);
+    }
+
+    /// The fixture's `infernix_decode_batch_seconds_total`, each batch size's
+    /// seconds times the batch size, summed by hand.
+    const FIXTURE_DECODE_REQUEST_SECONDS: f64 = 176.890_757_657
+        + 2.0 * 144.440_167_705
+        + 3.0 * 10.968_257_872
+        + 4.0 * 14.491_710_597
+        + 5.0 * 126.452_405_891
+        + 6.0 * 6.253_865_486
+        + 7.0 * 11.437_101_172
+        + 8.0 * 135.869_263_111;
+
+    /// The request-seconds weigh each batch size's counter by its size —
+    /// Σ N × seconds, 2393.44 on the fixture — and leave the gauge of the
+    /// longest round per batch size out.
+    #[test]
+    fn decode_request_seconds_weigh_each_batch_by_its_size() {
+        let parsed = parsed_real();
+        let seconds = decode_request_seconds(&parsed).expect("decode counters");
+        assert!(
+            (seconds - FIXTURE_DECODE_REQUEST_SECONDS).abs() < 1e-6,
+            "{seconds}"
+        );
+        assert!((seconds - 2_393.44).abs() < 0.01, "{seconds}");
+        assert_eq!(
+            parsed.counters.get(DECODE_REQUEST_SECONDS).copied(),
+            Some(seconds)
+        );
+        // The batch label is the number of requests per round: Σ N × rounds
+        // is the row rounds.
+        let rounds = parsed
+            .counter_by_label("infernix_decode_batch_rounds_total", "batch")
+            .expect("rounds");
+        let rows: f64 = rounds
+            .iter()
+            .map(|(n, r)| n.parse::<f64>().unwrap() * r)
+            .sum();
+        assert_eq!(
+            parsed.counters.get("infernix_decode_row_rounds_total"),
+            Some(&rows)
+        );
+        // The max-seconds gauges never count.
+        assert!(parsed
+            .gauges
+            .contains_key("infernix_decode_batch_max_seconds"));
+        assert_eq!(
+            parsed.counter_by_label("infernix_decode_batch_max_seconds", "batch"),
+            None
+        );
+    }
+
+    /// A scrape of the decode counters alone, with the max-seconds gauge of
+    /// the same label beside them.
+    fn decode_scrape(tokens: u64, batch_seconds: &[(&str, f64)]) -> String {
+        let mut body = format!(
+            "# TYPE infernix_decode_tokens_total counter\n\
+             infernix_decode_tokens_total {tokens}\n\
+             # TYPE infernix_decode_batch_seconds_total counter\n"
+        );
+        for (batch, seconds) in batch_seconds {
+            body.push_str(&format!(
+                "infernix_decode_batch_seconds_total{{batch=\"{batch}\"}} {seconds}\n"
+            ));
+        }
+        body.push_str("# TYPE infernix_decode_batch_max_seconds gauge\n");
+        for (batch, _) in batch_seconds {
+            body.push_str(&format!(
+                "infernix_decode_batch_max_seconds{{batch=\"{batch}\"}} 1000\n"
+            ));
+        }
+        body
+    }
+
+    fn decode_metrics(body: &str) -> EngineMetrics {
+        let parsed = parse_infernix(body).expect("infernix scrape");
+        engine_metrics(&parsed, &parsed, RateInputs::default(), None, false)
+    }
+
+    /// One request decoding alone for 2 s and two together for 1 s are 4
+    /// request-seconds; 200 tokens over them are 50 tokens/s, 20 ms each.
+    /// The 1000-second max gauges change nothing.
+    #[test]
+    fn per_request_decode_speed_is_tokens_over_request_seconds() {
+        let m = decode_metrics(&decode_scrape(200, &[("1", 2.0), ("2", 1.0)]));
+        assert_close(m.per_request_tps, 50.0);
+        assert_close(m.tpot_ms, 20.0);
+    }
+
+    /// Nothing decoded yet — no tokens, or no decode time — is no speed,
+    /// not zero or infinity; neither is a batch label that is no size.
+    #[test]
+    fn per_request_decode_speed_needs_tokens_and_time() {
+        for body in [
+            decode_scrape(0, &[("1", 2.0)]),
+            decode_scrape(200, &[("1", 0.0), ("2", 0.0)]),
+            decode_scrape(200, &[]),
+            decode_scrape(200, &[("1", 2.0), ("many", 1.0)]),
+            decode_scrape(200, &[("0", 2.0)]),
+        ] {
+            let m = decode_metrics(&body);
+            assert_eq!(m.per_request_tps, None, "{body}");
+            assert_eq!(m.tpot_ms, None, "{body}");
+        }
+    }
+
+    /// Since the warmup baseline, as every delta figure: the tracker
+    /// subtracts the folded-in request-seconds like any counter.
+    #[test]
+    fn per_request_decode_speed_counts_from_the_warmup_baseline() {
+        let mut tracker = WarmupTracker::new(0, WARMUP_TRIGGER_KEY);
+        let before = parse_infernix(&decode_scrape(1_000, &[("1", 100.0)])).unwrap();
+        assert!(tracker.observe(&before).just_transitioned);
+        // After the baseline: 100 tokens, 1 s alone and 1 s in pairs, 3
+        // request-seconds.
+        let after = parse_infernix(&decode_scrape(1_100, &[("1", 101.0), ("2", 1.0)])).unwrap();
+        let out = tracker.observe(&after);
+        let m = engine_metrics(&out.adjusted, &after, RateInputs::default(), None, false);
+        assert_close(m.per_request_tps, 100.0 / 3.0);
+        assert_close(m.tpot_ms, 30.0);
+    }
+
+    /// An idle engine scraped again and again: every parse of the same body
+    /// yields the same derived counter, bit for bit, so the warm-up tracker
+    /// never reads a decrease as a restart. (The series come out of a
+    /// `HashMap`; summed in iteration order the total moved by an ulp.)
+    #[test]
+    fn idle_scrapes_never_read_as_a_restart() {
+        let mut tracker = WarmupTracker::new(0, WARMUP_TRIGGER_KEY);
+        let mut bits = BTreeSet::new();
+        for i in 0..200 {
+            let scrape = parse_infernix(REAL).unwrap();
+            bits.insert(scrape.counters[DECODE_REQUEST_SECONDS].to_bits());
+            let out = tracker.observe(&scrape);
+            assert!(
+                i == 0 || !(out.warming_up || out.just_transitioned),
+                "scrape {i} read as a restart"
+            );
+        }
+        assert_eq!(bits.len(), 1, "the derived counter varied between parses");
     }
 
     /// Every field the mapping fills belongs to a group infernix declares:
@@ -845,13 +1067,12 @@ mod tests {
     }
 
     #[test]
-    fn infernix_reports_every_group_but_batch_size_itl_and_tpot() {
+    fn infernix_reports_every_group_but_batch_size_itl_and_tpot_percentiles() {
         let mut expected = MetricGroup::all();
         for group in [
             MetricGroup::BatchSize,
             MetricGroup::ItlMean,
             MetricGroup::ItlPercentiles,
-            MetricGroup::TpotMean,
             MetricGroup::TpotPercentiles,
         ] {
             expected.remove(&group);
@@ -878,6 +1099,8 @@ mod tests {
         assert_eq!(m.ttft_ms, None);
         assert_eq!(m.e2e_latency_ms, None);
         assert_eq!(m.queue_time_ms, None);
+        assert_eq!(m.tpot_ms, None);
+        assert_eq!(m.per_request_tps, None);
         assert!(m.ttft_percentiles.is_none() && m.ttft_buckets.is_none());
         assert_eq!(m.spec_decode_acceptance_rate_live, None);
         assert_eq!(m.total_requests, Some(963));
