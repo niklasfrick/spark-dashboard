@@ -3,6 +3,7 @@
   "release-type": "rust",
   "bump-minor-pre-major": true,
   "include-v-in-tag": true,
+  "include-commit-authors": true,
   "changelog-sections": [
     { "type": "feat", "section": "Features" },
     { "type": "fix", "section": "Bug Fixes" },
