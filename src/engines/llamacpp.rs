@@ -487,7 +487,9 @@ fn health_answers_like_llamacpp(status: u16, body: &str) -> bool {
 
 /// Whether `/props` answered the way llama-server's does: its own object
 /// (`build_info`, `total_slots`, or a router's `role`), the refusal of a
-/// server started with `--api-key`, or "Loading model".
+/// server started with `--api-key`, or "Loading model". A refusal in
+/// infernix-serve's words is not one: its `/health` reads like
+/// llama-server's, and it refuses every other route without its key.
 fn props_answers_like_llamacpp(status: u16, body: &str) -> bool {
     match status {
         200 => serde_json::from_str::<Value>(body).ok().is_some_and(|v| {
@@ -495,7 +497,7 @@ fn props_answers_like_llamacpp(status: u16, body: &str) -> bool {
                 || v.get("total_slots").is_some_and(Value::is_u64)
                 || v.get("role").and_then(Value::as_str) == Some("router")
         }),
-        401 | 403 => true,
+        401 | 403 => !super::infernix::is_infernix_refusal(body),
         503 => is_loading(body),
         _ => false,
     }
@@ -1114,6 +1116,12 @@ mod tests {
         assert!(props_answers_like_llamacpp(503, HEALTH_LOADING));
         assert!(!props_answers_like_llamacpp(200, "{}"));
         assert!(!props_answers_like_llamacpp(404, "Not Found"));
+        // infernix-serve's `/health` reads like llama-server's, and it
+        // refuses `/props` like every route but `/health` — in its own words.
+        assert!(!props_answers_like_llamacpp(
+            401,
+            include_str!("fixtures/infernix_no_key_401.json")
+        ));
     }
 
     /// One request, to the public `/health`, with the endpoint's key like
