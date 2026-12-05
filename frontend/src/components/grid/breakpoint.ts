@@ -19,6 +19,23 @@
  */
 export const SINGLE_COLUMN_BREAKPOINT = 640
 
+/**
+ * Row height in px for the collapsed single column.
+ *
+ * The narrow layout already scrolls, so there is nothing to fit: deriving the
+ * row height from the viewport only squeezes panels on a short screen until
+ * their content is dropped. 120px is the smallest row height at which a two-row
+ * panel of any type keeps its full rendering: a two-row panel leaves ~211px of
+ * content after the frame's title row, which clears the engine panels' 200px
+ * tiles-only threshold and the hardware panels' 96px compact threshold in
+ * `panels/mode`.
+ *
+ * A constant rather than `height / GRID_MAX_ROWS` also keeps the layout stable
+ * when mobile browser chrome collapses while scrolling: the rows do not resize
+ * under the reader as the viewport does.
+ */
+export const NARROW_CELL_HEIGHT = 120
+
 /** Zero width is not narrow — it is unmeasured, which is what jsdom and the
  *  first frame before layout both report. */
 export function isNarrow(width: number): boolean {

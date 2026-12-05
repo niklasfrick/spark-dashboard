@@ -17,13 +17,13 @@ import {
 } from '@/lib/dashboard/editing'
 import { readGeometry, GRID_COLUMNS, GRID_MAX_ROWS, type PanelGeometry } from '@/lib/dashboard/grid'
 import type { DashboardPage } from '@/lib/dashboard/schema'
-import { isNarrow, SINGLE_COLUMN_BREAKPOINT } from './breakpoint'
+import { isNarrow, NARROW_CELL_HEIGHT, SINGLE_COLUMN_BREAKPOINT } from './breakpoint'
 import { GridPanel } from './GridPanel'
 
 /**
  * Row height until the container has been measured. jsdom never measures, so
  * this is also what every unit test runs on; the number itself is arbitrary
- * because fit-to-viewport replaces it on the first ResizeObserver tick.
+ * because the measured layout replaces it on the first ResizeObserver tick.
  */
 const FALLBACK_CELL_HEIGHT = 80
 
@@ -87,11 +87,12 @@ export interface PanelChrome {
 /**
  * One dashboard page as a grid of panels.
  *
- * Fit-to-viewport is the defining property: the row height is the measured
- * container height divided by the row cap, so a full page exactly fills the
- * space and never scrolls on desktop. Below the breakpoint the engine stacks
+ * Fit-to-viewport is the defining property on desktop: the row height is the
+ * measured container height divided by the row cap, so a full page exactly
+ * fills the space and never scrolls. Below the breakpoint the engine stacks
  * panels into a single column and the container scrolls instead — the one place
- * scrolling is the design.
+ * scrolling is the design — so the row height there is the fixed legible
+ * `NARROW_CELL_HEIGHT` rather than the viewport's: there is nothing left to fit.
  *
  * The grid is static unless an edit session is passed (#83), which is what keeps
  * every panel interaction — chart tooltips, log filters, engine tabs — working
@@ -109,7 +110,11 @@ export function GridPage({
   const [containerRef, { width, height }] = useElementSize<HTMLDivElement>()
   const measured = height > 0
   const narrow = isNarrow(width)
-  const cellHeight = measured ? Math.floor(height / GRID_MAX_ROWS) : FALLBACK_CELL_HEIGHT
+  const cellHeight = narrow
+    ? NARROW_CELL_HEIGHT
+    : measured
+      ? Math.floor(height / GRID_MAX_ROWS)
+      : FALLBACK_CELL_HEIGHT
   // A session survives the window narrowing, but nothing may be rearranged
   // while it does: the collapsed column is derived from the layout being
   // edited, so a drag there would author cells in a grid one column wide.

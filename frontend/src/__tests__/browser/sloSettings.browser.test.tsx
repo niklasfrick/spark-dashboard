@@ -3,6 +3,7 @@ import { page as browserPage } from 'vitest/browser'
 import { act, render, screen, waitFor, within, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
+import { isNarrow, NARROW_CELL_HEIGHT } from '@/components/grid/breakpoint'
 import { GridPage } from '@/components/grid/GridPage'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { useMetricsStore } from '@/hooks/useMetricsStore'
@@ -235,8 +236,9 @@ async function renderSettled(
 }
 
 /**
- * Waits for the grid to have the row height its container fits, and for no
- * panel to be moving to it.
+ * Waits for the grid to have the row height its container gives it — fitted to
+ * the viewport on desktop, the fixed legible height in the collapsed column —
+ * and for no panel to be moving to it.
  *
  * Both, because the library writes a row height before the container has been
  * measured — the fallback — and a panel is as tall as its rows at that one too.
@@ -244,8 +246,11 @@ async function renderSettled(
 async function atRest(container: HTMLElement): Promise<void> {
   await waitFor(() => {
     const grid = container.querySelector<HTMLElement>('.grid-stack')!
-    const fitted = Math.floor(grid.parentElement!.getBoundingClientRect().height / GRID_MAX_ROWS)
-    expect(grid.style.getPropertyValue('--gs-cell-height')).toBe(`${fitted}px`)
+    const { width, height } = grid.parentElement!.getBoundingClientRect()
+    const rowHeight = isNarrow(width)
+      ? `${NARROW_CELL_HEIGHT}px`
+      : `${Math.floor(height / GRID_MAX_ROWS)}px`
+    expect(grid.style.getPropertyValue('--gs-cell-height')).toBe(rowHeight)
     for (const item of container.querySelectorAll('.grid-stack-item')) {
       expect(item.getAnimations()).toEqual([])
     }
