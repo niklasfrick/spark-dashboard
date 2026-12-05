@@ -2,6 +2,7 @@ mod common;
 pub mod demo;
 pub mod detector;
 pub mod histogram;
+pub mod infernix;
 pub mod llamacpp;
 mod model_info;
 pub mod ollama;
@@ -29,6 +30,8 @@ pub enum EngineType {
     Ollama,
     /// llama.cpp's `llama-server`.
     LlamaCpp,
+    /// infernix's `infernix-serve`.
+    Infernix,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
@@ -44,6 +47,7 @@ impl std::fmt::Display for EngineType {
             EngineType::Sglang => write!(f, "SGLang"),
             EngineType::Ollama => write!(f, "Ollama"),
             EngineType::LlamaCpp => write!(f, "llama.cpp"),
+            EngineType::Infernix => write!(f, "infernix"),
         }
     }
 }
@@ -976,6 +980,10 @@ pub fn create_adapter(
             llamacpp::LlamaCppAdapter::new(client, endpoint, model_hint, api_key)
                 .with_hf_repo(hf_repo),
         ),
+        EngineType::Infernix => Box::new(
+            infernix::InfernixAdapter::new(client, endpoint, model_hint, api_key)
+                .with_hf_repo(hf_repo),
+        ),
     }
 }
 
@@ -1610,6 +1618,7 @@ mod tests {
             EngineType::Vllm,
             EngineType::Sglang,
             EngineType::LlamaCpp,
+            EngineType::Infernix,
             EngineType::Ollama,
         ] {
             let adapter = create_adapter(
@@ -2214,7 +2223,7 @@ mod tests {
     #[test]
     fn single_model_engines_carry_a_null_model_list_and_nothing_else_new() {
         let client = reqwest::Client::new();
-        let adapters: [Box<dyn EngineAdapter>; 3] = [
+        let adapters: [Box<dyn EngineAdapter>; 4] = [
             Box::new(vllm::VllmAdapter::new(
                 client.clone(),
                 "http://127.0.0.1:8000".into(),
@@ -2228,8 +2237,14 @@ mod tests {
                 None,
             )),
             Box::new(llamacpp::LlamaCppAdapter::new(
-                client,
+                client.clone(),
                 "http://127.0.0.1:9931".into(),
+                None,
+                None,
+            )),
+            Box::new(infernix::InfernixAdapter::new(
+                client,
+                "http://127.0.0.1:8080".into(),
                 None,
                 None,
             )),

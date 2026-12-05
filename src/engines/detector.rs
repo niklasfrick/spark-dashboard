@@ -77,6 +77,7 @@ fn default_port(engine_type: &EngineType) -> u16 {
         EngineType::Sglang => SGLANG_DEFAULT_PORT,
         EngineType::Ollama => super::ollama::DEFAULT_PORT,
         EngineType::LlamaCpp => llamacpp::default_ports(&DeploymentMode::Native)[0],
+        EngineType::Infernix => super::infernix::DEFAULT_PORT,
     }
 }
 
@@ -560,6 +561,7 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::LlamaCpp => {
             llamacpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None).served_model()
         }
+        EngineType::Infernix => None,
     }
 }
 
@@ -576,6 +578,7 @@ fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::LlamaCpp => {
             llamacpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None).hf_repo_id()
         }
+        EngineType::Infernix => None,
     }
 }
 
@@ -1375,7 +1378,7 @@ fn engines_from_processes(
                     launch.hf_repo_id(),
                 )
             }
-            EngineType::Vllm | EngineType::Sglang => {
+            EngineType::Vllm | EngineType::Sglang | EngineType::Infernix => {
                 let default_endpoint = format!("http://localhost:{}", default_port(&engine_type));
                 let endpoint =
                     parse_endpoint_from_args(cmd, &default_endpoint).unwrap_or(default_endpoint);
@@ -1902,7 +1905,7 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
         );
         let env = match engine_type {
             EngineType::Ollama | EngineType::LlamaCpp => container_env(&docker, container_id).await,
-            EngineType::Vllm | EngineType::Sglang => Vec::new(),
+            EngineType::Vllm | EngineType::Sglang | EngineType::Infernix => Vec::new(),
         };
         let env_var = |name: &str| env_var_in(env.iter().map(|e| e.as_bytes()), name);
 
@@ -2152,6 +2155,9 @@ async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
         // By the `Server: llama.cpp` header every llama-server answer carries
         // (`llamacpp::identify`).
         EngineType::LlamaCpp => super::llamacpp::identify(http).await,
+        // By a `/health` with a JSON `status` and a `/metrics` that is
+        // infernix's own (`infernix::identify`).
+        EngineType::Infernix => super::infernix::identify(http).await,
     }
 }
 
