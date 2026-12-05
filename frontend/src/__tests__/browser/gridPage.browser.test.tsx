@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { render, waitFor } from '@testing-library/react'
+import { isNarrow, NARROW_CELL_HEIGHT } from '@/components/grid/breakpoint'
 import { GridPage } from '@/components/grid/GridPage'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { FOLLOW } from '@/lib/dashboard/bindings'
@@ -199,6 +200,31 @@ describe('a page opened at phone width', () => {
     rerender(<Harness width={390} height={800} content={STORED_OUT_OF_ORDER} />)
     await waitFor(() => expectReadingOrderStack(container, STORED_OUT_OF_ORDER))
   })
+
+  it('keeps a legible row height on a short viewport, scrolling the column rather than clipping it', async () => {
+    // A phone with browser chrome, or in landscape: shorter than the column.
+    // The column scrolls, so the rows must not shrink to fit the viewport.
+    const content = page([
+      ['engine', 'engine-slo-goodput', { x: 0, y: 0, w: 12, h: 2 }],
+      ['hardware', 'cpu-utilization', { x: 0, y: 2, w: 12, h: 2 }],
+    ])
+    const { container } = render(<Harness width={390} height={400} content={content} />)
+
+    await waitFor(() => expect(rowHeight(container)).toBe(`${NARROW_CELL_HEIGHT}px`))
+
+    for (const item of container.querySelectorAll('.grid-stack-item')) {
+      // Two rows of the fixed height: the panel keeps the content height that
+      // clears the engine panels' tiles-only threshold.
+      expect(item.getBoundingClientRect().height).toBeGreaterThanOrEqual(2 * NARROW_CELL_HEIGHT)
+    }
+
+    // The column overflows the viewport and scrolls instead of being clipped.
+    // Read the scrolling utility off the class: this project runs no Tailwind
+    // build (see the note at the top), so it has no computed style here.
+    const scroller = container.querySelector<HTMLElement>('.grid-stack')!.parentElement!
+    expect(scroller).toHaveClass('overflow-y-auto')
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight)
+  })
 })
 
 describe('a page as it opens', () => {
@@ -220,20 +246,26 @@ describe('a page as it opens', () => {
     // The first check that sees the measured height runs in the task that
     // applied it, well inside the library's 300ms transition: a panel that is
     // being animated to it is still running that transition here.
-    await waitFor(() => expect(rowHeight(container)).toBe(rowHeightFor(800)))
+    await waitFor(() => expect(rowHeight(container)).toBe(rowHeightFor(width, 800)))
     expect(animatingPanels(container)).toEqual([])
     const arrived = drawnBoxes(container)
     await nextFrames()
     expect(drawnBoxes(container)).toEqual(arrived)
 
     // Animation is on once the page has arrived: a later change of row height,
-    // such as a shorter window, still moves the panels rather than jumping.
+    // such as a shorter window, still moves the panels rather than jumping. On
+    // a phone the row height is fixed, so a shorter window changes nothing to
+    // animate there.
     await waitFor(() =>
       expect(container.querySelector('.grid-stack')).toHaveClass('grid-stack-animate'),
     )
     rerender(<Harness width={width} height={600} content={preset} />)
-    await waitFor(() => expect(rowHeight(container)).toBe(rowHeightFor(600)))
-    expect(animatingPanels(container)).not.toEqual([])
+    await waitFor(() => expect(rowHeight(container)).toBe(rowHeightFor(width, 600)))
+    if (isNarrow(width)) {
+      expect(animatingPanels(container)).toEqual([])
+    } else {
+      expect(animatingPanels(container)).not.toEqual([])
+    }
   })
 })
 
@@ -242,9 +274,12 @@ function rowHeight(container: HTMLElement): string {
   return container.querySelector<HTMLElement>('.grid-stack')!.style.getPropertyValue('--gs-cell-height')
 }
 
-/** The row height fit-to-viewport divides out of a container this tall. */
-function rowHeightFor(height: number): string {
-  return `${Math.floor(height / GRID_MAX_ROWS)}px`
+/**
+ * The row height the layout gives a container this wide and tall: the fixed
+ * legible height in the collapsed column, fit-to-viewport on desktop.
+ */
+function rowHeightFor(width: number, height: number): string {
+  return isNarrow(width) ? `${NARROW_CELL_HEIGHT}px` : `${Math.floor(height / GRID_MAX_ROWS)}px`
 }
 
 /** The panels with a transition running, by id. */
@@ -324,15 +359,14 @@ function expectReadingOrderStack(container: HTMLElement, content: DashboardPage)
 }
 
 /**
- * Waits for the grid to have arrived: the row height divided out of the
- * measured container, and no panel still moving to where the engine put it.
+ * Waits for the grid to have arrived at phone width: the row height the
+ * collapsed column gives the measured container, and no panel still moving to
+ * where the engine put it.
  */
 async function settled(container: HTMLElement, height: number): Promise<void> {
   await waitFor(() => {
     const grid = container.querySelector<HTMLElement>('.grid-stack')!
-    expect(grid.style.getPropertyValue('--gs-cell-height')).toBe(
-      `${Math.floor(height / GRID_MAX_ROWS)}px`,
-    )
+    expect(grid.style.getPropertyValue('--gs-cell-height')).toBe(rowHeightFor(390, height))
     for (const item of container.querySelectorAll('.grid-stack-item')) {
       expect(item.getAnimations()).toEqual([])
     }
