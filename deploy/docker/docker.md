@@ -189,7 +189,15 @@ All are optional; defaults match the binary. Set them in `.env`.
 | `SPARK_DASHBOARD_GPU_INDEX`         | _(unset)_   | Optional NVML GPU index; unset monitors all GPUs.    |
 | `SPARK_DASHBOARD_SIMULATE_GPUS`     | `0`         | Dev aid: append N fictive GPUs with simulated data.  |
 | `SPARK_DASHBOARD_PROVIDER_API_KEY`  | _(unset)_   | Fallback API key for auth-gated engines.             |
+| `SPARK_DASHBOARD_ENGINE`            | _(unset)_   | Manual engine type(s), comma-separated, paired by position with `_ENGINE_URL`. |
+| `SPARK_DASHBOARD_ENGINE_URL`        | _(unset)_   | Manual engine endpoint URL(s), comma-separated.      |
+| `SPARK_DASHBOARD_ENGINE_API_KEY`    | _(unset)_   | Per-endpoint API key(s), paired by position with `_ENGINE_URL`; works without `_ENGINE` (e.g. an infernix server with a key). |
 | `RUST_LOG`                          | `info`      | Log filter (`error`/`warn`/`info`/`debug`/`trace`).  |
+
+The three engine variables are passed to the container only when set; leave
+them unset rather than empty (an empty `SPARK_DASHBOARD_ENGINE` is read as one
+engine of type `""` and logs a warning). See the README's engine sections for
+the pairing rules.
 
 ## Health
 
