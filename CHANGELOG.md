@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.19.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.18.0...spark-dashboard-v0.19.0) (2026-12-06)
+
+
+### Features
+
+* **engines:** detect and report Hibana servers ([ab9ab18](https://github.com/niklasfrick/spark-dashboard/commit/ab9ab18e6bac792d40fcafe635caafe1ce540eec))
+* **frontend:** ask the server to reset one model's retention ([3512a32](https://github.com/niklasfrick/spark-dashboard/commit/3512a324ff1799528999b82647c36eba4d8804c9))
+* **frontend:** format when a model's retention began ([7cf3812](https://github.com/niklasfrick/spark-dashboard/commit/7cf381234cf7260ebc7136b59392f1e665a9dfb5))
+* **frontend:** name Hibana engines and show their TTFT p50 and p95 ([2876875](https://github.com/niklasfrick/spark-dashboard/commit/28768757b067db1815a7d12e9f89734b21b17b17))
+* **frontend:** read retained_since off each engine snapshot ([4a23caf](https://github.com/niklasfrick/spark-dashboard/commit/4a23cafd18ec66d0465a1f9a6330b1e0c3692fe3))
+* **frontend:** show and reset a model's retention on the Requests panel ([4b91e22](https://github.com/niklasfrick/spark-dashboard/commit/4b91e22c8828f94d470e70b226e3a92d61c8bf1e))
+* **metrics:** let an engine report TTFT p50 and p95 without a p99 ([c4d8148](https://github.com/niklasfrick/spark-dashboard/commit/c4d814815defd01e31ebfcb3821fcbeb7512ef3d))
+* **metrics:** retain each model's cumulative figures across engine restarts ([2f2942e](https://github.com/niklasfrick/spark-dashboard/commit/2f2942e1f1544fb9ff808bfdcdb2844d2c4f44dd))
+* **metrics:** store per-model retention in the state directory ([1f26fc0](https://github.com/niklasfrick/spark-dashboard/commit/1f26fc0d7d6a08d797e82dae6c078cb0006996ce))
+* **server:** reset one model's retention over DELETE /api/retention ([4dc1cd6](https://github.com/niklasfrick/spark-dashboard/commit/4dc1cd6d99d3debd7e5d6301d290125bf267778b))
+
 ## [0.18.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.17.1...spark-dashboard-v0.18.0) (2026-12-06)
 
 
