@@ -93,8 +93,9 @@ struct RunArgs {
     )]
     poll_interval: u64,
 
-    /// Directory holding mutable state, currently the dashboard configuration
-    /// document (`<state-dir>/dashboards.json`). The default is the path the
+    /// Directory holding mutable state: the dashboard configuration document
+    /// (`<state-dir>/dashboards.json`) and what each model has retained
+    /// (`<state-dir>/retention.json`). The default is the path the
     /// unit's `StateDirectory=` grant yields; the container image points it at
     /// the same path, backed by a named volume.
     /// An unwritable directory is not fatal — the dashboard runs read-only.
@@ -313,8 +314,14 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
     // Shared engine state: engine collector writes, metrics collector reads
     let engine_state: Arc<RwLock<Vec<engines::EngineSnapshot>>> = Arc::new(RwLock::new(Vec::new()));
 
-    // What each model has counted, across engine restarts.
-    let retention = engines::retention::Retention::in_memory();
+    // Persistence is always on: writing two small files is not the kind of
+    // capability the opt-in flags gate (a Docker socket, an unbounded database).
+    let state_dir = std::path::Path::new(&args.state_dir);
+    let config = Arc::new(config_store::ConfigStore::new(state_dir).await);
+    tracing::info!("Dashboard state directory: {}", args.state_dir);
+
+    let retention = open_retention(args.demo, state_dir, config.is_read_only()).await;
+    tokio::spawn(retention.clone().flush_every(RETENTION_FLUSH_PERIOD));
 
     // Spawn engine collector loop as separate tokio task (Research Pitfall 7:
     // separate task so slow engine API calls don't block hardware metrics)
@@ -357,15 +364,6 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         );
     }
 
-    // Persistence is always on: writing one small document is not the kind of
-    // capability the opt-in flags gate (a Docker socket, an unbounded database).
-    let config =
-        Arc::new(config_store::ConfigStore::new(std::path::Path::new(&args.state_dir)).await);
-    tracing::info!(
-        "Dashboard configuration state directory: {}",
-        args.state_dir
-    );
-
     let app = server::create_router(server::AppState {
         metrics_tx: tx,
         config,
@@ -387,6 +385,21 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         Err(err) => err.to_string(),
     };
     Err(format!("{task} task ended ({reason}), exiting").into())
+}
+
+/// How often retention is stored.
+const RETENTION_FLUSH_PERIOD: std::time::Duration = std::time::Duration::from_secs(10);
+
+async fn open_retention(
+    demo: bool,
+    state_dir: &std::path::Path,
+    read_only: bool,
+) -> Arc<engines::retention::Retention> {
+    if demo {
+        engines::retention::Retention::in_memory()
+    } else {
+        engines::retention::Retention::open(state_dir, read_only).await
+    }
 }
 
 #[cfg(test)]
@@ -530,6 +543,27 @@ mod tests {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert!(Cli::try_parse_from(["spark-dashboard", "--poll-interval", "0"]).is_err());
         assert_eq!(parse(&["--poll-interval", "1"]).poll_interval, 1);
+    }
+
+    #[tokio::test]
+    async fn a_demo_keeps_retention_out_of_the_state_directory() {
+        use engines::{prometheus::ParsedMetrics, warmup::WarmupTracker, EngineType};
+
+        for (demo, stored) in [(true, false), (false, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let retention = open_retention(demo, dir.path(), false).await;
+            let scrape = ParsedMetrics {
+                counters: [("requests".to_string(), 7.0)].into(),
+                ..ParsedMetrics::default()
+            };
+            retention
+                .scope(EngineType::Vllm, "http://127.0.0.1:8000", Some("a-model"))
+                .observe(&scrape, &WarmupTracker::new(0, "requests"));
+            retention.flush().await.expect("flushed");
+
+            let written = dir.path().join("retention.json").exists();
+            assert_eq!(written, stored, "demo: {demo}");
+        }
     }
 
     #[test]

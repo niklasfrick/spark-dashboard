@@ -2790,4 +2790,31 @@ mod tests {
             .collect();
         assert_eq!(sorted_keys(keys.iter()), demo_keys());
     }
+
+    #[tokio::test]
+    async fn the_demo_engines_retain_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let retention = Retention::open(dir.path(), false).await;
+        let shared = Arc::new(RwLock::new(Vec::new()));
+        let task = tokio::spawn(engine_collector_loop(
+            shared.clone(),
+            Vec::new(),
+            ApiKeyResolver::default(),
+            Some(Instant::now()),
+            retention.clone(),
+        ));
+        let _ = tokio::time::timeout(Duration::from_millis(500), async {
+            while shared.read().await.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        task.abort();
+
+        let snapshots = shared.read().await;
+        assert!(snapshots.iter().any(|s| s.metrics.is_some()));
+        assert!(snapshots.iter().all(|s| s.retained_since.is_none()));
+        retention.flush().await.expect("nothing to store");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 }

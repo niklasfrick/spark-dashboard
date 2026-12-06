@@ -1,37 +1,18 @@
 //! Per-model retention: what a model has counted across every engine session
 //! that served it.
-//!
-//! An engine's counters and histograms last as long as its process, and the
-//! figures read off them used to last as long as the dashboard's. Retention
-//! keeps, per model, the sum of what each engine session counted, so that the
-//! token totals, the latency means and percentiles, the goodput and the
-//! average rates survive a restart of either.
-//!
-//! The data shape:
-//!
-//! - a **retained total** per `(engine type, endpoint, model name)`: a
-//!   [`Cumulative`] that only ever grows, the running means of the token
-//!   rates, and when it began;
-//! - one **session** per `(engine type, endpoint)`, naming the model it
-//!   serves: the warmup state, and once it folds, the engine's own reading at
-//!   the last fold (`engines::warmup`).
-//!
-//! An endpoint serves one model at a time, so it has one session. A scrape
-//! that names another model starts a new session and leaves the first
-//! model's total where it was, to be picked up when that model returns.
-//!
-//! An engine whose model has no name yet accumulates under no name, for as
-//! long as that lasts, and the session of the model last named there is left
-//! alone until a name is back.
+
+mod file;
 
 use super::cumulative::Cumulative;
 use super::prometheus::ParsedMetrics;
 use super::warmup::{Session, Warmup, WarmupOutput, WarmupTracker};
 use super::{EngineKey, EngineType};
 use std::collections::HashMap;
+use std::io;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct ModelKey {
@@ -61,11 +42,7 @@ impl Retained {
     }
 }
 
-/// The running mean of a token rate's nonzero readings, as the sum and the
-/// count it is made of, which add across sessions as the counters do. Only
-/// polls with throughput count, so the mean holds steady while the engine
-/// idles.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct RateMean {
     sum: f64,
     samples: u64,
@@ -164,12 +141,67 @@ fn epoch_seconds() -> u64 {
 #[derive(Debug, Default)]
 pub struct Retention {
     state: Mutex<State>,
+    /// `None` keeps the state in memory only.
+    file: Option<file::RetentionFile>,
 }
 
 impl Retention {
-    /// Retention that lasts as long as this process.
+    /// Retention that lasts as long as this process and touches no file.
     pub fn in_memory() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    /// Retention stored in `state_dir`, starting from what is stored there.
+    /// `read_only` is a state directory that cannot be written: what it
+    /// holds is loaded and nothing is stored. Whatever is wrong with the
+    /// directory or the file, retention works in memory and a log line says
+    /// why (`file::open`).
+    pub async fn open(state_dir: &Path, read_only: bool) -> Arc<Self> {
+        let (state, file) = file::open(state_dir, read_only).await;
+        Arc::new(Self {
+            state: Mutex::new(state),
+            file,
+        })
+    }
+
+    /// Store the state as it is now, if it is stored at all and has changed
+    /// since it was last stored. The file is replaced atomically, so a crash
+    /// leaves the previous state or this one.
+    pub async fn flush(&self) -> io::Result<()> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        file.store(|| file::encode(&self.state())).await
+    }
+
+    /// Store the state every `period`, for as long as the dashboard runs.
+    /// Never at shutdown: a killed dashboard loses at most one period, which
+    /// the engines' own counters give back at the next start.
+    pub async fn flush_every(self: Arc<Self>, period: Duration) {
+        if self.file.is_none() {
+            return;
+        }
+        let mut ticks = tokio::time::interval(period);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut failing = false;
+        loop {
+            ticks.tick().await;
+            match self.flush().await {
+                Ok(()) if failing => {
+                    tracing::info!("per-model retention is stored again");
+                    failing = false;
+                }
+                Ok(()) => {}
+                Err(err) if !failing => {
+                    tracing::warn!(
+                        "per-model retention could not be stored ({err}); it is kept in \
+                         memory and stored once the state directory takes a write again"
+                    );
+                    failing = true;
+                }
+                Err(_) => {}
+            }
+        }
     }
 
     /// The part of retention one poll of the engine at `endpoint` works on,
@@ -272,6 +304,7 @@ impl RetentionScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     const REQUESTS: &str = "requests_total";
     const TOKENS: &str = "tokens_total";
@@ -484,5 +517,313 @@ mod tests {
             observe(&retention, ENDPOINT, Some("a"), 49),
             (9.0, 90.0, 9.0)
         );
+    }
+
+    // ----- stored in the state directory -----
+
+    /// The retention file of the state directory `dir`.
+    fn file_in(dir: &Path) -> PathBuf {
+        dir.join(file::FILE_NAME)
+    }
+
+    /// Model a's engine went from 40 to 45 requests; the run stored that and stopped.
+    async fn a_run_that_retained_five_requests(dir: &Path) {
+        let run = Retention::open(dir, false).await;
+        observe(&run, ENDPOINT, Some("a"), 40);
+        observe(&run, ENDPOINT, Some("a"), 45);
+        run.flush().await.expect("stored");
+    }
+
+    #[tokio::test]
+    async fn what_a_model_retained_survives_a_dashboard_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = Retention::open(dir.path(), false).await;
+        observe(&before, ENDPOINT, Some("a"), 40);
+        observe(&before, ENDPOINT, Some("a"), 45);
+        let scope = before.scope(EngineType::Vllm, ENDPOINT, Some("a"));
+        scope.mean_rates(Some(100.0), Some(40.0));
+        let began = scope.since().expect("retained");
+        before.flush().await.expect("stored");
+        drop((scope, before));
+
+        // The engine never stopped and served two requests meanwhile.
+        let after = Retention::open(dir.path(), false).await;
+        let scope = after.scope(EngineType::Vllm, ENDPOINT, Some("a"));
+        assert_eq!(scope.since(), Some(began));
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 47), (7.0, 70.0, 7.0));
+        assert_eq!(scope.mean_rates(None, None), (Some(100.0), Some(40.0)));
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_restarted_while_the_dashboard_was_down_adds_to_the_total() {
+        let dir = tempfile::tempdir().unwrap();
+        a_run_that_retained_five_requests(dir.path()).await;
+
+        let after = Retention::open(dir.path(), false).await;
+        // The engine's counters are below the stored cursor: a new process.
+        let scope = after.scope(EngineType::Vllm, ENDPOINT, Some("a"));
+        assert!(scope.observe(&scrape(3), &NO_WARMUP).warmup.warming_up());
+        assert!(scope.engine_restarted());
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 3), (5.0, 50.0, 5.0));
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 4), (6.0, 60.0, 6.0));
+    }
+
+    #[tokio::test]
+    async fn a_crash_after_the_last_write_counts_nothing_twice_and_loses_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = Retention::open(dir.path(), false).await;
+        observe(&before, ENDPOINT, Some("a"), 40);
+        observe(&before, ENDPOINT, Some("a"), 45);
+        before.flush().await.expect("stored");
+        // Folded, never stored.
+        assert_eq!(observe(&before, ENDPOINT, Some("a"), 47), (7.0, 70.0, 7.0));
+        drop(before);
+
+        let after = Retention::open(dir.path(), false).await;
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 49), (9.0, 90.0, 9.0));
+    }
+
+    #[tokio::test]
+    async fn a_restart_remembers_which_model_an_endpoint_was_serving() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = Retention::open(dir.path(), false).await;
+        observe(&before, ENDPOINT, Some("a"), 40);
+        observe(&before, ENDPOINT, Some("a"), 45);
+        observe(&before, ENDPOINT, Some("b"), 0);
+        observe(&before, ENDPOINT, Some("b"), 2);
+        before.flush().await.expect("stored");
+        drop(before);
+
+        let after = Retention::open(dir.path(), false).await;
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 100), (5.0, 50.0, 5.0));
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 101), (6.0, 60.0, 6.0));
+        assert_eq!(observe(&after, ENDPOINT, Some("b"), 0), (2.0, 20.0, 2.0));
+    }
+
+    #[tokio::test]
+    async fn a_missing_file_is_written_once_a_named_model_retains_something() {
+        let dir = tempfile::tempdir().unwrap();
+        let retention = Retention::open(dir.path(), false).await;
+        retention.flush().await.expect("nothing to store");
+        assert!(!file_in(dir.path()).exists());
+
+        observe(&retention, ENDPOINT, None, 40);
+        observe(&retention, ENDPOINT, None, 45);
+        retention.flush().await.expect("nothing to store");
+        assert!(
+            !file_in(dir.path()).exists(),
+            "an unnamed model is not stored"
+        );
+
+        observe(&retention, ENDPOINT, Some("a"), 45);
+        observe(&retention, ENDPOINT, Some("a"), 50);
+        retention.flush().await.expect("stored");
+        drop(retention);
+
+        let after = Retention::open(dir.path(), false).await;
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 50), (5.0, 50.0, 5.0));
+    }
+
+    #[tokio::test]
+    async fn a_corrupt_file_starts_retention_empty_and_is_replaced() {
+        let corrupt: [&[u8]; 5] = [
+            b"",
+            b"not json",
+            b"[]",
+            br#"{"version":1}"#,
+            br#"{"version":1,"models":[{"engine_type":"Vllm","endp"#,
+        ];
+        for bytes in corrupt {
+            let shown = String::from_utf8_lossy(bytes);
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(file_in(dir.path()), bytes).unwrap();
+
+            let retention = Retention::open(dir.path(), false).await;
+            assert_eq!(
+                observe(&retention, ENDPOINT, Some("a"), 40),
+                (0.0, 0.0, 0.0),
+                "{shown}"
+            );
+            assert_eq!(
+                observe(&retention, ENDPOINT, Some("a"), 45),
+                (5.0, 50.0, 5.0),
+                "{shown}"
+            );
+            retention.flush().await.expect("stored");
+            drop(retention);
+
+            let after = Retention::open(dir.path(), false).await;
+            assert_eq!(
+                observe(&after, ENDPOINT, Some("a"), 46),
+                (6.0, 60.0, 6.0),
+                "{shown}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_version_1_file_reads_as_what_it_says() {
+        let stored = r#"{
+            "version": 1,
+            "models": [{
+                "engine_type": "Vllm",
+                "endpoint": "http://127.0.0.1:8000",
+                "model": "a",
+                "since": 1700000000,
+                "total": {
+                    "counters": {"requests_total": 5.0, "tokens_total": 50.0},
+                    "histograms": {"ttft_seconds": [[0.5, 5.0], [null, 5.0]]}
+                },
+                "generation_rate": {"sum": 300.0, "samples": 2},
+                "prompt_rate": {"sum": 0.0, "samples": 0}
+            }],
+            "sessions": [{
+                "engine_type": "Vllm",
+                "endpoint": "http://127.0.0.1:8000",
+                "model": "a",
+                "cursor": {
+                    "counters": {"requests_total": 45.0, "tokens_total": 450.0},
+                    "histograms": {"ttft_seconds": [[0.5, 45.0], [null, 45.0]]}
+                }
+            }]
+        }"#;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(file_in(dir.path()), stored).unwrap();
+
+        let retention = Retention::open(dir.path(), false).await;
+        let scope = retention.scope(EngineType::Vllm, ENDPOINT, Some("a"));
+        assert_eq!(scope.since(), Some(1_700_000_000));
+        assert_eq!(
+            observe(&retention, ENDPOINT, Some("a"), 47),
+            (7.0, 70.0, 7.0)
+        );
+        assert_eq!(scope.mean_rates(None, None), (Some(150.0), None));
+    }
+
+    #[tokio::test]
+    async fn a_file_of_an_unknown_version_is_left_untouched() {
+        let newer = br#"{"version":2,"shape":"not this build's"}"#;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(file_in(dir.path()), newer).unwrap();
+
+        let retention = Retention::open(dir.path(), false).await;
+        observe(&retention, ENDPOINT, Some("a"), 40);
+        assert_eq!(
+            observe(&retention, ENDPOINT, Some("a"), 45),
+            (5.0, 50.0, 5.0)
+        );
+        retention.flush().await.expect("nothing to store");
+
+        assert_eq!(std::fs::read(file_in(dir.path())).unwrap(), newer);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_dashboard_loads_what_is_stored_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        a_run_that_retained_five_requests(dir.path()).await;
+        let stored = std::fs::read(file_in(dir.path())).unwrap();
+
+        let retention = Retention::open(dir.path(), true).await;
+        assert_eq!(
+            observe(&retention, ENDPOINT, Some("a"), 47),
+            (7.0, 70.0, 7.0)
+        );
+        retention.flush().await.expect("nothing to store");
+
+        assert_eq!(std::fs::read(file_in(dir.path())).unwrap(), stored);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unwritable_state_directory_keeps_retention_in_memory() {
+        use std::os::unix::fs::PermissionsExt;
+        let lock = |dir: &Path, mode| {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        lock(dir.path(), 0o555);
+        let read_only = crate::config_store::ConfigStore::new(dir.path())
+            .await
+            .is_read_only();
+        if !read_only {
+            lock(dir.path(), 0o755);
+            eprintln!("skipping: running privileged, directory permissions do not apply");
+            return;
+        }
+
+        let retention = Retention::open(dir.path(), read_only).await;
+        observe(&retention, ENDPOINT, Some("a"), 40);
+        assert_eq!(
+            observe(&retention, ENDPOINT, Some("a"), 45),
+            (5.0, 50.0, 5.0)
+        );
+        retention.flush().await.expect("nothing to store");
+        let left_behind = std::fs::read_dir(dir.path()).unwrap().count();
+
+        lock(dir.path(), 0o755);
+        assert_eq!(left_behind, 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_write_is_made_up_for_by_the_next_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let lock = |dir: &Path, mode| {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let retention = Retention::open(dir.path(), false).await;
+        observe(&retention, ENDPOINT, Some("a"), 40);
+        observe(&retention, ENDPOINT, Some("a"), 45);
+
+        lock(dir.path(), 0o555);
+        let refused = retention.flush().await.is_err();
+        lock(dir.path(), 0o755);
+        if !refused {
+            eprintln!("skipping: running privileged, directory permissions do not apply");
+            return;
+        }
+        assert!(!file_in(dir.path()).exists());
+
+        assert_eq!(
+            observe(&retention, ENDPOINT, Some("a"), 46),
+            (6.0, 60.0, 6.0)
+        );
+        retention.flush().await.expect("stored");
+        drop(retention);
+        let after = Retention::open(dir.path(), false).await;
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 46), (6.0, 60.0, 6.0));
+    }
+
+    #[tokio::test]
+    async fn nothing_is_written_while_nothing_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let retention = Retention::open(dir.path(), false).await;
+        observe(&retention, ENDPOINT, Some("a"), 40);
+        retention.flush().await.expect("stored");
+
+        std::fs::write(file_in(dir.path()), b"not ours").unwrap();
+        retention.flush().await.expect("nothing to store");
+        assert_eq!(std::fs::read(file_in(dir.path())).unwrap(), b"not ours");
+
+        observe(&retention, ENDPOINT, Some("a"), 45);
+        retention.flush().await.expect("stored");
+        assert_ne!(std::fs::read(file_in(dir.path())).unwrap(), b"not ours");
+    }
+
+    #[tokio::test]
+    async fn a_temporary_file_left_by_a_crash_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        a_run_that_retained_five_requests(dir.path()).await;
+        std::fs::write(
+            file_in(dir.path()).with_extension("tmp-4242-0"),
+            br#"{"version":1,"models":[{"engine_ty"#,
+        )
+        .unwrap();
+
+        let after = Retention::open(dir.path(), false).await;
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 47), (7.0, 70.0, 7.0));
     }
 }
