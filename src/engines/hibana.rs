@@ -19,6 +19,7 @@
 use super::common::{warmup_skip_from_env, CounterRate, EngineHttp};
 use super::model_info::ModelResolver;
 use super::prometheus::{parse_prometheus_text, ParsedMetrics};
+use super::retention::RetentionScope;
 use super::warmup::WarmupTracker;
 use super::{
     EngineAdapter, EngineMetrics, EngineStatus, EngineType, LatencyPercentiles, MetricGroup,
@@ -62,8 +63,7 @@ const DECODE_TOKENS: &str = "hibana_decode_tokens";
 /// How many requests the TTFT quantiles are over; 0 until one finishes.
 const TTFT_WINDOW: &str = "hibana_ttft_window_count";
 
-/// The running totals the warmup tracker baselines and watches for a
-/// restart. Hibana types none of its lines, so each reads as a gauge.
+/// Hibana types none of its lines, so each reads as a gauge.
 const TOTALS: [&str; 3] = [FINISHED, PREFILL_TOKENS, DECODE_TOKENS];
 
 /// Parse a Hibana scrape so that its counters are its running totals and
@@ -87,12 +87,11 @@ fn parse_hibana(body: &str) -> Option<ParsedMetrics> {
     hibana.then_some(parsed)
 }
 
-/// The figures of one scrape that need no earlier one. `raw` is the scrape as
-/// Hibana sent it: the request total is a lifetime count, as on every
-/// engine, and the TTFT quantiles are the engine's own over its window,
-/// which no warmup baseline could adjust.
-fn engine_metrics(raw: &ParsedMetrics) -> EngineMetrics {
-    let gauge = |name: &str| raw.gauge_sum(name);
+/// The figures of one scrape that need no earlier one. The TTFT quantiles
+/// are gauges, the engine's own over its window, which nothing retained
+/// could stand in for.
+fn engine_metrics(scrape: &ParsedMetrics) -> EngineMetrics {
+    let gauge = |name: &str| scrape.gauge_sum(name);
     let count = |value: f64| value.max(0.0) as u64;
     let (running, prefilling) = (gauge("hibana_running"), gauge("hibana_prefilling"));
 
@@ -110,7 +109,7 @@ fn engine_metrics(raw: &ParsedMetrics) -> EngineMetrics {
             (one, other) => one.or(other).map(count),
         },
         queued_requests: gauge("hibana_queued").map(count),
-        total_requests: raw.counters.get(FINISHED).copied().map(count),
+        total_requests: scrape.counters.get(FINISHED).copied().map(count),
         ttft_percentiles: (p50_ms.is_some() || p95_ms.is_some()).then_some(LatencyPercentiles {
             p50_ms,
             p95_ms,
@@ -162,7 +161,7 @@ pub struct HibanaAdapter {
     model: ModelResolver,
     gen_rate: Mutex<CounterRate>,
     prompt_rate: Mutex<CounterRate>,
-    warmup: Mutex<WarmupTracker>,
+    warmup: WarmupTracker,
 }
 
 impl HibanaAdapter {
@@ -177,7 +176,7 @@ impl HibanaAdapter {
             model: ModelResolver::new(served_model),
             gen_rate: Mutex::default(),
             prompt_rate: Mutex::default(),
-            warmup: Mutex::new(WarmupTracker::new(warmup_skip_from_env(), FINISHED)),
+            warmup: WarmupTracker::new(warmup_skip_from_env(), FINISHED),
         }
     }
 }
@@ -213,44 +212,47 @@ impl EngineAdapter for HibanaAdapter {
         self.model.resolve(&self.http).await
     }
 
-    async fn get_metrics(&self) -> Option<EngineMetrics> {
+    async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
         let response = self.http.get("/metrics").send().await.ok()?;
         if !response.status().is_success() {
             return None;
         }
         let raw = parse_hibana(&response.text().await.ok()?)?;
 
-        // Hibana's totals restart at zero with the server; the tracker
-        // re-baselines on that, as on every other engine.
-        let warmup = self.warmup.lock().await.observe(&raw);
-        if warmup.just_transitioned {
+        let folded = retained.observe(&raw, &self.warmup);
+        if folded.just_transitioned {
             self.gen_rate.lock().await.reset();
             self.prompt_rate.lock().await.reset();
             tracing::info!(
                 endpoint = %self.http.endpoint(),
-                "warmup complete — baseline captured, steady-state metrics now reported"
+                "warmup complete — steady-state metrics now reported"
             );
         }
-        // The token totals count from the baseline once it is taken, as the
-        // rates over them do; while warming they are the engine's own.
-        let total = |name: &str| warmup.adjusted.counters.get(name).copied();
+        let total = |name: &str| folded.adjusted.counters.get(name).copied();
         let (generated, prompt) = (total(DECODE_TOKENS), total(PREFILL_TOKENS));
+        let live = |name: &str| raw.counters.get(name).copied();
         let now = Instant::now();
-        let (tokens_per_sec, avg_tokens_per_sec) =
-            self.gen_rate.lock().await.observe(generated, now);
-        let (prompt_tokens_per_sec, avg_prompt_tokens_per_sec) =
-            self.prompt_rate.lock().await.observe(prompt, now);
+        let tokens_per_sec = self.gen_rate.lock().await.observe(live(DECODE_TOKENS), now);
+        let prompt_tokens_per_sec = self
+            .prompt_rate
+            .lock()
+            .await
+            .observe(live(PREFILL_TOKENS), now);
+        let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) =
+            retained.mean_rates(tokens_per_sec, prompt_tokens_per_sec);
 
-        let unless_warming = |rate: Option<f64>| rate.filter(|_| !warmup.warming_up);
+        let warmup = folded.warmup;
+        let unless_warming = |rate: Option<f64>| rate.filter(|_| !warmup.warming_up());
+        let unless_blank = |mean: Option<f64>| mean.filter(|_| !warmup.blanks_retained());
         Some(EngineMetrics {
             tokens_per_sec: unless_warming(tokens_per_sec),
-            avg_tokens_per_sec: unless_warming(avg_tokens_per_sec),
+            avg_tokens_per_sec: unless_blank(avg_tokens_per_sec),
             prompt_tokens_per_sec: unless_warming(prompt_tokens_per_sec),
-            avg_prompt_tokens_per_sec: unless_warming(avg_prompt_tokens_per_sec),
+            avg_prompt_tokens_per_sec: unless_blank(avg_prompt_tokens_per_sec),
             total_generation_tokens: generated.map(|v| v as u64),
             total_prompt_tokens: prompt.map(|v| v as u64),
-            warming_up: warmup.warming_up,
-            ..engine_metrics(&raw)
+            warming_up: warmup.warming_up(),
+            ..engine_metrics(&folded.adjusted)
         })
     }
 }
@@ -274,7 +276,7 @@ mod tests {
 
     fn adapter(url: &str, skip: u64) -> HibanaAdapter {
         let mut adapter = HibanaAdapter::new(reqwest::Client::new(), url.to_string(), None, None);
-        adapter.warmup = Mutex::new(WarmupTracker::new(skip, FINISHED));
+        adapter.warmup = WarmupTracker::new(skip, FINISHED);
         adapter
     }
 
@@ -390,29 +392,26 @@ mod tests {
         );
     }
 
-    /// While warming the rates are blank and the totals are the engine's own;
-    /// the TTFT quantiles show from the start, having no baseline to wait for.
     #[tokio::test]
     async fn a_warming_engine_reports_no_rates() {
+        let retained = RetentionScope::detached();
         let server = scripted(vec![scrape(4, 4), scrape(5, 5)]).await;
         let adapter = adapter(&server.url, 10);
         for _ in 0..2 {
-            let m = adapter.get_metrics().await.expect("a scrape");
+            let m = adapter.get_metrics(&retained).await.expect("a scrape");
             assert!(m.warming_up);
             assert_eq!(m.tokens_per_sec, None);
             assert_eq!(m.prompt_tokens_per_sec, None);
             assert!(m.ttft_percentiles.is_some_and(|p| p.p50_ms == Some(250.0)));
         }
-        let m = adapter.get_metrics().await.expect("a scrape");
-        assert_eq!(m.total_generation_tokens, Some(500));
-        assert_eq!(m.total_requests, Some(5));
+        let m = adapter.get_metrics(&retained).await.expect("a scrape");
+        assert_eq!(m.total_generation_tokens, Some(0));
+        assert_eq!(m.total_requests, Some(0));
     }
 
-    /// Past warmup the token totals count from the baseline and the rates
-    /// fill. A TTFT window that shrinks is no restart; totals that drop are,
-    /// and the engine warms up again.
     #[tokio::test]
     async fn totals_that_drop_are_a_restart_and_a_shrinking_window_is_not() {
+        let retained = RetentionScope::detached();
         let server = scripted(vec![
             scrape(31, 31),
             scrape(32, 30),
@@ -422,31 +421,46 @@ mod tests {
         .await;
         let adapter = adapter(&server.url, 0);
 
-        let baseline = adapter.get_metrics().await.expect("a scrape");
+        let baseline = adapter.get_metrics(&retained).await.expect("a scrape");
         assert!(!baseline.warming_up);
         assert_eq!(baseline.total_generation_tokens, Some(0));
 
         tokio::time::sleep(std::time::Duration::from_millis(15)).await;
-        let next = adapter.get_metrics().await.expect("a scrape");
+        let next = adapter.get_metrics(&retained).await.expect("a scrape");
         assert!(!next.warming_up, "a shrinking window is no restart");
         assert_eq!(next.total_generation_tokens, Some(100));
         assert_eq!(next.total_prompt_tokens, Some(20));
-        assert_eq!(next.total_requests, Some(32), "the lifetime count");
+        assert_eq!(next.total_requests, Some(1), "not the engine's own 32");
         assert!(next.tokens_per_sec.is_some_and(|r| r > 0.0));
         assert!(next.prompt_tokens_per_sec.is_some_and(|r| r > 0.0));
 
-        assert!(!adapter.get_metrics().await.expect("a scrape").warming_up);
+        assert!(
+            !adapter
+                .get_metrics(&retained)
+                .await
+                .expect("a scrape")
+                .warming_up
+        );
 
-        let restarted = adapter.get_metrics().await.expect("a scrape");
+        let restarted = adapter.get_metrics(&retained).await.expect("a scrape");
         assert!(restarted.warming_up, "dropped totals are a restart");
         assert_eq!(restarted.tokens_per_sec, None);
-        assert_eq!(restarted.total_requests, Some(1));
+        assert!(
+            restarted.avg_tokens_per_sec.is_some(),
+            "the retained mean shows through the warmup"
+        );
+        assert_eq!(restarted.total_requests, Some(2), "kept across the restart");
+        assert_eq!(restarted.total_generation_tokens, Some(200));
     }
 
     #[tokio::test]
     async fn metrics_that_do_not_answer_are_no_metrics() {
+        let retained = RetentionScope::detached();
         let server = TestServer::start(|_| (500, "Internal Server Error".into())).await;
-        assert!(adapter(&server.url, 0).get_metrics().await.is_none());
+        assert!(adapter(&server.url, 0)
+            .get_metrics(&retained)
+            .await
+            .is_none());
     }
 
     #[tokio::test]

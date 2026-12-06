@@ -313,6 +313,9 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
     // Shared engine state: engine collector writes, metrics collector reads
     let engine_state: Arc<RwLock<Vec<engines::EngineSnapshot>>> = Arc::new(RwLock::new(Vec::new()));
 
+    // What each model has counted, across engine restarts.
+    let retention = engines::retention::Retention::in_memory();
+
     // Spawn engine collector loop as separate tokio task (Research Pitfall 7:
     // separate task so slow engine API calls don't block hardware metrics)
     let engine_task = tokio::spawn(engines::engine_collector_loop(
@@ -320,6 +323,7 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         overrides,
         api_keys,
         demo_start,
+        retention,
     ));
 
     // Pass engine_state to metrics collector so it includes engines in

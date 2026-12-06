@@ -11,6 +11,7 @@
 
 use super::common::EngineHttp;
 use super::model_info::hf_org_of;
+use super::retention::RetentionScope;
 use super::{
     EngineAdapter, EngineMetrics, EngineStatus, EngineType, LoadedModel, MetricGroup,
     ModelResolution,
@@ -116,8 +117,7 @@ impl EngineAdapter for OllamaAdapter {
         ModelResolution::default()
     }
 
-    /// Nothing to scrape, so nothing is asked.
-    async fn get_metrics(&self) -> Option<EngineMetrics> {
+    async fn get_metrics(&self, _retained: &RetentionScope) -> Option<EngineMetrics> {
         None
     }
 }
@@ -695,13 +695,14 @@ mod tests {
     /// them costs a request.
     #[tokio::test]
     async fn ollama_reports_no_metrics_and_no_single_model() {
+        let retained = RetentionScope::detached();
         let server = ollama(|| answer(PS_LOADED)).await;
         let adapter = adapter(&server.url);
         assert_eq!(adapter.engine_type(), EngineType::Ollama);
         assert!(adapter.metric_groups().is_empty());
         assert_eq!(adapter.metrics_launch_flag(), None);
         assert!(!adapter.metrics_off());
-        assert!(adapter.get_metrics().await.is_none());
+        assert!(adapter.get_metrics(&retained).await.is_none());
         let resolution = adapter.get_model_info().await;
         assert!(resolution.model.is_none());
         assert_eq!(resolution.metadata_error, None);
