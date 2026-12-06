@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.19.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.18.0...spark-dashboard-v0.19.0) (2026-12-06)
+
+
+### Features
+
+* **engines:** detect and report Hibana servers ([ab9ab18](https://github.com/niklasfrick/spark-dashboard/commit/ab9ab18e6bac792d40fcafe635caafe1ce540eec))
+* **frontend:** name Hibana engines and show their TTFT p50 and p95 ([2876875](https://github.com/niklasfrick/spark-dashboard/commit/28768757b067db1815a7d12e9f89734b21b17b17))
+* **metrics:** let an engine report TTFT p50 and p95 without a p99 ([c4d8148](https://github.com/niklasfrick/spark-dashboard/commit/c4d814815defd01e31ebfcb3821fcbeb7512ef3d))
+
 ## [0.18.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.17.1...spark-dashboard-v0.18.0) (2026-12-06)
 
 
