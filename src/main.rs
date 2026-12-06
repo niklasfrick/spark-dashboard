@@ -136,8 +136,8 @@ struct RunArgs {
     )]
     demo: bool,
 
-    /// Manually specify engine type: vllm, sglang, llamacpp, infernix or
-    /// ollama (use with --engine-url).
+    /// Manually specify engine type: vllm, sglang, llamacpp, infernix, hibana
+    /// or ollama (use with --engine-url).
     ///
     /// llama.cpp's llama-server is also accepted as llama.cpp or llama-cpp.
     /// It serves metrics only when started with --metrics; without it the
@@ -146,6 +146,12 @@ struct RunArgs {
     /// infernix is infernix-serve. Started with an API key, it serves its
     /// metrics and model only to requests carrying it: give the dashboard
     /// that key with --engine-api-key, or with --provider-api-key.
+    ///
+    /// hibana is `hibana serve`. It reports throughput, active, queued and
+    /// finished requests, and a TTFT p50 and p95 over its recent requests —
+    /// no TTFT mean or p99, no end-to-end, inter-token or per-token latency,
+    /// no KV or prefix cache, batch size, preemptions or speculative
+    /// decoding; those panels and tiles say "not reported".
     ///
     /// Ollama has no metric panels: it exposes no server-side metrics, so the
     /// dashboard shows only whether its server is up and which models it has
@@ -240,6 +246,7 @@ fn engine_overrides(args: &RunArgs, api_keys: &ApiKeyResolver) -> Vec<EngineOver
                 "ollama" => EngineType::Ollama,
                 "llamacpp" | "llama.cpp" | "llama-cpp" => EngineType::LlamaCpp,
                 "infernix" => EngineType::Infernix,
+                "hibana" => EngineType::Hibana,
                 unknown => {
                     tracing::warn!("Unknown engine type '{}', ignoring override", unknown);
                     return None;
@@ -486,11 +493,11 @@ mod tests {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let args = parse(&[
             "--engine",
-            "vllm,SGLang,ollama,llamacpp,llama.cpp,Llama-CPP,Infernix,llamafile",
+            "vllm,SGLang,ollama,llamacpp,llama.cpp,Llama-CPP,Infernix,Hibana,llamafile",
             "--engine-url",
             "http://127.0.0.1:8000,http://127.0.0.1:30000,http://127.0.0.1:11434,\
              http://127.0.0.1:9931,http://127.0.0.1:8080,http://127.0.0.1:8081,\
-             http://127.0.0.1:8090,http://127.0.0.1:8082",
+             http://127.0.0.1:8090,http://127.0.0.1:30007,http://127.0.0.1:8082",
         ]);
         let overrides: Vec<_> = engine_overrides(&args, &ApiKeyResolver::default())
             .into_iter()
@@ -507,6 +514,7 @@ mod tests {
                 (EngineType::LlamaCpp, "http://127.0.0.1:8080".to_string()),
                 (EngineType::LlamaCpp, "http://127.0.0.1:8081".to_string()),
                 (EngineType::Infernix, "http://127.0.0.1:8090".to_string()),
+                (EngineType::Hibana, "http://127.0.0.1:30007".to_string()),
             ]
         );
     }
