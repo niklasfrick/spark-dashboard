@@ -70,6 +70,7 @@ function engine(endpoint: string, status: EngineSnapshot['status'] = { type: 'Ru
       avatar_url: null,
     },
     metrics: status.type === 'Running' ? ({ tokens_per_sec: TOKENS[endpoint] } as EngineMetrics) : null,
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Native',
   }

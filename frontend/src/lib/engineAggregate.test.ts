@@ -76,6 +76,7 @@ function engine(
     status: status === 'Error' ? { type: 'Error', message: 'boom' } : { type: status },
     model: { name: 'test/model', parameter_size: null, quantization: null, precision: null, tensor_type: null, model_type: null, pipeline_tag: null, hf_org: null, avatar_url: null },
     metrics,
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Docker',
     ...reporting,
@@ -901,6 +902,7 @@ function engineWithModel(
     status: status === 'Error' ? { type: 'Error', message: 'boom' } : { type: status },
     model: modelName === null ? null : { name: modelName, parameter_size: null, quantization: null, precision: null, tensor_type: null, model_type: null, pipeline_tag: null, hf_org: hfOrg, avatar_url: avatarUrl },
     metrics: null,
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Docker',
   }

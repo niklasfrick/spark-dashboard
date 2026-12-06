@@ -22,6 +22,7 @@ function engine(endpoint: string, status: EngineSnapshot['status'] = { type: 'Ru
     status,
     model: null,
     metrics: null,
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Native',
   }

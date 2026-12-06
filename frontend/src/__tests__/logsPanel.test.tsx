@@ -40,6 +40,7 @@ function makeEngine(endpoint: string, overrides: Partial<EngineSnapshot> = {}): 
       avatar_url: null,
     },
     metrics: { tokens_per_sec: 120 } as EngineMetrics,
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Docker',
     ...overrides,

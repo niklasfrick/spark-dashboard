@@ -109,6 +109,7 @@ function makeEngine(tps: number | null): EngineSnapshot {
       spec_decode_acceptance_rate_live: null,
       spec_decode_mean_acceptance_length: null,
     },
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Native',
     gpu_indexes: [],

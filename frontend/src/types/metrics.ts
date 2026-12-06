@@ -199,8 +199,18 @@ export interface HistogramBucket {
   cumulative_count: number
 }
 
+/**
+ * An engine's figures (ADR-0005). The totals, the latency means, percentiles,
+ * goodput figures and histogram buckets, and the running averages of the rates
+ * are **retained figures**: they count what the model has served since the
+ * snapshot's `retained_since`, across engine and dashboard restarts. The
+ * gauges and the rates between two polls are **live figures**, the engine's
+ * own readings.
+ */
 export interface EngineMetrics {
   tokens_per_sec: number | null
+  /** Retained: the running mean of `tokens_per_sec` over the polls with
+   *  throughput. */
   avg_tokens_per_sec: number | null
   per_request_tps: number | null
   ttft_ms: number | null
@@ -208,30 +218,30 @@ export interface EngineMetrics {
   queued_requests: number | null
   kv_cache_percent: number | null
   kv_cache_is_estimated: boolean
+  /** Retained: the requests the engine counted for this model since
+   *  `retained_since` — not the engine's lifetime count. */
   total_requests: number | null
   // --- New metrics ---
   e2e_latency_ms: number | null
   prompt_tokens_per_sec: number | null
+  /** Retained: the running mean of `prompt_tokens_per_sec`, as
+   *  `avg_tokens_per_sec` is. */
   avg_prompt_tokens_per_sec: number | null
   per_request_prompt_tps: number | null
   swapped_requests: number | null
   prefix_cache_hit_rate: number | null
   queue_time_ms: number | null
   inter_token_latency_ms: number | null
+  /** Retained: scheduling preemptions since `retained_since`. */
   preemptions_total: number | null
-  /** Prompt (prefill) tokens processed since the warmup baseline: the engine's
-   *  lifetime count while it is still warming, then the tokens since the
-   *  baseline scrape. */
+  /** Retained: prompt (prefill) tokens processed since `retained_since`. */
   total_prompt_tokens: number | null
-  /** Generation (decode) tokens produced since the warmup baseline: the
-   *  engine's lifetime count while it is still warming, then the tokens since
-   *  the baseline scrape. The window every warmup-adjusted figure covers, and the
-   *  weight of the combined inter-token latency on all models (#151). */
+  /** Retained: generation (decode) tokens produced since `retained_since`.
+   *  The window every retained figure covers, and the weight of the combined
+   *  inter-token latency on all models (#151). */
   total_generation_tokens: number | null
-  /** Prefix-cache token queries since the warmup baseline (the engine's
-   *  lifetime count while it is still warming), the volume the hit rate is
-   *  derived from. Warmup-adjusted on vLLM and SGLang; llama.cpp reports
-   *  none. */
+  /** Retained: prefix-cache token queries since `retained_since`, the volume
+   *  the hit rate is derived from. llama.cpp reports none. */
   prefix_cache_queries_total: number | null
   avg_batch_size: number | null
   ttft_percentiles: LatencyPercentiles | null
@@ -244,8 +254,9 @@ export interface EngineMetrics {
   /** % of E2E observations meeting the E2E SLO threshold. */
   e2e_goodput_pct: number | null
   /** Raw TTFT histogram buckets. Used by the frontend to recompute
-   *  goodput at user-customized SLO thresholds. Null while warming up
-   *  or when the engine hasn't emitted the histogram yet. */
+   *  goodput at user-customized SLO thresholds. Null while the model has
+   *  retained nothing (new or just reset) or when the engine hasn't emitted
+   *  the histogram yet. */
   ttft_buckets: HistogramBucket[] | null
   /** Raw ITL histogram buckets (cumulative). */
   itl_buckets: HistogramBucket[] | null
@@ -265,17 +276,20 @@ export interface EngineMetrics {
   // Populated only when the served model has speculative decoding configured
   // (vLLM emits `vllm:spec_decode_*` only then). When all are null the UI hides
   // the speculative-decoding section entirely.
-  /** Cumulative speculatively-generated (draft) tokens. Counts up over the engine's life. */
+  /** Retained: speculatively-generated (draft) tokens since `retained_since`. */
   spec_decode_draft_tokens_total: number | null
-  /** Cumulative draft tokens that passed verification. Counts up. */
+  /** Retained: draft tokens that passed verification since `retained_since`. */
   spec_decode_accepted_tokens_total: number | null
-  /** Cumulative number of speculative-decode draft attempts. */
+  /** Retained: speculative-decode draft attempts since `retained_since`. */
   spec_decode_drafts_total: number | null
-  /** Lifetime token acceptance rate (TAR), percentage: accepted/draft*100. */
+  /** Token acceptance rate (TAR), percentage: accepted/draft*100 of the
+   *  retained counters — or, on an engine with no such counters (SGLang), the
+   *  engine's own gauge, which is live. */
   spec_decode_acceptance_rate: number | null
   /** Live (windowed) TAR from per-poll deltas, percentage. Fluctuates with recent traffic. */
   spec_decode_acceptance_rate_live: number | null
-  /** Mean accepted tokens per draft attempt: accepted/drafts. */
+  /** Mean accepted tokens per draft attempt: accepted/drafts, of the retained
+   *  counters where the engine has them. */
   spec_decode_mean_acceptance_length: number | null
 }
 
@@ -310,6 +324,13 @@ export interface EngineSnapshot {
    *  from backends older than the field (#131) still parse. */
   metrics_error?: MetricsError | null
   metrics: EngineMetrics | null
+  /** When the retention of this engine's model began, in seconds since the
+   *  Unix epoch: when the dashboard first saw the model on this endpoint, or
+   *  when an operator last reset it (`DELETE /api/retention`). Every retained
+   *  figure in `metrics` counts from it. Null for an engine nothing is
+   *  retained for — one that reports no metrics (Ollama, a llama.cpp router,
+   *  the demo engines). */
+  retained_since: number | null
   recent_requests: InferenceRequestData[]
   deployment_mode: DeploymentMode
   /** Indexes of the GPU(s) the engine was observed running on (NVML

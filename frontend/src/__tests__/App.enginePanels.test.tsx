@@ -160,6 +160,7 @@ function makeEngine(
     status: { type: 'Running' },
     model: modelNamed('Qwen/Qwen3-8B', 'Qwen'),
     metrics: engineMetrics(metricOverrides),
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Native',
     ...overrides,
