@@ -17,7 +17,12 @@ import {
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 import { metricGroupOf } from '../lib/engineMetrics'
 import { LATENCY_GROUPS } from '../lib/latencyMode'
-import { INFERNIX_GROUPS, LLAMA_CPP_GROUPS, SGLANG_GROUPS } from '../test/engineGroups'
+import {
+  HIBANA_GROUPS,
+  INFERNIX_GROUPS,
+  LLAMA_CPP_GROUPS,
+  SGLANG_GROUPS,
+} from '../test/engineGroups'
 import { HF_QWEN, OLLAMA_ENDPOINT, QWEN_AVATAR, TINYLLAMA, ollamaEngine } from '../test/ollama'
 import {
   METRIC_GROUPS,
@@ -412,6 +417,7 @@ describe('the engine panels on a grid page', () => {
     ['Sglang', 'SGLang', '/icons/sglang.svg'],
     ['LlamaCpp', 'llama.cpp', '/icons/llamacpp.svg'],
     ['Infernix', 'infernix', '/icons/infernix.svg'],
+    ['Hibana', 'Hibana', '/icons/hibana.svg'],
   ] as const)('shows a %s engine under its own name and icon', async (engineType, name, icon) => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
@@ -1187,6 +1193,46 @@ describe('a tile whose metric group is not reported', () => {
     expect(within(cache).queryByText('not reported')).not.toBeInTheDocument()
   })
 
+  it('shows a Hibana-shaped engine its TTFT p50 and p95, and says the rest of its TTFT is not reported', async () => {
+    // Hibana computes a TTFT p50 and p95 itself, with no mean and no
+    // histogram behind them: no p99, buckets or goodput.
+    const hibana = { ...declaring(ALPHA, HIBANA_GROUPS), engine_type: 'Hibana' as const }
+    window.localStorage.setItem('spark-dashboard:latency-mode', 'p95')
+    await showEngine(hibana)
+
+    const latency = region('Latency')
+    expect(within(tile(latency, 'TTFT')).getByText('400')).toBeInTheDocument()
+    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-values', '400')
+    for (const name of ['E2E', 'Queue', 'ITL', 'TPOT', 'Batch']) {
+      expect(within(tile(latency, name)).getByText('not reported'), name).toBeInTheDocument()
+    }
+
+    // Goodput is read off a histogram, and Hibana keeps none for any latency:
+    // the whole panel says so, with no figure in it.
+    const goodput = region('SLO Goodput')
+    expect(
+      within(goodput).getByText('Hibana localhost:8000 does not report SLO goodput.'),
+    ).toBeInTheDocument()
+    expect(within(goodput).queryByRole('group', { name: /TTFT/ })).not.toBeInTheDocument()
+
+    const requests = region('Requests')
+    expect(within(tile(requests, 'Active')).getByText('3')).toBeInTheDocument()
+    expect(within(tile(requests, 'Queued')).getByText('1')).toBeInTheDocument()
+    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
+  })
+
+  it.each(['p99', 'avg'] as const)(
+    'says a Hibana-shaped engine does not report its TTFT %s, rather than show another statistic',
+    async (mode) => {
+      window.localStorage.setItem('spark-dashboard:latency-mode', mode)
+      await showEngine({ ...declaring(ALPHA, HIBANA_GROUPS), engine_type: 'Hibana' })
+
+      const latency = region('Latency')
+      expect(within(tile(latency, 'TTFT')).getByText('not reported')).toBeInTheDocument()
+      expect(within(latency).queryByTestId('chart-series-TTFT')).not.toBeInTheDocument()
+    },
+  )
+
   it('says which tiles an SGLang-shaped engine does not report, and shows the rest', async () => {
     await showEngine(declaring(ALPHA, SGLANG_GROUPS))
 
@@ -1673,6 +1719,30 @@ describe('all models on engines that report different groups', () => {
     ).toBeInTheDocument()
     expect(
       within(region('SLO Goodput')).getByTitle(`All models — 2 of 2 serving — ${goodput}`),
+    ).toBeInTheDocument()
+  })
+
+  it('captions a Hibana engine beside vLLM with TTFT’s tail apart from its p50 and p95', async () => {
+    await showAllModels(
+      [
+        { id: 'latency', type: 'engine-latency', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+        { id: 'goodput', type: 'engine-slo-goodput', geometry: { x: 0, y: 4, w: 6, h: 4 } },
+      ],
+      [makeEngine(ALPHA), { ...declaring(BETA, HIBANA_GROUPS), engine_type: 'Hibana' }],
+    )
+
+    // Both engines' TTFT p50 and p95 combine; the mean and the tail are vLLM's.
+    expect(
+      within(region('Latency')).getByTitle(
+        'All models — 2 of 2 serving — TTFT mean 1 of 2, TTFT percentiles 2 of 2, ' +
+          'TTFT tail 1 of 2, E2E mean 1 of 2, E2E percentiles 1 of 2, ITL mean 1 of 2, ' +
+          'ITL percentiles 1 of 2, TPOT mean 1 of 2, TPOT percentiles 1 of 2, ' +
+          'queue time 1 of 2 engines',
+      ),
+    ).toBeInTheDocument()
+    // Every goodput figure is vLLM's alone.
+    expect(
+      within(region('SLO Goodput')).getByTitle('All models — 2 of 2 serving — 1 of 2 engines'),
     ).toBeInTheDocument()
   })
 
