@@ -2,7 +2,8 @@ use super::common::{warmup_skip_from_env, CounterRate, EngineHttp};
 use super::histogram::{goodput_pct, mean_ms, percentiles_ms, wire_buckets};
 use super::model_info::ModelResolver;
 use super::prometheus::{parse_prometheus_text, GaugeSeries, ParsedMetrics};
-use super::warmup::WarmupTracker;
+use super::retention::RetentionScope;
+use super::warmup::{Warmup, WarmupTracker};
 use super::{
     EngineAdapter, EngineMetrics, EngineStatus, EngineType, MetricGroup, ModelResolution,
     E2E_SLO_MS, ITL_SLO_MS, TTFT_SLO_MS,
@@ -45,11 +46,9 @@ pub struct SglangAdapter {
     /// (`--model-path` / `--served-model-name`), HF enrichment — shared with
     /// the vLLM adapter, since SGLang's `/v1/models` answers identically.
     model: ModelResolver,
-    /// Generation tokens/s and its running average.
     gen_rate: Mutex<CounterRate>,
-    /// Prompt tokens/s and its running average.
     prompt_rate: Mutex<CounterRate>,
-    warmup: Mutex<WarmupTracker>,
+    warmup: WarmupTracker,
     /// Whether the server runs a drafter, read once from `/server_info` —
     /// the only place an idle SGLang drafter shows: its acceptance gauges
     /// read `0` until it verifies a draft, exactly like a server with none.
@@ -74,10 +73,7 @@ impl SglangAdapter {
             model: ModelResolver::new(served_model),
             gen_rate: Mutex::default(),
             prompt_rate: Mutex::default(),
-            warmup: Mutex::new(WarmupTracker::new(
-                warmup_skip_from_env(),
-                WARMUP_TRIGGER_KEY,
-            )),
+            warmup: WarmupTracker::new(warmup_skip_from_env(), WARMUP_TRIGGER_KEY),
             drafter: Mutex::default(),
             metrics_off: AtomicBool::new(false),
         }
@@ -246,7 +242,7 @@ impl EngineAdapter for SglangAdapter {
         self.model.resolve(&self.http).await
     }
 
-    async fn get_metrics(&self) -> Option<EngineMetrics> {
+    async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
         let resp = self.http.get("/metrics").send().await.ok()?;
         let status = resp.status();
         let body = resp.text().await.ok()?;
@@ -264,48 +260,49 @@ impl EngineAdapter for SglangAdapter {
             .then(|| parse_sglang(&body))
             .flatten()
             .filter(has_sglang_series)?;
-        let warmup_out = {
-            let mut tracker = self.warmup.lock().await;
-            tracker.observe(&raw)
-        };
+        let warmup_out = retained.observe(&raw, &self.warmup);
         if warmup_out.just_transitioned {
             self.gen_rate.lock().await.reset();
             self.prompt_rate.lock().await.reset();
             tracing::info!(
                 endpoint = %self.http.endpoint(),
-                "warmup complete — baseline captured, steady-state metrics now reported"
+                "warmup complete — steady-state metrics now reported"
             );
         }
         let parsed = &warmup_out.adjusted;
-        let warming_up = warmup_out.warming_up;
 
-        let counter = |name: &str| parsed.counters.get(name).copied();
-        let current_gen = counter("sglang_generation_tokens_total");
-        let current_prompt = counter("sglang_prompt_tokens_total");
+        let live = |name: &str| raw.counters.get(name).copied();
         let now = Instant::now();
-        let (tokens_per_sec, avg_tokens_per_sec) =
-            self.gen_rate.lock().await.observe(current_gen, now);
-        let (prompt_tokens_per_sec, avg_prompt_tokens_per_sec) =
-            self.prompt_rate.lock().await.observe(current_prompt, now);
+        let tokens_per_sec = self
+            .gen_rate
+            .lock()
+            .await
+            .observe(live("sglang_generation_tokens_total"), now);
+        let prompt_tokens_per_sec = self
+            .prompt_rate
+            .lock()
+            .await
+            .observe(live("sglang_prompt_tokens_total"), now);
+        let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) =
+            retained.mean_rates(tokens_per_sec, prompt_tokens_per_sec);
         let drafter = self.drafter_configured().await;
 
         Some(engine_metrics(
             parsed,
-            &raw,
             RateInputs {
                 tokens_per_sec,
                 prompt_tokens_per_sec,
                 avg_tokens_per_sec,
                 avg_prompt_tokens_per_sec,
             },
-            warming_up,
+            warmup_out.warmup,
             drafter,
         ))
     }
 }
 
-/// The rate fields are the adapter's only stateful derivation (deltas and
-/// running means across polls). They arrive as inputs so the rest of the
+/// The rate fields are the only ones not read off one scrape (deltas across
+/// polls, and the running means the model retains). They arrive as inputs so the rest of the
 /// mapping is pure over one scrape and fully testable against a fixture.
 #[derive(Debug, Default, Clone, Copy)]
 struct RateInputs {
@@ -337,18 +334,15 @@ fn metrics_off_signal(success: bool, code: u16) -> Option<bool> {
 }
 
 /// Map one parsed SGLang scrape onto the engine snapshot.
-/// Pure: the fetch, the metrics-off latch, the warmup tracker and the rate
-/// state stay in `get_metrics`; everything here reads the scrape and nothing
-/// else. `parsed` is the scrape after the warmup baseline is subtracted,
-/// `raw` the same scrape as read, for the lifetime figures that must not
-/// restart at the baseline. `warming_up` blanks the delta-derived fields
-/// exactly as the vLLM adapter blanks them. `drafter` is whether the server
-/// is configured with one, `None` while unknown.
+/// `parsed` is the scrape with the counters and histograms the model has
+/// retained in place of the engine's own; its gauges are the engine's.
+/// `warmup` blanks the per-poll rates, and the figures read off what the
+/// model retained. `drafter` is whether the server is configured with one,
+/// `None` while unknown.
 fn engine_metrics(
     parsed: &ParsedMetrics,
-    raw: &ParsedMetrics,
     rates: RateInputs,
-    warming_up: bool,
+    warmup: Warmup,
     drafter: Option<bool>,
 ) -> EngineMetrics {
     let counter = |name: &str| parsed.counters.get(name).copied();
@@ -390,13 +384,8 @@ fn engine_metrics(
     );
 
     // Request count: TTFT observations == requests that reached first
-    // token. The same pass-through lifetime display the vLLM adapter
-    // derives from the same quantity; read from `raw` so it does not drop
-    // to zero at the warmup baseline.
-    let total_requests = raw
-        .counters
-        .get("sglang_time_to_first_token_seconds_count")
-        .map(|&v| v as u64);
+    // token, the quantity the vLLM adapter derives its count from.
+    let total_requests = counter("sglang_time_to_first_token_seconds_count").map(|v| v as u64);
 
     // Per-request prefill throughput: prompt tokens per second of TTFT.
     // Same shape as the vLLM adapter's approximation.
@@ -454,11 +443,7 @@ fn engine_metrics(
     // drafted yet shows nowhere in the scrape; for a server that says it
     // runs one, that absence is a count of zero — the same "configured,
     // nothing drafted yet" a vLLM drafter reports with its counters at zero.
-    // Read absolute, as vLLM's spec counters are.
-    let spec_decode_drafts_total = match (
-        raw.counters.get("sglang_spec_verify_calls_total").copied(),
-        drafter,
-    ) {
+    let spec_decode_drafts_total = match (counter("sglang_spec_verify_calls_total"), drafter) {
         (_, Some(false)) => None,
         (Some(rounds), _) => Some(rounds.max(0.0) as u64),
         (None, Some(true)) => Some(0),
@@ -485,9 +470,10 @@ fn engine_metrics(
     // preemption counter the Preemptions group names, and there is no
     // per-iteration token counter behind avg_batch_size. Their groups are
     // the ones `metric_groups` leaves out.
-    let blank = warming_up;
+    let warming_up = warmup.warming_up();
+    let blank = warmup.blanks_retained();
     EngineMetrics {
-        tokens_per_sec: if blank { None } else { rates.tokens_per_sec },
+        tokens_per_sec: rates.tokens_per_sec.filter(|_| !warming_up),
         avg_tokens_per_sec: if blank {
             None
         } else {
@@ -501,11 +487,7 @@ fn engine_metrics(
         kv_cache_is_estimated: false,
         total_requests,
         e2e_latency_ms: if blank { None } else { e2e_latency_ms },
-        prompt_tokens_per_sec: if blank {
-            None
-        } else {
-            rates.prompt_tokens_per_sec
-        },
+        prompt_tokens_per_sec: rates.prompt_tokens_per_sec.filter(|_| !warming_up),
         avg_prompt_tokens_per_sec: if blank {
             None
         } else {
@@ -565,10 +547,11 @@ mod tests {
         assert!((got - want).abs() < 1e-9, "got {got}, want {want}");
     }
 
-    /// `engine_metrics` for a scrape no baseline has been subtracted from —
-    /// one that is its own raw reading.
+    /// `engine_metrics` for a scrape read as it stands. `warming` is a
+    /// model's first warmup.
     fn map_unbaselined(parsed: &ParsedMetrics, rates: RateInputs, warming: bool) -> EngineMetrics {
-        engine_metrics(parsed, parsed, rates, warming, None)
+        let warmup = if warming { Warmup::First } else { Warmup::Over };
+        engine_metrics(parsed, rates, warmup, None)
     }
 
     #[test]
@@ -668,6 +651,15 @@ mod tests {
         assert_eq!(blank.active_requests, Some(1));
         assert_eq!(blank.spec_decode_acceptance_rate, Some(60.0));
         assert_close(blank.spec_decode_mean_acceptance_length, 1.8);
+
+        let again = engine_metrics(&parsed_real(), rates, Warmup::Again, None);
+        assert!(again.warming_up);
+        assert_eq!(again.tokens_per_sec, None);
+        assert_eq!(again.prompt_tokens_per_sec, None);
+        assert_eq!(again.avg_tokens_per_sec, Some(25.0));
+        assert_eq!(again.ttft_ms, live.ttft_ms);
+        assert!(again.ttft_percentiles.is_some());
+        assert_eq!(again.ttft_goodput_pct, live.ttft_goodput_pct);
     }
 
     #[test]
@@ -758,6 +750,7 @@ mod tests {
     /// operator to relaunch with a flag they already passed would be wrong.
     #[tokio::test]
     async fn only_a_missing_route_latches_metrics_off() {
+        let retained = RetentionScope::detached();
         use super::super::test_server::TestServer;
 
         let cases: [(u16, &str, bool, bool); 4] = [
@@ -781,7 +774,7 @@ mod tests {
             let server = TestServer::start(move |_| (status, body.to_string())).await;
             let adapter =
                 SglangAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
-            let metrics = adapter.get_metrics().await;
+            let metrics = adapter.get_metrics(&retained).await;
             assert_eq!(adapter.metrics_off(), off, "{status} {body:?}");
             assert_eq!(metrics.is_some(), reported, "{status} {body:?}");
         }
@@ -791,6 +784,7 @@ mod tests {
     /// relaunched with the flag — even before the first series is logged.
     #[tokio::test]
     async fn metrics_off_clears_once_the_route_answers() {
+        let retained = RetentionScope::detached();
         use super::super::test_server::TestServer;
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
@@ -806,11 +800,14 @@ mod tests {
         })
         .await;
         let adapter = SglangAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
-        assert!(adapter.get_metrics().await.is_none());
+        assert!(adapter.get_metrics(&retained).await.is_none());
         assert!(adapter.metrics_off());
 
         relaunched.store(true, Ordering::SeqCst);
-        assert!(adapter.get_metrics().await.is_none(), "no series yet");
+        assert!(
+            adapter.get_metrics(&retained).await.is_none(),
+            "no series yet"
+        );
         assert!(!adapter.metrics_off());
     }
 
@@ -984,7 +981,7 @@ sglang:time_to_first_token_seconds_bucket{le=\"+Inf\",role=\"decode\"} 4
             avg_prompt_tokens_per_sec: Some(90.0),
         };
         let parsed = parsed_real();
-        let metrics = engine_metrics(&parsed, &parsed, rates, false, Some(true));
+        let metrics = engine_metrics(&parsed, rates, Warmup::Over, Some(true));
         let json = |m: EngineMetrics| serde_json::to_value(m).unwrap();
 
         assert_eq!(
@@ -1031,10 +1028,12 @@ sglang:time_to_first_token_seconds_bucket{le=\"+Inf\",role=\"decode\"} 4
     /// Warmup ends on SGLang's own request counter. It was measured on
     /// vLLM's, which an SGLang scrape never carries, so at the default
     /// `SPARK_WARMUP_SKIP_REQUESTS=1` the engine stayed warming forever and
-    /// every rate, mean, percentile and goodput figure stayed blank. And the
-    /// lifetime request count stays absolute across the baseline.
+    /// every rate, mean, percentile and goodput figure stayed blank. The
+    /// request count is the model's retained one, which starts when warmup
+    /// ends.
     #[tokio::test]
     async fn warmup_completes_as_sglang_serves_requests() {
+        let retained = RetentionScope::detached();
         use super::super::test_server::TestServer;
         use std::sync::atomic::AtomicU64;
         use std::sync::Arc;
@@ -1049,35 +1048,35 @@ sglang:time_to_first_token_seconds_bucket{le=\"+Inf\",role=\"decode\"} 4
             (200, growing_scrape(5 + n, 1000 + 100 * n))
         })
         .await;
-        let adapter = SglangAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
+        let mut adapter =
+            SglangAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
+        // Skip one request, whatever `SPARK_WARMUP_SKIP_REQUESTS` says.
+        adapter.warmup = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
 
-        // First scrape: 5 requests already served — the attach cursor.
-        let first = adapter.get_metrics().await.expect("metrics");
+        // First scrape: 5 requests already served, none of them the model's.
+        let first = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(first.warming_up);
-        assert_eq!(first.total_requests, Some(5));
+        assert_eq!(first.total_requests, Some(0));
         assert_eq!(first.tokens_per_sec, None);
 
-        // One more request: warmup is over, and the lifetime count does not
-        // restart at the baseline.
-        let second = adapter.get_metrics().await.expect("metrics");
+        // One more request: warmup is over, and the count starts here.
+        let second = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!second.warming_up, "warmup ends after one request");
-        assert_eq!(second.total_requests, Some(6));
+        assert_eq!(second.total_requests, Some(0));
 
         // Steady state: the delta-derived figures fill in.
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        let third = adapter.get_metrics().await.expect("metrics");
+        let third = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!third.warming_up);
-        assert_eq!(third.total_requests, Some(7));
+        assert_eq!(third.total_requests, Some(1));
         assert!(third.tokens_per_sec.is_some_and(|tps| tps > 0.0));
+        assert_eq!(third.avg_tokens_per_sec, third.tokens_per_sec);
         assert!(third.ttft_ms.is_some_and(|ms| ms > 0.0));
     }
 
-    /// `total_generation_tokens` is read off the warmup-adjusted scrape, as
-    /// on vLLM: the engine's lifetime count while warming, then the tokens
-    /// generated since the warmup baseline — the window every other
-    /// post-warmup figure covers.
     #[tokio::test]
-    async fn generation_tokens_count_from_the_warmup_baseline() {
+    async fn generation_tokens_count_from_the_end_of_warmup() {
+        let retained = RetentionScope::detached();
         use super::super::test_server::TestServer;
         use std::sync::atomic::AtomicUsize;
 
@@ -1092,29 +1091,29 @@ sglang:time_to_first_token_seconds_bucket{le=\"+Inf\",role=\"decode\"} 4
             (200, growing_scrape(requests, tokens))
         })
         .await;
-        let adapter = SglangAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
+        let mut adapter =
+            SglangAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
         // Skip one request, whatever `SPARK_WARMUP_SKIP_REQUESTS` says.
-        *adapter.warmup.lock().await = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
+        adapter.warmup = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
 
-        // Attached at 5 requests: still warming, so the lifetime count.
-        let first = adapter.get_metrics().await.expect("metrics");
+        // Attached at 5 requests: still warming, so nothing counts yet.
+        let first = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(first.warming_up);
-        assert_eq!(first.total_generation_tokens, Some(1_000));
+        assert_eq!(first.total_generation_tokens, Some(0));
 
-        // One more request ends warmup. This scrape is the baseline, so the
-        // count restarts from it.
-        let second = adapter.get_metrics().await.expect("metrics");
+        // One more request ends warmup. The count starts from this scrape.
+        let second = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!second.warming_up);
         assert_eq!(second.total_generation_tokens, Some(0));
 
-        // Steady state: the tokens generated since the baseline.
-        let third = adapter.get_metrics().await.expect("metrics");
+        // Steady state: the tokens generated since warmup ended.
+        let third = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!third.warming_up);
         assert_eq!(third.total_generation_tokens, Some(1_350 - 1_100));
         assert_ne!(
             third.total_generation_tokens,
             Some(1_350),
-            "not the engine's lifetime count"
+            "not the engine's own count"
         );
     }
 
@@ -1254,15 +1253,15 @@ sglang:spec_accept_rate{tp_rank=\"0\"} 0.0
         .expect("parses");
         let rates = RateInputs::default();
 
-        let configured = engine_metrics(&idle, &idle, rates, false, Some(true));
+        let configured = engine_metrics(&idle, rates, Warmup::Over, Some(true));
         assert_eq!(configured.spec_decode_drafts_total, Some(0));
         assert_eq!(configured.spec_decode_acceptance_rate, None);
         assert_eq!(configured.spec_decode_mean_acceptance_length, None);
 
-        let without = engine_metrics(&idle, &idle, rates, false, Some(false));
+        let without = engine_metrics(&idle, rates, Warmup::Over, Some(false));
         assert_eq!(without.spec_decode_drafts_total, None);
 
-        let unknown = engine_metrics(&idle, &idle, rates, false, None);
+        let unknown = engine_metrics(&idle, rates, Warmup::Over, None);
         assert_eq!(unknown.spec_decode_drafts_total, None);
 
         // Once requests with verified drafts finish, the counter speaks for
@@ -1272,7 +1271,7 @@ sglang:spec_accept_rate{tp_rank=\"0\"} 0.0
              sglang:spec_verify_calls_total{model_name=\"m\"} 42.0\n",
         )
         .expect("parses");
-        let m = engine_metrics(&drafted, &drafted, rates, false, None);
+        let m = engine_metrics(&drafted, rates, Warmup::Over, None);
         assert_eq!(m.spec_decode_drafts_total, Some(42));
     }
 
@@ -1296,6 +1295,7 @@ sglang:spec_accept_rate{tp_rank=\"0\"} 0.0
     /// gathers every scheduler's state.
     #[tokio::test]
     async fn the_drafter_is_looked_up_once() {
+        let retained = RetentionScope::detached();
         use super::super::test_server::TestServer;
         let server = TestServer::start(|r| match r.path.as_str() {
             "/server_info" => (200, r#"{"speculative_algorithm":"EAGLE"}"#.into()),
@@ -1307,7 +1307,7 @@ sglang:spec_accept_rate{tp_rank=\"0\"} 0.0
         .await;
         let adapter = SglangAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
         for _ in 0..3 {
-            let m = adapter.get_metrics().await.expect("metrics");
+            let m = adapter.get_metrics(&retained).await.expect("metrics");
             assert_eq!(m.spec_decode_drafts_total, Some(0));
         }
         let lookups = server

@@ -24,7 +24,8 @@ use super::common::{
 use super::histogram::mean_ms;
 use super::model_info::{classify_models_error_status, format_param_size, hf_org_of};
 use super::prometheus::{parse_prometheus_text, ParsedMetrics};
-use super::warmup::WarmupTracker;
+use super::retention::RetentionScope;
+use super::warmup::{Warmup, WarmupTracker};
 use super::{
     DeploymentMode, EngineAdapter, EngineMetrics, EngineStatus, EngineType, MetricGroup,
     MetricsError, ModelInfo, ModelMetadataError, ModelResolution,
@@ -59,12 +60,9 @@ pub(crate) fn default_ports(mode: &DeploymentMode) -> [u16; 2] {
     }
 }
 
-/// The counter the warmup baseline watches for a restart. llama-server
-/// counts no requests, so "skip the first N requests"
-/// (`SPARK_WARMUP_SKIP_REQUESTS`) cannot be honoured: the baseline is taken
-/// on the first scrape, which still keeps the history from before the
-/// dashboard attached out of the means, and a counter that drops below it
-/// re-baselines.
+/// The counter warmup would be measured on. llama-server counts no
+/// requests, so "skip the first N requests" (`SPARK_WARMUP_SKIP_REQUESTS`)
+/// cannot be honoured: the model's count starts on the first scrape.
 const WARMUP_TRIGGER_KEY: &str = "llamacpp_tokens_predicted_total";
 
 /// What every llama-server route answers, with 503, while the model loads.
@@ -116,11 +114,9 @@ pub struct LlamaCppAdapter {
     /// The HF repo the launch loaded (`-hf`, or a hub-cache `-m` path),
     /// whatever alias it serves it under: where the model's avatar comes from.
     hf_repo: Option<String>,
-    /// Generation tokens/s and its running average.
     gen_rate: Mutex<CounterRate>,
-    /// Prompt tokens/s and its running average.
     prompt_rate: Mutex<CounterRate>,
-    warmup: Mutex<WarmupTracker>,
+    warmup: WarmupTracker,
     /// The generated-token count last fed to `gen_rate`, which the next one
     /// may not fall below (`live_generated`).
     generated: Mutex<Option<f64>>,
@@ -146,7 +142,7 @@ impl LlamaCppAdapter {
             hf_repo: None,
             gen_rate: Mutex::default(),
             prompt_rate: Mutex::default(),
-            warmup: Mutex::new(WarmupTracker::new(0, WARMUP_TRIGGER_KEY)),
+            warmup: WarmupTracker::new(0, WARMUP_TRIGGER_KEY),
             generated: Mutex::default(),
             prev_spec: Mutex::default(),
             learned: Mutex::default(),
@@ -346,7 +342,7 @@ impl EngineAdapter for LlamaCppAdapter {
         self.with_org(resolution(answer, self.served_model.as_deref()))
     }
 
-    async fn get_metrics(&self) -> Option<EngineMetrics> {
+    async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
         // A server that cannot be reached is offline, not off: nothing is
         // latched before it answers.
         let (status, body) = self.answer(self.http.get("/metrics")).await?;
@@ -357,14 +353,13 @@ impl EngineAdapter for LlamaCppAdapter {
         }
         let raw = parse_llamacpp(&body)?;
 
-        let warmup_out = lock(&self.warmup).observe(&raw);
+        let warmup_out = retained.observe(&raw, &self.warmup);
         if warmup_out.just_transitioned {
             lock(&self.gen_rate).reset();
             lock(&self.prompt_rate).reset();
             *lock(&self.generated) = None;
             *lock(&self.prev_spec) = None;
         }
-        let warming_up = warmup_out.warming_up;
 
         // The generated-token counter moves only when a request finishes, so
         // while one runs, the slots' own counts say how far it has got —
@@ -393,11 +388,13 @@ impl EngineAdapter for LlamaCppAdapter {
             now
         };
         let now = Instant::now();
-        let (tokens_per_sec, avg_tokens_per_sec) = lock(&self.gen_rate).observe(generated, now);
-        let (prompt_tokens_per_sec, avg_prompt_tokens_per_sec) = lock(&self.prompt_rate).observe(
+        let tokens_per_sec = lock(&self.gen_rate).observe(generated, now);
+        let prompt_tokens_per_sec = lock(&self.prompt_rate).observe(
             raw.counters.get("llamacpp_prompt_tokens_total").copied(),
             now,
         );
+        let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) =
+            retained.mean_rates(tokens_per_sec, prompt_tokens_per_sec);
 
         let spec = spec_counters(&raw);
         let spec_live = {
@@ -417,7 +414,7 @@ impl EngineAdapter for LlamaCppAdapter {
                 avg_tokens_per_sec,
                 avg_prompt_tokens_per_sec,
             },
-            warming_up,
+            warmup_out.warmup,
             SpecInputs {
                 drafter: self.learned().drafter,
                 live_rate: spec_live,
@@ -799,8 +796,6 @@ fn spec_counters(raw: &ParsedMetrics) -> Option<SpecCounters> {
 // The mapping
 // ---------------------------------------------------------------------------
 
-/// The rates are the adapter's stateful derivation; they arrive as inputs so
-/// the mapping is pure over one scrape.
 #[derive(Debug, Default, Clone, Copy)]
 struct RateInputs {
     tokens_per_sec: Option<f64>,
@@ -820,28 +815,30 @@ struct SpecInputs {
 }
 
 /// Map one llama-server scrape onto the engine snapshot. Pure: `parsed` is
-/// the scrape after the warmup baseline is subtracted, `raw` the same scrape
-/// as read, for the speculative-decoding counters. `warming_up` blanks what
-/// a delta needs, as on vLLM.
+/// the scrape with the counters the model has retained in place of the
+/// engine's own, `raw` the same scrape as read, which says whether the
+/// server speculates now. `warmup` blanks the per-poll rates, and the
+/// figures read off what the model retained, as on vLLM.
 ///
 /// Filled: the four throughput figures (from the adapter's rates) and the
-/// two token totals, counted from the baseline like vLLM's (the engine's own
-/// count while warming); the requests processing and deferred; the
-/// mean inter-token latency, seconds over tokens of the requests finished
-/// since the baseline (the seconds are summed per slot, so this is the time
-/// between one request's tokens); and the six speculative-decoding fields.
+/// two token totals, retained like vLLM's; the requests processing and
+/// deferred; the mean inter-token latency, seconds over tokens of the
+/// requests the model has retained (the seconds are summed per slot, so this
+/// is the time between one request's tokens); and the six
+/// speculative-decoding fields.
 /// Everything else stays `None` — llama-server has no series for it.
 fn engine_metrics(
     parsed: &ParsedMetrics,
     raw: &ParsedMetrics,
     rates: RateInputs,
-    warming_up: bool,
+    warmup: Warmup,
     spec: SpecInputs,
 ) -> EngineMetrics {
     let counter = |name: &str| parsed.counters.get(name).copied();
     let tokens = |name: &str| counter(name).map(|v| v.max(0.0) as u64);
     let requests = |name: &str| parsed.gauge_sum(name).map(|v| v.max(0.0) as u64);
-    let blank = warming_up;
+    let warming_up = warmup.warming_up();
+    let blank = warmup.blanks_retained();
 
     let inter_token_latency_ms = mean_ms(
         counter("llamacpp_tokens_predicted_seconds_total"),
@@ -851,14 +848,16 @@ fn engine_metrics(
     // The three spec counters are served with or without a drafter, all `0`
     // without one, so a zero reading means "not speculating" unless `/slots`
     // has said a drafter is configured — then it is "drafted nothing yet".
-    let speculating = spec_counters(raw).filter(|c| {
-        c.draft > 0.0 || c.accepted > 0.0 || c.drafts > 0.0 || spec.drafter == Some(true)
-    });
+    let speculating = spec_counters(raw)
+        .filter(|c| {
+            c.draft > 0.0 || c.accepted > 0.0 || c.drafts > 0.0 || spec.drafter == Some(true)
+        })
+        .and_then(|_| spec_counters(parsed));
     let spec_total =
         |value: fn(&SpecCounters) -> f64| speculating.map(|c| value(&c).max(0.0) as u64);
 
     EngineMetrics {
-        tokens_per_sec: if blank { None } else { rates.tokens_per_sec },
+        tokens_per_sec: rates.tokens_per_sec.filter(|_| !warming_up),
         avg_tokens_per_sec: if blank {
             None
         } else {
@@ -872,11 +871,7 @@ fn engine_metrics(
         kv_cache_is_estimated: false,
         total_requests: None,
         e2e_latency_ms: None,
-        prompt_tokens_per_sec: if blank {
-            None
-        } else {
-            rates.prompt_tokens_per_sec
-        },
+        prompt_tokens_per_sec: rates.prompt_tokens_per_sec.filter(|_| !warming_up),
         avg_prompt_tokens_per_sec: if blank {
             None
         } else {
@@ -910,7 +905,7 @@ fn engine_metrics(
         spec_decode_drafts_total: spec_total(|c| c.drafts),
         spec_decode_acceptance_rate: speculating
             .and_then(|c| spec_acceptance_rate(Some(c.accepted), Some(c.draft))),
-        spec_decode_acceptance_rate_live: speculating.and(spec.live_rate).filter(|_| !blank),
+        spec_decode_acceptance_rate_live: speculating.and(spec.live_rate).filter(|_| !warming_up),
         spec_decode_mean_acceptance_length: speculating
             .and_then(|c| spec_mean_acceptance_length(Some(c.accepted), Some(c.drafts))),
         warming_up,
@@ -960,10 +955,12 @@ mod tests {
         parse_llamacpp(body).expect("a llama-server scrape")
     }
 
-    /// `engine_metrics` for a scrape no baseline has been subtracted from.
+    /// `engine_metrics` for a scrape read as it stands. `warming` is a
+    /// model's first warmup.
     fn map(body: &str, rates: RateInputs, warming: bool, spec: SpecInputs) -> EngineMetrics {
+        let warmup = if warming { Warmup::First } else { Warmup::Over };
         let p = parsed(body);
-        engine_metrics(&p, &p, rates, warming, spec)
+        engine_metrics(&p, &p, rates, warmup, spec)
     }
 
     fn some_rates() -> RateInputs {
@@ -1322,6 +1319,7 @@ mod tests {
     /// flag — until it answers with metrics.
     #[tokio::test]
     async fn metrics_off_latches_on_501_and_clears_once_metrics_answer() {
+        let retained = RetentionScope::detached();
         let relaunched = Arc::new(AtomicBool::new(false));
         let flag = relaunched.clone();
         let server = llama_server(move |path| match path {
@@ -1330,7 +1328,7 @@ mod tests {
         })
         .await;
         let adapter = adapter(&server.url);
-        assert!(adapter.get_metrics().await.is_none());
+        assert!(adapter.get_metrics(&retained).await.is_none());
         assert!(adapter.metrics_off());
         assert_eq!(adapter.metrics_error(), None);
         assert_eq!(adapter.metrics_launch_flag(), Some("--metrics"));
@@ -1341,11 +1339,11 @@ mod tests {
         let reloading =
             LlamaCppAdapter::new(reqwest::Client::new(), loading.url.clone(), None, None);
         *lock(&reloading.metrics_access) = MetricsAccess::Off;
-        assert!(reloading.get_metrics().await.is_none());
+        assert!(reloading.get_metrics(&retained).await.is_none());
         assert!(reloading.metrics_off());
 
         relaunched.store(true, Ordering::SeqCst);
-        assert!(adapter.get_metrics().await.is_some());
+        assert!(adapter.get_metrics(&retained).await.is_some());
         assert!(!adapter.metrics_off());
     }
 
@@ -1757,6 +1755,15 @@ mod tests {
         assert_eq!(m.total_generation_tokens, Some(328));
         assert_eq!(m.spec_decode_draft_tokens_total, Some(244));
         assert!(m.spec_decode_acceptance_rate.is_some());
+
+        let p = parsed(METRICS_SPEC_DRAFT);
+        let again = engine_metrics(&p, &p, some_rates(), Warmup::Again, spec);
+        assert!(again.warming_up);
+        assert_eq!(again.tokens_per_sec, None);
+        assert_eq!(again.prompt_tokens_per_sec, None);
+        assert_eq!(again.spec_decode_acceptance_rate_live, None);
+        assert_eq!(again.avg_tokens_per_sec, some_rates().avg_tokens_per_sec);
+        assert!(again.inter_token_latency_ms.is_some());
     }
 
     /// The declaration and the mapping agree both ways, over the real
@@ -1835,7 +1842,7 @@ mod tests {
         assert_eq!(json["metrics_error"], serde_json::Value::Null);
         assert_eq!(json["loaded_models"], serde_json::Value::Null);
         assert_eq!(json["metrics"]["active_requests"], 0);
-        // The first poll is the warmup baseline, so the totals count from 0.
+        // The model's count starts at the first poll.
         assert_eq!(json["metrics"]["total_generation_tokens"], 0);
         assert_eq!(json["metrics"]["total_prompt_tokens"], 0);
         assert_eq!(json["metrics"]["ttft_ms"], serde_json::Value::Null);
@@ -1846,6 +1853,7 @@ mod tests {
     /// model list nor `/slots` is asked.
     #[tokio::test]
     async fn a_router_runs_with_no_group_no_model_and_metrics_not_off() {
+        let retained = RetentionScope::detached();
         let server = llama_server(router).await;
         let mut state = EngineState::new(Box::new(adapter(&server.url)), DeploymentMode::Native);
         for _ in 0..2 {
@@ -1865,7 +1873,7 @@ mod tests {
 
         // Its `/metrics` alone says it is a router, before `/props` has.
         let unread = adapter(&server.url);
-        assert!(unread.get_metrics().await.is_none());
+        assert!(unread.get_metrics(&retained).await.is_none());
         assert!(unread.metric_groups().is_empty());
         assert!(!unread.metrics_off());
     }
@@ -1992,10 +2000,11 @@ mod tests {
 
     /// `tokens_predicted_total` moves only when a request finishes, so a
     /// long generation would read 0 tokens/s until it ends. While it runs,
-    /// the slots' decoded counts carry the rate; the token total, counted
-    /// since the baseline, moves only when a request finishes.
+    /// the slots' decoded counts carry the rate; the token total, which the
+    /// model retains, moves only when a request finishes.
     #[tokio::test]
     async fn the_generation_rate_moves_while_a_request_runs() {
+        let retained = RetentionScope::detached();
         let decoded = Arc::new(AtomicU64::new(100));
         let served = decoded.clone();
         let server = llama_server(move |path| match path {
@@ -2012,11 +2021,11 @@ mod tests {
         let adapter = adapter(&server.url);
         adapter.get_model_info().await;
 
-        let first = adapter.get_metrics().await.expect("metrics");
+        let first = adapter.get_metrics(&retained).await.expect("metrics");
         assert_eq!(first.tokens_per_sec, None, "a rate needs two readings");
         decoded.store(300, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(20)).await;
-        let second = adapter.get_metrics().await.expect("metrics");
+        let second = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(
             second.tokens_per_sec.is_some_and(|tps| tps > 0.0),
             "{second:?}"
@@ -2028,6 +2037,7 @@ mod tests {
     /// requests finished since the first scrape.
     #[tokio::test]
     async fn the_mean_itl_comes_from_the_counters_since_the_first_scrape() {
+        let retained = RetentionScope::detached();
         let scrapes = Arc::new(AtomicUsize::new(0));
         let served = scrapes.clone();
         let later = METRICS
@@ -2046,10 +2056,10 @@ mod tests {
         })
         .await;
         let adapter = adapter(&server.url);
-        let first = adapter.get_metrics().await.expect("metrics");
+        let first = adapter.get_metrics(&retained).await.expect("metrics");
         assert_eq!(first.inter_token_latency_ms, None);
         assert_eq!(first.total_generation_tokens, Some(0));
-        let second = adapter.get_metrics().await.expect("metrics");
+        let second = adapter.get_metrics(&retained).await.expect("metrics");
         assert_close(second.inter_token_latency_ms, 6.0);
         assert_eq!(second.total_generation_tokens, Some(100));
     }
@@ -2068,12 +2078,11 @@ mod tests {
             )
     }
 
-    /// Both token totals count from the first scrape, the baseline, as on
-    /// vLLM and SGLang: the combined inter-token latency is weighted by
-    /// them, so they must cover the window the latency does (#151). The
-    /// tokens/s rate still comes from the raw counter's deltas.
+    /// The combined inter-token latency is weighted by the token totals, so
+    /// they must cover the window the latency does (#151).
     #[tokio::test]
-    async fn generation_tokens_count_from_the_first_scrape_baseline() {
+    async fn generation_tokens_count_from_the_first_scrape() {
+        let retained = RetentionScope::detached();
         let scrapes = Arc::new(AtomicUsize::new(0));
         let served = scrapes.clone();
         let later = scrape_at(252, 1903);
@@ -2085,25 +2094,25 @@ mod tests {
         .await;
         let adapter = adapter(&server.url);
         let t0 = Instant::now();
-        let first = adapter.get_metrics().await.expect("metrics");
+        let first = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!first.warming_up);
         assert_eq!(first.total_generation_tokens, Some(0));
         assert_eq!(first.total_prompt_tokens, Some(0));
         assert_eq!(first.tokens_per_sec, None);
 
         tokio::time::sleep(Duration::from_millis(20)).await;
-        let second = adapter.get_metrics().await.expect("metrics");
+        let second = adapter.get_metrics(&retained).await.expect("metrics");
         let elapsed = t0.elapsed().as_secs_f64();
         assert_eq!(second.total_generation_tokens, Some(100));
         assert_ne!(
             second.total_generation_tokens,
             Some(1903),
-            "not the engine's lifetime count"
+            "not the engine's own count"
         );
         assert_eq!(second.total_prompt_tokens, Some(100));
         // The rate still reads the 100 tokens over the interval between the
         // scrapes, so the switch of the totals left it alone. It cannot tell
-        // the raw counter's delta from the since-baseline total's (both
+        // the raw counter's delta from the retained total's (both
         // give 100 here); `the_generation_rate_moves_while_a_request_runs`
         // does, by keeping the total at 0 while the rate moves.
         let rate = second.tokens_per_sec.expect("a rate after two scrapes");
@@ -2114,10 +2123,12 @@ mod tests {
     }
 
     /// A restarted server's counters fall back to zero. That scrape is
-    /// warming up (the engine's own count, rates blanked), the next one
-    /// re-baselines, and the total counts from it again.
+    /// warming up (rates blanked, nothing counted), the next one is where
+    /// the new server's count starts, and what it generates from there adds
+    /// to what the model retained before the restart.
     #[tokio::test]
-    async fn a_restarted_server_rebaselines_its_generated_tokens() {
+    async fn a_restarted_server_adds_to_the_generated_tokens_retained() {
+        let retained = RetentionScope::detached();
         const GENERATED: [u64; 5] = [1803, 1903, 50, 150, 250];
         let scrapes = Arc::new(AtomicUsize::new(0));
         let served = scrapes.clone();
@@ -2134,11 +2145,15 @@ mod tests {
         let adapter = adapter(&server.url);
         let mut seen = Vec::new();
         for _ in 0..GENERATED.len() {
-            seen.push(adapter.get_metrics().await.expect("metrics"));
+            seen.push(adapter.get_metrics(&retained).await.expect("metrics"));
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let totals: Vec<_> = seen.iter().map(|m| m.total_generation_tokens).collect();
-        assert_eq!(totals, [Some(0), Some(100), Some(50), Some(0), Some(100)]);
+        assert_eq!(
+            totals,
+            [Some(0), Some(100), Some(100), Some(100), Some(200)]
+        );
+        assert!(retained.engine_restarted());
         assert!(seen[2].warming_up, "the restart is a warmup tick");
         assert_eq!(seen[2].tokens_per_sec, None);
         assert!(!seen[3].warming_up);
@@ -2146,10 +2161,11 @@ mod tests {
     }
 
     /// The same restart when the dashboard attached to an idle server: the
-    /// baseline is all zeros, so no counter can fall below it, and the
+    /// first scrape is all zeros, so no counter can fall below it, and the
     /// restart shows only as a drop from the previous scrape.
     #[tokio::test]
     async fn a_restart_is_noticed_when_the_first_scrape_was_idle() {
+        let retained = RetentionScope::detached();
         const SCRAPES: [(u64, u64); 5] = [(0, 0), (152, 1803), (0, 0), (20, 50), (20, 100)];
         let scrapes = Arc::new(AtomicUsize::new(0));
         let served = scrapes.clone();
@@ -2165,7 +2181,7 @@ mod tests {
         let adapter = adapter(&server.url);
         let mut seen = Vec::new();
         for _ in 0..SCRAPES.len() {
-            seen.push(adapter.get_metrics().await.expect("metrics"));
+            seen.push(adapter.get_metrics(&retained).await.expect("metrics"));
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(seen[2].warming_up, "the restart is noticed");
