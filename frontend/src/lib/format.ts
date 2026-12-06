@@ -177,6 +177,7 @@ export function engineDisplayName(engineType: EngineType): string {
     Ollama: 'Ollama',
     LlamaCpp: 'llama.cpp',
     Infernix: 'infernix',
+    Hibana: 'Hibana',
   }
   return names[engineType]
 }
@@ -190,6 +191,7 @@ export function engineIconPath(engineType: EngineType): string {
     Ollama: '/icons/ollama.svg',
     LlamaCpp: '/icons/llamacpp.svg',
     Infernix: '/icons/infernix.svg',
+    Hibana: '/icons/hibana.svg',
   }
   return icons[engineType]
 }

@@ -28,3 +28,13 @@ export const LLAMA_CPP_GROUPS: MetricGroup[] = [
 export const INFERNIX_GROUPS: MetricGroup[] = METRIC_GROUPS.filter(
   (group) => !['BatchSize', 'ItlMean', 'ItlPercentiles', 'TpotPercentiles'].includes(group),
 )
+
+/** What a Hibana server reports: throughput, the requests in flight and
+ *  finished, and the TTFT p50 and p95 it computes itself — no TTFT mean, and
+ *  no histogram for a p99 or goodput. */
+export const HIBANA_GROUPS: MetricGroup[] = [
+  'Throughput',
+  'ActiveRequests',
+  'RequestTotal',
+  'TtftPercentiles',
+]
