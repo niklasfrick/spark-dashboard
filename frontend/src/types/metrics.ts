@@ -113,6 +113,7 @@ export const METRIC_GROUPS = [
   'SpeculativeDecoding',
   'TtftMean',
   'TtftPercentiles',
+  'TtftTail',
   'E2eMean',
   'E2ePercentiles',
   'ItlMean',
@@ -181,7 +182,8 @@ export interface LoadedModel {
 
 /** Tail-latency percentiles in milliseconds, derived from a Prometheus
  *  histogram on the backend. Any quantile may be null when there is not
- *  yet enough data to interpolate. */
+ *  yet enough data to interpolate — or, for TTFT, when the engine reports
+ *  its p50 and p95 without the p99 (`TtftTail`). */
 export interface LatencyPercentiles {
   p50_ms: number | null
   p95_ms: number | null

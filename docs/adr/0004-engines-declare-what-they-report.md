@@ -3,7 +3,9 @@
 **Status:** accepted (2026-10); amended (2026-10, #142): see [The grain is the
 tile](#amendment-the-grain-is-the-tile-142); amended (2026-10, #151): see [The
 inter-token latency is weighted by
-tokens](#amendment-the-inter-token-latency-is-weighted-by-tokens-151)
+tokens](#amendment-the-inter-token-latency-is-weighted-by-tokens-151); amended
+(2026-12, with Hibana support): see [TTFT's tail is a group of its
+own](#amendment-ttfts-tail-is-a-group-of-its-own)
 
 Engine types other than vLLM report different subsets of what the engine panels
 show: SGLang nearly everything, llama.cpp throughput and means but no
@@ -153,3 +155,60 @@ lifetime count.
   would let long generations outvote short requests.
 - **Make `total_requests` count from the baseline too.** Left out of #151. The
   request weight is not what broke.
+
+## Amendment: TTFT's tail is a group of its own
+
+Hibana (v0.3.0) reports time to first token as two quantiles, a p50 and a p95.
+It computes them itself over a window of its most recent requests, up to 2048.
+It keeps no histogram, so it has no p99, no buckets and no SLO goodput.
+`TtftPercentiles` held all five, so Hibana had two choices, both wrong:
+- declare the group, and its p99 and goodput would read `--`, "not yet", for
+  figures that never come;
+- not declare it, and the two figures it does report would be hidden.
+
+**TTFT's percentiles split at the tail.** There are eighteen groups:
+- `TtftPercentiles` is the p50 and the p95.
+- `TtftTail` is the p99, the histogram buckets and the SLO goodput read off
+  them: what a histogram over every request gives.
+
+A percentiles object is therefore split by quantile: its `p99_ms` belongs to
+`TtftTail`, its `p50_ms` and `p95_ms` to `TtftPercentiles`. The backend nulls
+each quantile whose group the engine does not report, as it nulls any other
+field.
+
+Only TTFT is split. E2E, ITL and TPOT stay one percentiles group each, since no
+engine reports part of them; splitting one of them later is the same change.
+
+### Consequences
+
+- **vLLM, SGLang and infernix report both groups**, so nothing they show
+  changes. A coverage note counts `TtftTail` as `TtftPercentiles`, once,
+  wherever it covers as many engines, so a host without an engine reporting
+  only the p50 and p95 reads as before the split.
+- **The Latency panel's TTFT tile** follows the latency mode per statistic:
+  p50 and p95 read `TtftPercentiles`, p99 reads `TtftTail`, and the mean reads
+  `TtftMean`, never a percentile. On Hibana the TTFT tile therefore reads "not
+  reported" at the mean and at p99, and shows a figure at p50 and p95.
+- **The SLO Goodput panel's TTFT tile belongs to `TtftTail`**, since goodput is
+  read off the buckets. An engine that reports none of its groups but does
+  report TTFT's p50 and p95 is said not to report SLO goodput rather than
+  latency percentiles.
+- **All models combines at the new grain.** The p50 and p95 combine over the
+  engines that report `TtftPercentiles`, the p99 and goodput over those that
+  report `TtftTail`; each quantile is masked by its own group. Beside vLLM, a
+  Hibana engine therefore makes the Latency panel's coverage note name the
+  groups separately.
+- **Hibana's window is the engine's own.** Its p50 and p95 cover its most
+  recent requests rather than the requests since the dashboard's warmup
+  baseline. They are still TTFT quantiles, which is what the field names, and
+  there is no baseline to subtract from a quantile.
+
+### Considered options
+
+- **Declare `TtftPercentiles` and leave the rest `null`.** Rejected: a `null`
+  field of a reported group reads `--`, the "not yet" the tile grain was cut to
+  avoid.
+- **A group per quantile.** Rejected as finer than any engine needs: none
+  reports a p50 without a p95, and it would have split every latency, not one.
+- **Fill the p99 from the p95.** Rejected: a field holds only the quantity it
+  names.

@@ -162,6 +162,7 @@ describe('panelMetricGroups', () => {
       'engine-latency': [
         'TtftMean',
         'TtftPercentiles',
+        'TtftTail',
         'E2eMean',
         'E2ePercentiles',
         'ItlMean',
@@ -171,7 +172,7 @@ describe('panelMetricGroups', () => {
         'QueueTime',
       ],
       'engine-slo-goodput': [
-        'TtftPercentiles',
+        'TtftTail',
         'E2ePercentiles',
         'ItlPercentiles',
         'TpotPercentiles',

@@ -1,11 +1,14 @@
 import { GoodputTile, TILE_GRID } from '@/components/engines/EnginePanelPrimitives'
 import { SloSettingsControl } from '@/components/engines/SloSettingsControl'
+import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import { useSloSettings } from '@/hooks/useSloSettings'
+import { contributesGroup, reportedMetricGroups } from '@/lib/engineMetrics'
+import { goodputNotReportedMessage } from '@/lib/format'
 import { engineKey } from '@/lib/identity'
 import { combinedGoodput, formatSloThreshold, recomputeGoodputPct } from '@/lib/slo'
 import { EnginePanelBody } from './EnginePanelBody'
 import { engineIdentity } from './engineLabel'
-import { EnginePanelNotice } from './PanelNotice'
+import { EnginePanelNotice, PanelNotice } from './PanelNotice'
 import { useEnginePanel } from './useEnginePanel'
 import type { PanelContentProps } from '../panelRegistry'
 
@@ -24,12 +27,14 @@ import type { PanelContentProps } from '../panelRegistry'
  * part of the shared dashboard document.
  *
  * Goodput is read off a latency's percentiles histogram, so each latency's tile
- * follows its own percentiles group: one the engine does not report keeps its
+ * follows the group that histogram is reported in — TTFT's tail group, the
+ * other latencies' percentiles groups: one the engine does not report keeps its
  * slot, says "not reported", and stays out of the combined figure — which is
  * itself not reported when none of the latencies it combines is (ADR-0004).
  */
 export function EngineSloGoodputPanel({ panel }: PanelContentProps) {
   const resolution = useEnginePanel(panel)
+  const snapshot = useLatestSnapshot()
   const engine = resolution.status === 'resolved' ? resolution.engine : null
   // Thresholds are per model, so the aggregate reads at the defaults: a page
   // showing all models has no one model whose stored thresholds could honestly
@@ -41,12 +46,27 @@ export function EngineSloGoodputPanel({ panel }: PanelContentProps) {
     isCustomized,
   } = useSloSettings(engine && engineKey(engine), engine?.model?.name ?? null)
 
+  // An engine that reports TTFT's p50 and p95 without the histogram behind
+  // them does report latency percentiles, which the panel's notice would deny:
+  // what it lacks is goodput, and the notice says that instead.
+  if (
+    resolution.status === 'not-reported' &&
+    reportedMetricGroups(resolution.engine).has('TtftPercentiles')
+  ) {
+    return <PanelNotice>{goodputNotReportedMessage(resolution.engine)}</PanelNotice>
+  }
+  if (
+    resolution.status === 'not-reported-by-any' &&
+    snapshot?.engines.some((e) => contributesGroup(e, 'TtftPercentiles'))
+  ) {
+    return <PanelNotice>{goodputNotReportedMessage(null)}</PanelNotice>
+  }
   if (resolution.status !== 'resolved' && resolution.status !== 'aggregate') {
     return <EnginePanelNotice resolution={resolution} />
   }
 
   const { metric, reports } = resolution
-  const ttftReported = reports('TtftPercentiles')
+  const ttftReported = reports('TtftTail')
   const itlReported = reports('ItlPercentiles')
   const e2eReported = reports('E2ePercentiles')
   const tpotReported = reports('TpotPercentiles')

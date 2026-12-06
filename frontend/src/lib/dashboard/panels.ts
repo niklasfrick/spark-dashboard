@@ -111,6 +111,7 @@ export const PANEL_TYPES = {
     metricGroups: [
       'TtftMean',
       'TtftPercentiles',
+      'TtftTail',
       'E2eMean',
       'E2ePercentiles',
       'ItlMean',
@@ -121,11 +122,13 @@ export const PANEL_TYPES = {
     ],
   },
   // Goodput is read off the latency histograms, which are what an engine
-  // reporting percentiles has and one reporting only means does not.
+  // reporting percentiles has and one reporting only means does not. TTFT's
+  // histogram is its tail group's, which an engine reporting only a p50 and a
+  // p95 lacks.
   'engine-slo-goodput': {
     binds: 'engine',
     title: 'SLO Goodput',
-    metricGroups: ['TtftPercentiles', 'E2ePercentiles', 'ItlPercentiles', 'TpotPercentiles'],
+    metricGroups: ['TtftTail', 'E2ePercentiles', 'ItlPercentiles', 'TpotPercentiles'],
   },
   'engine-requests': {
     binds: 'engine',

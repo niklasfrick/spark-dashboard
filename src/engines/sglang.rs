@@ -961,6 +961,7 @@ sglang:time_to_first_token_seconds_bucket{le=\"+Inf\",role=\"decode\"} 4
             MetricGroup::SpeculativeDecoding,
             MetricGroup::TtftMean,
             MetricGroup::TtftPercentiles,
+            MetricGroup::TtftTail,
             MetricGroup::E2eMean,
             MetricGroup::E2ePercentiles,
             MetricGroup::ItlMean,

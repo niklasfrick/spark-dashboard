@@ -70,8 +70,9 @@ pub enum EngineStatus {
 ///
 /// The groups are cut where the panels cut tiles, so that each is
 /// all-or-nothing on every engine type (ADR-0004's amendment, #142). Every
-/// `EngineMetrics` field but `warming_up` belongs to exactly one group; the
-/// table is `EngineMetrics::reported_only`.
+/// `EngineMetrics` field but `warming_up` belongs to exactly one group — a
+/// percentiles object by its quantiles, since TTFT's p99 is not in the group
+/// its p50 and p95 are; the table is `EngineMetrics::reported_only`.
 ///
 /// The variant names are the wire format, mirrored by `METRIC_GROUPS` in
 /// `frontend/src/types/metrics.ts`, and the declaration order is the wire
@@ -111,9 +112,13 @@ pub enum MetricGroup {
     /// Mean time to first token (`ttft_ms`), and the per-request prefill
     /// throughput derived from the TTFT sum (`per_request_prompt_tps`).
     TtftMean,
-    /// TTFT p50/p95/p99 (`ttft_percentiles`), the histogram buckets they are
-    /// read off (`ttft_buckets`) and the SLO goodput (`ttft_goodput_pct`).
+    /// TTFT p50 and p95 (`ttft_percentiles`' `p50_ms` and `p95_ms`).
     TtftPercentiles,
+    /// TTFT p99 (`ttft_percentiles`' `p99_ms`), the histogram buckets
+    /// (`ttft_buckets`) and the SLO goodput read off them
+    /// (`ttft_goodput_pct`): what a histogram over every request gives,
+    /// which an engine reporting only a p50 and a p95 lacks.
+    TtftTail,
     /// Mean end-to-end request latency (`e2e_latency_ms`).
     E2eMean,
     /// End-to-end latency p50/p95/p99 (`e2e_percentiles`), the histogram
@@ -134,7 +139,7 @@ pub enum MetricGroup {
 
 impl MetricGroup {
     /// Every metric group, in wire order — the declaration order above.
-    pub const ALL: [MetricGroup; 17] = [
+    pub const ALL: [MetricGroup; 18] = [
         MetricGroup::Throughput,
         MetricGroup::BatchSize,
         MetricGroup::ActiveRequests,
@@ -146,6 +151,7 @@ impl MetricGroup {
         MetricGroup::SpeculativeDecoding,
         MetricGroup::TtftMean,
         MetricGroup::TtftPercentiles,
+        MetricGroup::TtftTail,
         MetricGroup::E2eMean,
         MetricGroup::E2ePercentiles,
         MetricGroup::ItlMean,
@@ -460,9 +466,18 @@ impl EngineMetrics {
                 .filter(|_| keep(SpeculativeDecoding)),
             ttft_ms: self.ttft_ms.filter(|_| keep(TtftMean)),
             per_request_prompt_tps: self.per_request_prompt_tps.filter(|_| keep(TtftMean)),
-            ttft_percentiles: self.ttft_percentiles.filter(|_| keep(TtftPercentiles)),
-            ttft_buckets: self.ttft_buckets.filter(|_| keep(TtftPercentiles)),
-            ttft_goodput_pct: self.ttft_goodput_pct.filter(|_| keep(TtftPercentiles)),
+            // The one percentiles object split between two groups: its p50
+            // and p95 are TtftPercentiles', its p99 TtftTail's.
+            ttft_percentiles: self.ttft_percentiles.and_then(|p| {
+                let (head, tail) = (keep(TtftPercentiles), keep(TtftTail));
+                (head || tail).then_some(LatencyPercentiles {
+                    p50_ms: p.p50_ms.filter(|_| head),
+                    p95_ms: p.p95_ms.filter(|_| head),
+                    p99_ms: p.p99_ms.filter(|_| tail),
+                })
+            }),
+            ttft_buckets: self.ttft_buckets.filter(|_| keep(TtftTail)),
+            ttft_goodput_pct: self.ttft_goodput_pct.filter(|_| keep(TtftTail)),
             e2e_latency_ms: self.e2e_latency_ms.filter(|_| keep(E2eMean)),
             e2e_percentiles: self.e2e_percentiles.filter(|_| keep(E2ePercentiles)),
             e2e_buckets: self.e2e_buckets.filter(|_| keep(E2ePercentiles)),
@@ -1892,6 +1907,7 @@ mod tests {
             MetricGroup::SpeculativeDecoding => "SpeculativeDecoding",
             MetricGroup::TtftMean => "TtftMean",
             MetricGroup::TtftPercentiles => "TtftPercentiles",
+            MetricGroup::TtftTail => "TtftTail",
             MetricGroup::E2eMean => "E2eMean",
             MetricGroup::E2ePercentiles => "E2ePercentiles",
             MetricGroup::ItlMean => "ItlMean",
@@ -1909,7 +1925,7 @@ mod tests {
                 serde_json::json!(wire_name(group)),
             );
         }
-        // The seventeen, in the wire order `METRIC_GROUPS` mirrors.
+        // The eighteen, in the wire order `METRIC_GROUPS` mirrors.
         assert_eq!(
             serde_json::to_value(MetricGroup::ALL).unwrap(),
             serde_json::json!([
@@ -1924,6 +1940,7 @@ mod tests {
                 "SpeculativeDecoding",
                 "TtftMean",
                 "TtftPercentiles",
+                "TtftTail",
                 "E2eMean",
                 "E2ePercentiles",
                 "ItlMean",
@@ -1976,17 +1993,36 @@ mod tests {
                 "spec_decode_mean_acceptance_length",
             ],
             MetricGroup::TtftMean => &["ttft_ms", "per_request_prompt_tps"],
-            MetricGroup::TtftPercentiles => {
-                &["ttft_percentiles", "ttft_buckets", "ttft_goodput_pct"]
-            }
+            MetricGroup::TtftPercentiles => &["ttft_percentiles.p50_ms", "ttft_percentiles.p95_ms"],
+            MetricGroup::TtftTail => &[
+                "ttft_percentiles.p99_ms",
+                "ttft_buckets",
+                "ttft_goodput_pct",
+            ],
             MetricGroup::E2eMean => &["e2e_latency_ms"],
-            MetricGroup::E2ePercentiles => &["e2e_percentiles", "e2e_buckets", "e2e_goodput_pct"],
+            MetricGroup::E2ePercentiles => &[
+                "e2e_percentiles.p50_ms",
+                "e2e_percentiles.p95_ms",
+                "e2e_percentiles.p99_ms",
+                "e2e_buckets",
+                "e2e_goodput_pct",
+            ],
             MetricGroup::ItlMean => &["inter_token_latency_ms"],
-            MetricGroup::ItlPercentiles => &["itl_percentiles", "itl_buckets", "itl_goodput_pct"],
+            MetricGroup::ItlPercentiles => &[
+                "itl_percentiles.p50_ms",
+                "itl_percentiles.p95_ms",
+                "itl_percentiles.p99_ms",
+                "itl_buckets",
+                "itl_goodput_pct",
+            ],
             MetricGroup::TpotMean => &["tpot_ms", "per_request_tps"],
-            MetricGroup::TpotPercentiles => {
-                &["tpot_percentiles", "tpot_buckets", "tpot_goodput_pct"]
-            }
+            MetricGroup::TpotPercentiles => &[
+                "tpot_percentiles.p50_ms",
+                "tpot_percentiles.p95_ms",
+                "tpot_percentiles.p99_ms",
+                "tpot_buckets",
+                "tpot_goodput_pct",
+            ],
         }
     }
 
@@ -2057,28 +2093,42 @@ mod tests {
         serde_json::to_value(metrics).unwrap()
     }
 
-    /// The wire names of the metric fields `metrics` still fills — those
-    /// that differ from `EngineMetrics::default()` — leaving out
-    /// `warming_up`, which is engine state rather than a metric.
+    /// The metric fields of `metrics` as they travel on the wire, each with
+    /// its value: a percentiles object as its quantiles
+    /// (`ttft_percentiles.p99_ms`), the grain a group owns them at, and
+    /// without `warming_up`, which is engine state rather than a metric.
+    fn wire_fields(metrics: &EngineMetrics) -> Vec<(String, serde_json::Value)> {
+        let mut fields = Vec::new();
+        for (key, value) in metrics_json(metrics).as_object().unwrap() {
+            match value {
+                serde_json::Value::Object(quantiles) => fields.extend(
+                    quantiles
+                        .iter()
+                        .map(|(quantile, v)| (format!("{key}.{quantile}"), v.clone())),
+                ),
+                _ if key == "warming_up" => {}
+                _ => fields.push((key.clone(), value.clone())),
+            }
+        }
+        fields
+    }
+
+    /// The wire names of the metric fields `metrics` still fills: neither
+    /// null nor a `false` flag, which is what `EngineMetrics::default()`
+    /// holds.
     fn filled_fields(metrics: &EngineMetrics) -> BTreeSet<String> {
-        let blank = metrics_json(&EngineMetrics::default());
-        let json = metrics_json(metrics);
-        json.as_object()
-            .unwrap()
-            .iter()
-            .filter(|(key, value)| key.as_str() != "warming_up" && blank[key.as_str()] != **value)
-            .map(|(key, _)| key.clone())
+        wire_fields(metrics)
+            .into_iter()
+            .filter(|(_, value)| !value.is_null() && *value != serde_json::json!(false))
+            .map(|(name, _)| name)
             .collect()
     }
 
     #[test]
     fn every_metric_field_belongs_to_exactly_one_group() {
-        let every_field: BTreeSet<String> = metrics_json(&full_metrics())
-            .as_object()
-            .unwrap()
-            .keys()
-            .filter(|key| key.as_str() != "warming_up")
-            .cloned()
+        let every_field: BTreeSet<String> = wire_fields(&full_metrics())
+            .into_iter()
+            .map(|(name, _)| name)
             .collect();
         assert_eq!(
             filled_fields(&full_metrics()),

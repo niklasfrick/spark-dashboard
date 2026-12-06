@@ -29,10 +29,11 @@ import type { PanelContentProps } from '../panelRegistry'
  * misread a tail-latency problem as a healthy average, so the mode is one
  * choice made in the panel's own header.
  *
- * Each latency is reported as a mean and as percentiles, separately, so the
- * mode is applied to each one on its own: in a percentile mode, a latency whose
- * engine reports only its mean shows the mean, labelled as the mean rather than
- * shown under the percentile the header names. A tile the engine reports
+ * Each latency's mean and percentiles are reported separately — TTFT's p99
+ * apart from its p50 and p95 — so the mode is applied to each one on its own:
+ * in a percentile mode, a latency whose engine does not report that percentile
+ * shows the mean, labelled as the mean rather than shown under the percentile
+ * the header names. A tile the engine reports
  * nothing for — a latency in neither statistic, queue time, batch size — keeps
  * its slot and says "not reported", and draws no line: the panel's tiles are
  * the same whichever engine it shows (ADR-0004).

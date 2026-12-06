@@ -16,6 +16,7 @@ import {
 } from '../lib/dashboard/panels'
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 import { metricGroupOf } from '../lib/engineMetrics'
+import { LATENCY_GROUPS } from '../lib/latencyMode'
 import { INFERNIX_GROUPS, LLAMA_CPP_GROUPS, SGLANG_GROUPS } from '../test/engineGroups'
 import { HF_QWEN, OLLAMA_ENDPOINT, QWEN_AVATAR, TINYLLAMA, ollamaEngine } from '../test/ollama'
 import {
@@ -23,6 +24,7 @@ import {
   type EngineMetrics,
   type EngineSnapshot,
   type InferenceRequestData,
+  type LatencyPercentiles,
   type LoadedModel,
   type MetricGroup,
   type MetricsSnapshot,
@@ -160,7 +162,8 @@ function makeEngine(
 }
 
 /** An engine declaring `groups`, with its metrics as the backend puts them on
- *  the wire for it: every field of a group it does not declare is null. */
+ *  the wire for it: every field of a group it does not declare is null, and so
+ *  is each quantile of a percentiles object whose group it does not declare. */
 function declaring(
   endpoint: string,
   groups: readonly MetricGroup[],
@@ -170,6 +173,16 @@ function declaring(
   for (const key of Object.keys(metrics) as Array<keyof EngineMetrics>) {
     if (groups.includes(metricGroupOf(key))) continue
     Object.assign(metrics, { [key]: key === 'kv_cache_is_estimated' ? false : null })
+  }
+  for (const [dimension, statistics] of Object.entries(LATENCY_GROUPS)) {
+    const key = `${dimension}_percentiles` as keyof EngineMetrics
+    const percentiles = metrics[key] as LatencyPercentiles | null
+    if (!percentiles) continue
+    const reported = (mode: 'p50' | 'p95' | 'p99') =>
+      groups.includes(statistics[mode]) ? percentiles[`${mode}_ms`] : null
+    Object.assign(metrics, {
+      [key]: { p50_ms: reported('p50'), p95_ms: reported('p95'), p99_ms: reported('p99') },
+    })
   }
   return makeEngine(endpoint, { metric_groups: [...groups], metrics })
 }
@@ -1042,6 +1055,23 @@ describe('an engine that does not report a panel’s metric group', () => {
     expect(within(goodput).queryByText('97.0')).not.toBeInTheDocument()
   })
 
+  it('says SLO goodput is not reported by an engine with TTFT’s p50 and p95 but no histogram', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'goodput', type: 'engine-slo-goodput', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(makeSnapshot(1000, [declaring(ALPHA, ['RequestTotal', 'TtftPercentiles'])]))
+
+    // Not "does not report latency percentiles": it reports TTFT's p50 and p95.
+    expect(
+      within(region('SLO Goodput')).getByText('vLLM localhost:8000 does not report SLO goodput.'),
+    ).toBeInTheDocument()
+  })
+
   it('keeps the slots of the cache half the engine does not report, and says so', async () => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
@@ -1361,7 +1391,7 @@ describe('a tile whose metric group is not reported', () => {
   })
 
   it('decides SLO goodput for each latency on its own', async () => {
-    await showEngine(declaring(ALPHA, ['TtftPercentiles']))
+    await showEngine(declaring(ALPHA, ['TtftPercentiles', 'TtftTail']))
 
     const goodput = region('SLO Goodput')
     expect(within(tile(goodput, 'TTFT ≤ 500ms')).getByText('99.0')).toBeInTheDocument()
@@ -1509,6 +1539,17 @@ describe('all models on engines that report different groups', () => {
     }
   })
 
+  it('says no running engine reports SLO goodput when one reports TTFT’s p50 and p95 without a histogram', async () => {
+    await showAllModels(
+      [{ id: 'goodput', type: 'engine-slo-goodput', geometry: { x: 0, y: 0, w: 6, h: 4 } }],
+      [declaring(ALPHA, ['RequestTotal', 'TtftPercentiles']), makeEngine(BETA, { metric_groups: [] })],
+    )
+
+    expect(
+      within(region('SLO Goodput')).getByText('No running engine reports SLO goodput.'),
+    ).toBeInTheDocument()
+  })
+
   it('combines each half of the cache panel from the engines that report it', async () => {
     await showAllModels(
       [{ id: 'cache', type: 'engine-cache', geometry: { x: 0, y: 0, w: 6, h: 4 } }],
@@ -1586,6 +1627,53 @@ describe('all models on engines that report different groups', () => {
     expect(within(latency).getByText(/ITL mean 2 of 2/)).toBeInTheDocument()
     expect(within(latency).getByText(/TTFT mean 1 of 2/)).toBeInTheDocument()
     expect(within(latency).queryByText('1 of 2 engines')).not.toBeInTheDocument()
+  })
+
+  // TTFT's tail is counted as its percentiles wherever it covers the same
+  // engines, so a host with no engine reporting TTFT's p50 and p95 alone reads
+  // exactly as it did before the tail was a group of its own.
+  it.each([
+    [
+      'llama.cpp',
+      { ...declaring(BETA, LLAMA_CPP_GROUPS), engine_type: 'LlamaCpp' as const },
+      'TTFT mean 1 of 2, TTFT percentiles 1 of 2, E2E mean 1 of 2, E2E percentiles 1 of 2, ' +
+        'ITL mean 2 of 2, ITL percentiles 1 of 2, TPOT mean 1 of 2, TPOT percentiles 1 of 2, ' +
+        'queue time 1 of 2 engines',
+      '1 of 2 engines',
+    ],
+    [
+      'SGLang',
+      { ...declaring(BETA, SGLANG_GROUPS), engine_type: 'Sglang' as const },
+      'TTFT mean 2 of 2, TTFT percentiles 2 of 2, E2E mean 2 of 2, E2E percentiles 2 of 2, ' +
+        'ITL mean 2 of 2, ITL percentiles 2 of 2, TPOT mean 1 of 2, TPOT percentiles 1 of 2, ' +
+        'queue time 2 of 2 engines',
+      'TTFT percentiles 2 of 2, E2E percentiles 2 of 2, ITL percentiles 2 of 2, ' +
+        'TPOT percentiles 1 of 2 engines',
+    ],
+    [
+      'infernix',
+      { ...declaring(BETA, INFERNIX_GROUPS), engine_type: 'Infernix' as const },
+      'TTFT mean 2 of 2, TTFT percentiles 2 of 2, E2E mean 2 of 2, E2E percentiles 2 of 2, ' +
+        'ITL mean 1 of 2, ITL percentiles 1 of 2, TPOT mean 2 of 2, TPOT percentiles 1 of 2, ' +
+        'queue time 2 of 2 engines',
+      'TTFT percentiles 2 of 2, E2E percentiles 2 of 2, ITL percentiles 1 of 2, ' +
+        'TPOT percentiles 1 of 2 engines',
+    ],
+  ])('captions vLLM beside %s as it did before TTFT’s tail was a group', async (_, other, latency, goodput) => {
+    await showAllModels(
+      [
+        { id: 'latency', type: 'engine-latency', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+        { id: 'goodput', type: 'engine-slo-goodput', geometry: { x: 0, y: 4, w: 6, h: 4 } },
+      ],
+      [makeEngine(ALPHA), other],
+    )
+
+    expect(
+      within(region('Latency')).getByTitle(`All models — 2 of 2 serving — ${latency}`),
+    ).toBeInTheDocument()
+    expect(
+      within(region('SLO Goodput')).getByTitle(`All models — 2 of 2 serving — ${goodput}`),
+    ).toBeInTheDocument()
   })
 
   it('combines the inter-token latency of a llama.cpp engine alone', async () => {

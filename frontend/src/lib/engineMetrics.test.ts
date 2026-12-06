@@ -152,14 +152,14 @@ describe('reportedMetricGroups', () => {
     // That backend filled every panel; an upgraded frontend in front of it
     // must not turn them all into placeholders.
     expect([...reportedMetricGroups({})]).toEqual([...METRIC_GROUPS])
-    expect(reportedMetricGroups({}).size).toBe(17)
+    expect(reportedMetricGroups({}).size).toBe(18)
   })
 })
 
 describe('METRIC_GROUPS', () => {
   it('names the groups exactly as the backend serializes them', () => {
     // The mirror of `MetricGroup` in `src/engines/mod.rs`, whose wire-name
-    // spec pins the same seventeen strings in the same order.
+    // spec pins the same eighteen strings in the same order.
     expect(METRIC_GROUPS).toEqual([
       'Throughput',
       'BatchSize',
@@ -172,6 +172,7 @@ describe('METRIC_GROUPS', () => {
       'SpeculativeDecoding',
       'TtftMean',
       'TtftPercentiles',
+      'TtftTail',
       'E2eMean',
       'E2ePercentiles',
       'ItlMean',

@@ -433,7 +433,7 @@ fn kv_cache_percent(parsed: &ParsedMetrics, architecture: Option<&str>) -> Optio
 ///   preempted for resource pressure and parked until it recovers, vLLM's
 ///   "swapped" (`engine_core.h`: a request enters `paused_` only through a
 ///   pause that `pause_resident` starts, which counts the preemption);
-/// - `QueueTime`, `TtftMean`, `TtftPercentiles`, `E2eMean`,
+/// - `QueueTime`, `TtftMean`, `TtftPercentiles`, `TtftTail`, `E2eMean`,
 ///   `E2ePercentiles`: the request-queue, time-to-first-token and
 ///   request-duration histograms;
 /// - `KvCache`: the Main KV pages eviction cannot free, read per
@@ -470,6 +470,7 @@ fn infernix_groups() -> BTreeSet<MetricGroup> {
         MetricGroup::SpeculativeDecoding,
         MetricGroup::TtftMean,
         MetricGroup::TtftPercentiles,
+        MetricGroup::TtftTail,
         MetricGroup::E2eMean,
         MetricGroup::E2ePercentiles,
         MetricGroup::TpotMean,

@@ -492,15 +492,60 @@ describe('aggregateEngines over engines that report different metric groups', ()
     expect(queue.queue_time_ms).toBe(20)
     expect(queue.coverage.included.QueueTime).toBe(1)
 
-    const tails = aggregateEngines([a, b(['TtftPercentiles'])])
+    const tails = aggregateEngines([a, b(['TtftPercentiles', 'TtftTail'])])
     expect(tails.ttft_percentiles).toEqual(percentiles(100))
     expect(tails.ttft_goodput_pct).toBe(90)
     expect(tails.coverage.included.TtftPercentiles).toBe(1)
+    expect(tails.coverage.included.TtftTail).toBe(1)
 
     // Reporting requests as well, B enters with its weight: (100·10 + 500·90) / 100.
     const weighted = aggregateEngines([a, b(['TtftMean', 'RequestTotal'])])
     expect(weighted.ttft_ms).toBeCloseTo(460, 5)
     expect(weighted.coverage.included.TtftMean).toBe(2)
+  })
+
+  it('combines a TTFT p50 and p95 reported without the tail, and the tail from the engines that report it', () => {
+    // A reports everything; B its TTFT p50 and p95 and its request count, and
+    // no p99, buckets or goodput — its p99 is null on the wire, as the backend
+    // sends it for an engine that does not report the tail.
+    const a = engine('Running', fullMetrics({
+      total_requests: 10,
+      ttft_percentiles: percentiles(100),
+      ttft_goodput_pct: 90,
+    }))
+    const b = reporting(fullMetrics({
+      total_requests: 30,
+      ttft_percentiles: { p50_ms: 300, p95_ms: 600, p99_ms: null },
+    }), ['TtftPercentiles', 'RequestTotal'])
+
+    const snap = aggregateEngines([a, b])
+    // (100·10 + 300·30) / 40 and (200·10 + 600·30) / 40; the p99 is A's alone.
+    expect(snap.ttft_percentiles).toEqual({ p50_ms: 250, p95_ms: 500, p99_ms: 300 })
+    expect(snap.ttft_goodput_pct).toBe(90)
+    expect(snap.coverage.included.TtftPercentiles).toBe(2)
+    expect(snap.coverage.included.TtftTail).toBe(1)
+  })
+
+  it('masks each TTFT quantile by its own group, not the whole object by the p50 and p95’s', () => {
+    const a = engine('Running', fullMetrics({ total_requests: 10, ttft_percentiles: percentiles(100) }))
+    // B declares TTFT's p50 and p95 and not its tail, yet carries a p99:
+    // masked like any figure of a group it does not report.
+    const b = reporting(fullMetrics({
+      total_requests: 30,
+      ttft_percentiles: { p50_ms: 300, p95_ms: 600, p99_ms: 900 },
+    }), ['TtftPercentiles', 'RequestTotal'])
+    // C declares the tail alone: its p99 enters, its p50 and p95 do not.
+    const c = reporting(fullMetrics({
+      total_requests: 10,
+      ttft_percentiles: { p50_ms: 700, p95_ms: 800, p99_ms: 500 },
+    }), ['TtftTail', 'RequestTotal'])
+
+    // p50 (100·10 + 300·30) / 40, p95 (200·10 + 600·30) / 40, p99 (300·10 + 500·10) / 20.
+    expect(aggregateEngines([a, b, c]).ttft_percentiles).toEqual({
+      p50_ms: 250,
+      p95_ms: 500,
+      p99_ms: 400,
+    })
   })
 
   it('masks the latency of an engine outside the group, not only its weight', () => {
@@ -735,7 +780,7 @@ describe('aggregateEngines over engines that report different metric groups', ()
 
 describe('includedIn', () => {
   const requestWeighted: MetricGroup[] = [
-    'TtftMean', 'TtftPercentiles', 'E2eMean', 'E2ePercentiles',
+    'TtftMean', 'TtftPercentiles', 'TtftTail', 'E2eMean', 'E2ePercentiles',
     'TpotMean', 'TpotPercentiles', 'QueueTime',
   ]
   const tokenWeighted: MetricGroup[] = ['ItlMean', 'ItlPercentiles']
@@ -808,6 +853,38 @@ describe('panelCoverage', () => {
     expect(
       panelCoverage(aggregateCoverage([reporting(fullMetrics(), ['Throughput'])]), ['KvCache', 'Throughput']),
     ).toEqual({ running: 1, groups: [{ group: 'Throughput', included: 1 }] })
+  })
+
+  const ttftGroups: MetricGroup[] = ['TtftMean', 'TtftPercentiles', 'TtftTail']
+
+  it('counts TTFT’s tail as its percentiles, once, where it covers the same engines', () => {
+    const coverage = aggregateCoverage([
+      engine('Running'),
+      reporting(fullMetrics(), ['TtftMean', 'RequestTotal']),
+    ])
+
+    expect(panelCoverage(coverage, ttftGroups).groups).toEqual([
+      { group: 'TtftMean', included: 2 },
+      { group: 'TtftPercentiles', included: 1 },
+    ])
+    // A panel showing the tail without the p50 and p95 names it as before too.
+    expect(panelCoverage(coverage, ['TtftTail', 'E2ePercentiles']).groups).toEqual([
+      { group: 'TtftPercentiles', included: 1 },
+      { group: 'E2ePercentiles', included: 1 },
+    ])
+  })
+
+  it('counts TTFT’s tail apart where an engine reports the p50 and p95 without it', () => {
+    const coverage = aggregateCoverage([
+      engine('Running'),
+      reporting(fullMetrics(), ['TtftPercentiles', 'RequestTotal']),
+    ])
+
+    expect(panelCoverage(coverage, ttftGroups).groups).toEqual([
+      { group: 'TtftMean', included: 1 },
+      { group: 'TtftPercentiles', included: 2 },
+      { group: 'TtftTail', included: 1 },
+    ])
   })
 })
 

@@ -7,6 +7,8 @@ import {
   shownLatencyStatistic,
   reportedLatencyStatistics,
   LATENCY_GROUPS,
+  type LatencyDimension,
+  type LatencyMode,
 } from '@/lib/latencyMode'
 import type { MetricGroup } from '@/types/metrics'
 import { computeTrend, percentileSubline, type ChartDataPoint } from '@/lib/engineStats'
@@ -56,14 +58,20 @@ describe('pickLatencyValue', () => {
 })
 
 describe('shownLatencyStatistic', () => {
-  const both = { means: true, percentiles: true }
-  const meansOnly = { means: true, percentiles: false }
-  const percentilesOnly = { means: false, percentiles: true }
-  const neither = { means: false, percentiles: false }
+  const reported = (...statistics: LatencyMode[]) => ({
+    avg: statistics.includes('avg'),
+    p50: statistics.includes('p50'),
+    p95: statistics.includes('p95'),
+    p99: statistics.includes('p99'),
+  })
+  const every = reported('avg', 'p50', 'p95', 'p99')
+  const meansOnly = reported('avg')
+  const percentilesOnly = reported('p50', 'p95', 'p99')
+  const neither = reported()
 
   it('shows the chosen statistic on an engine that reports it', () => {
-    expect(shownLatencyStatistic('avg', both)).toBe('avg')
-    expect(shownLatencyStatistic('p95', both)).toBe('p95')
+    expect(shownLatencyStatistic('avg', every)).toBe('avg')
+    expect(shownLatencyStatistic('p95', every)).toBe('p95')
     expect(shownLatencyStatistic('p99', percentilesOnly)).toBe('p99')
   })
 
@@ -81,6 +89,17 @@ describe('shownLatencyStatistic', () => {
     expect(shownLatencyStatistic('avg', neither)).toBeNull()
     expect(shownLatencyStatistic('p95', neither)).toBeNull()
   })
+
+  // A p50 and a p95 without the p99 (Hibana's TTFT): the p99 mode borrows no
+  // other percentile, and falls back to the mean only where there is one.
+  it('shows the p50 and p95 an engine reports without its p99', () => {
+    const headOnly = reported('p50', 'p95')
+    expect(shownLatencyStatistic('p50', headOnly)).toBe('p50')
+    expect(shownLatencyStatistic('p95', headOnly)).toBe('p95')
+    expect(shownLatencyStatistic('p99', headOnly)).toBeNull()
+    expect(shownLatencyStatistic('avg', headOnly)).toBeNull()
+    expect(shownLatencyStatistic('p99', reported('avg', 'p50', 'p95'))).toBe('avg')
+  })
 })
 
 describe('LATENCY_GROUPS', () => {
@@ -88,15 +107,14 @@ describe('LATENCY_GROUPS', () => {
     expect(Object.keys(LATENCY_GROUPS)).toEqual(['ttft', 'e2e', 'itl', 'tpot'])
   })
 
-  it('gives each dimension its own mean group and its own percentiles group', () => {
-    expect(LATENCY_GROUPS).toEqual({
-      ttft: { mean: 'TtftMean', percentiles: 'TtftPercentiles' },
-      e2e: { mean: 'E2eMean', percentiles: 'E2ePercentiles' },
-      itl: { mean: 'ItlMean', percentiles: 'ItlPercentiles' },
-      tpot: { mean: 'TpotMean', percentiles: 'TpotPercentiles' },
-    })
-    const all = Object.values(LATENCY_GROUPS).flatMap(g => [g.mean, g.percentiles])
-    expect(new Set(all).size).toBe(8)
+  it('gives no two dimensions a group in common', () => {
+    const groupsOf = (dimension: LatencyDimension) => new Set(Object.values(LATENCY_GROUPS[dimension]))
+    const dimensions = Object.keys(LATENCY_GROUPS) as LatencyDimension[]
+    for (const a of dimensions) {
+      for (const b of dimensions.filter((d) => d !== a)) {
+        for (const group of groupsOf(a)) expect(groupsOf(b).has(group), `${a} ${b} ${group}`).toBe(false)
+      }
+    }
   })
 })
 
@@ -105,23 +123,46 @@ describe('reportedLatencyStatistics', () => {
 
   it('reads TPOT from the TPOT mean and percentiles groups', () => {
     expect(reportedLatencyStatistics('tpot', only('TpotMean'))).toEqual({
-      means: true,
-      percentiles: false,
+      avg: true,
+      p50: false,
+      p95: false,
+      p99: false,
     })
     expect(reportedLatencyStatistics('tpot', only('TpotPercentiles'))).toEqual({
-      means: false,
-      percentiles: true,
+      avg: false,
+      p50: true,
+      p95: true,
+      p99: true,
+    })
+  })
+
+  it('reads TTFT’s p99 from its tail group, apart from its p50 and p95', () => {
+    expect(reportedLatencyStatistics('ttft', only('TtftPercentiles'))).toEqual({
+      avg: false,
+      p50: true,
+      p95: true,
+      p99: false,
+    })
+    expect(reportedLatencyStatistics('ttft', only('TtftPercentiles', 'TtftTail'))).toEqual({
+      avg: false,
+      p50: true,
+      p95: true,
+      p99: true,
     })
   })
 
   it('does not read another dimension’s groups', () => {
     expect(reportedLatencyStatistics('tpot', only('TtftMean', 'ItlPercentiles'))).toEqual({
-      means: false,
-      percentiles: false,
+      avg: false,
+      p50: false,
+      p95: false,
+      p99: false,
     })
-    expect(reportedLatencyStatistics('ttft', only('TtftMean', 'TtftPercentiles'))).toEqual({
-      means: true,
-      percentiles: true,
+    expect(reportedLatencyStatistics('e2e', only('TtftTail'))).toEqual({
+      avg: false,
+      p50: false,
+      p95: false,
+      p99: false,
     })
   })
 })

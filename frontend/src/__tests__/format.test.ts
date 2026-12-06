@@ -303,6 +303,7 @@ describe('metricGroupName', () => {
       'speculative decoding',
       'TTFT mean',
       'TTFT percentiles',
+      'TTFT tail',
       'E2E mean',
       'E2E percentiles',
       'ITL mean',
