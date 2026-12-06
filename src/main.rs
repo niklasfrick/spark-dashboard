@@ -330,7 +330,7 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         overrides,
         api_keys,
         demo_start,
-        retention,
+        retention.clone(),
     ));
 
     // Pass engine_state to metrics collector so it includes engines in
@@ -367,6 +367,7 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
     let app = server::create_router(server::AppState {
         metrics_tx: tx,
         config,
+        retention,
     });
 
     let addr = format!("{}:{}", args.bind, args.port);

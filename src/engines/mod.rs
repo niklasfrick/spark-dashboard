@@ -569,8 +569,9 @@ pub struct EngineSnapshot {
     pub metrics_error: Option<MetricsError>,
     pub metrics: Option<EngineMetrics>,
     /// When the retention of this engine's model began, in seconds since the
-    /// Unix epoch: when the dashboard first saw the model on this endpoint.
-    /// Every retained field of `metrics` counts from here. `None` for an
+    /// Unix epoch: when the dashboard first saw the model on this endpoint,
+    /// or when it was last reset (`DELETE /api/retention`). Every retained
+    /// field of `metrics` counts from here. `None` for an
     /// engine nothing is retained for, which is one that reports no metrics.
     /// Always serialized, `null` included.
     pub retained_since: Option<u64>,
@@ -1806,8 +1807,6 @@ mod tests {
         );
     }
 
-    /// The snapshot says when its model's retention began: nothing before
-    /// anything is retained, then the time of the first scrape.
     #[tokio::test]
     async fn a_snapshot_says_when_its_models_retention_began() {
         let now = || {
@@ -1819,7 +1818,8 @@ mod tests {
         // An engine that reports no metrics retains nothing.
         assert_eq!(state().poll().await.retained_since, None);
 
-        let (mut state, serving) = CountingAdapter::engine(&Retention::in_memory());
+        let retention = Retention::in_memory();
+        let (mut state, serving) = CountingAdapter::engine(&retention);
         let started = now();
         *serving.lock().unwrap() = ("model-a", 40);
         let began = state.poll().await.retained_since.expect("retained");
@@ -1828,6 +1828,16 @@ mod tests {
             serde_json_value(&state.poll().await)["retained_since"],
             serde_json::json!(began)
         );
+        poll_serving(&mut state, &serving, "model-a", 45).await;
+
+        retention
+            .reset(EngineType::Vllm, CountingAdapter::ENDPOINT, Some("model-a"))
+            .await
+            .expect("reset");
+        *serving.lock().unwrap() = ("model-a", 46);
+        let snapshot = state.poll().await;
+        assert!(snapshot.retained_since.expect("retained") >= began);
+        assert_eq!(snapshot.metrics.expect("metrics").total_requests, Some(1));
     }
 
     /// The model fetch waits for Running, whichever adapter is behind it: an

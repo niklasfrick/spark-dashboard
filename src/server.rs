@@ -1,12 +1,18 @@
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, FromRef, State};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{DefaultBodyLimit, FromRef, Query, State};
 use axum::response::IntoResponse;
-use axum::{routing::get, Router};
+use axum::{
+    routing::{delete, get},
+    Router,
+};
 use rust_embed::Embed;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
 use crate::config_store::{ConfigStore, MAX_DOCUMENT_BYTES};
+use crate::engines::retention::Retention;
+use crate::engines::EngineType;
 
 #[derive(Embed)]
 #[folder = "frontend/dist"]
@@ -25,6 +31,7 @@ const READ_ONLY_HEADER: &str = "x-spark-dashboard-read-only";
 pub struct AppState {
     pub metrics_tx: broadcast::Sender<String>,
     pub config: Arc<ConfigStore>,
+    pub retention: Arc<Retention>,
 }
 
 impl FromRef<AppState> for broadcast::Sender<String> {
@@ -41,6 +48,7 @@ pub fn create_router(state: AppState) -> Router {
                 .put(put_dashboard)
                 .delete(delete_dashboard),
         )
+        .route("/retention", delete(delete_retention))
         // One cap, enforced twice at the same threshold: the layer stops the
         // server buffering anything larger, and the handler rejects a body that
         // is exactly one byte over so the limit is ours rather than a tower
@@ -155,6 +163,64 @@ async fn delete_dashboard(State(state): State<AppState>) -> impl IntoResponse {
     }
 }
 
+/// The model whose retention a reset zeroes, named the way its engine
+/// snapshot names it: the snapshot's `engine_type`, its `endpoint` and its
+/// `model.name`. The three are the retention key.
+#[derive(serde::Deserialize)]
+struct RetentionTarget {
+    engine_type: EngineType,
+    endpoint: String,
+    /// Left out for an engine whose snapshot has no model: what it has
+    /// accumulated under no model name.
+    model: Option<String>,
+}
+
+/// Resets one model's retention: its retained figures restart from zero and
+/// its engine snapshot's `retained_since` becomes now. Resetting a model
+/// nothing is retained for succeeds.
+///
+/// A read-only instance refuses, as it refuses a configuration write.
+async fn delete_retention(
+    State(state): State<AppState>,
+    target: Result<Query<RetentionTarget>, QueryRejection>,
+) -> impl IntoResponse {
+    let Ok(Query(target)) = target else {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            read_only_headers(&state),
+            "A retention reset names engine_type, endpoint and, if the engine has one, model",
+        )
+            .into_response();
+    };
+
+    if state.config.is_read_only() {
+        return (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            read_only_headers(&state),
+            "Retention storage is read-only",
+        )
+            .into_response();
+    }
+
+    let reset = state.retention.reset(
+        target.engine_type,
+        &target.endpoint,
+        target.model.as_deref(),
+    );
+    match reset.await {
+        Ok(()) => no_content(&state),
+        Err(err) => {
+            tracing::error!("storing the retention reset failed: {err}");
+            (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                read_only_headers(&state),
+                "Failed to store the retention reset",
+            )
+                .into_response()
+        }
+    }
+}
+
 async fn api_not_found() -> impl IntoResponse {
     not_found()
 }
@@ -242,10 +308,17 @@ mod tests {
     /// Spawns the server over a fresh state directory and returns its address
     /// alongside the directory guard, which must stay alive for the test.
     async fn spawn(state_dir: &std::path::Path) -> String {
+        spawn_retaining(state_dir).await.0
+    }
+
+    async fn spawn_retaining(state_dir: &std::path::Path) -> (String, Arc<Retention>) {
         let (tx, _rx) = broadcast::channel::<String>(16);
+        let config = Arc::new(ConfigStore::new(state_dir).await);
+        let retention = Retention::open(state_dir, config.is_read_only()).await;
         let state = AppState {
             metrics_tx: tx,
-            config: Arc::new(ConfigStore::new(state_dir).await),
+            config,
+            retention: retention.clone(),
         };
         let app = create_router(state);
 
@@ -255,7 +328,135 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        format!("http://{addr}")
+        (format!("http://{addr}"), retention)
+    }
+
+    const ENGINE: &str = "http://127.0.0.1:8000";
+    const MODEL: &str = "an-org/a-model";
+
+    /// One more scrape of the vLLM at `ENGINE`, serving `MODEL` with its
+    /// process at `requests` requests: the requests the model has retained.
+    fn retained_after(retention: &Arc<Retention>, requests: u64) -> u64 {
+        use crate::engines::{prometheus::ParsedMetrics, warmup::WarmupTracker};
+
+        let scrape = ParsedMetrics {
+            counters: [("requests".to_string(), requests as f64)].into(),
+            ..ParsedMetrics::default()
+        };
+        let folded = retention
+            .scope(EngineType::Vllm, ENGINE, Some(MODEL))
+            .observe(&scrape, &WarmupTracker::new(0, "requests"));
+        folded.adjusted.counters["requests"] as u64
+    }
+
+    async fn reset(base: &str, target: &[(&str, &str)]) -> reqwest::Response {
+        let url = reqwest::Url::parse_with_params(&format!("{base}/api/retention"), target)
+            .expect("a URL");
+        reqwest::Client::new().delete(url).send().await.unwrap()
+    }
+
+    const TARGET: [(&str, &str); 3] = [
+        ("engine_type", "Vllm"),
+        ("endpoint", ENGINE),
+        ("model", MODEL),
+    ];
+
+    #[tokio::test]
+    async fn a_reset_zeroes_the_models_retention_and_stores_that() {
+        let dir = tempfile::tempdir().unwrap();
+        let (base, retention) = spawn_retaining(dir.path()).await;
+        retained_after(&retention, 40);
+        assert_eq!(retained_after(&retention, 45), 5);
+
+        let answer = reset(&base, &TARGET).await;
+        assert_eq!(answer.status(), reqwest::StatusCode::NO_CONTENT);
+        assert_eq!(answer.headers().get(READ_ONLY_HEADER).unwrap(), "false");
+
+        assert_eq!(retained_after(&retention, 46), 1);
+        let restarted = Retention::open(dir.path(), false).await;
+        assert_eq!(retained_after(&restarted, 46), 1);
+    }
+
+    #[tokio::test]
+    async fn a_reset_of_nothing_retained_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let (base, retention) = spawn_retaining(dir.path()).await;
+        retained_after(&retention, 40);
+        retained_after(&retention, 45);
+
+        let never_seen = [
+            ("engine_type", "Sglang"),
+            ("endpoint", "http://10.0.0.9:30000"),
+            ("model", "never-seen"),
+        ];
+        // An engine with no model name: `model` is left out.
+        let unnamed = [("engine_type", "LlamaCpp"), ("endpoint", ENGINE)];
+        for target in [&never_seen[..], &unnamed[..]] {
+            let answer = reset(&base, target).await;
+            assert_eq!(answer.status(), reqwest::StatusCode::NO_CONTENT);
+        }
+        assert_eq!(retained_after(&retention, 45), 5, "another model's stays");
+
+        for _ in 0..2 {
+            let answer = reset(&base, &TARGET).await;
+            assert_eq!(answer.status(), reqwest::StatusCode::NO_CONTENT);
+        }
+        assert_eq!(retained_after(&retention, 45), 0);
+    }
+
+    #[tokio::test]
+    async fn a_reset_that_does_not_name_its_model_is_a_bad_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let (base, retention) = spawn_retaining(dir.path()).await;
+        retained_after(&retention, 40);
+        retained_after(&retention, 45);
+
+        let incomplete: [&[(&str, &str)]; 4] = [
+            &[],
+            &[("engine_type", "Vllm"), ("model", MODEL)],
+            &[("endpoint", ENGINE), ("model", MODEL)],
+            &[
+                ("engine_type", "no-such-engine"),
+                ("endpoint", ENGINE),
+                ("model", MODEL),
+            ],
+        ];
+        for target in incomplete {
+            let answer = reset(&base, target).await;
+            assert_eq!(
+                answer.status(),
+                reqwest::StatusCode::BAD_REQUEST,
+                "{target:?}"
+            );
+            assert_eq!(answer.headers().get(READ_ONLY_HEADER).unwrap(), "false");
+        }
+        assert_eq!(retained_after(&retention, 45), 5, "nothing was reset");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_read_only_instance_refuses_a_reset() {
+        use std::os::unix::fs::PermissionsExt;
+        let lock = |dir: &std::path::Path, mode| {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        lock(dir.path(), 0o555);
+        let (base, retention) = spawn_retaining(dir.path()).await;
+        retained_after(&retention, 40);
+        retained_after(&retention, 45);
+
+        let answer = reset(&base, &TARGET).await;
+        let read_only = answer.headers().get(READ_ONLY_HEADER).unwrap() == "true";
+        lock(dir.path(), 0o755);
+        if !read_only {
+            eprintln!("skipping: running privileged, directory permissions do not apply");
+            return;
+        }
+
+        assert_eq!(answer.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(retained_after(&retention, 45), 5, "nothing was reset");
     }
 
     #[tokio::test]

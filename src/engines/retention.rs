@@ -23,8 +23,7 @@ struct ModelKey {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Retained {
-    /// When this accumulation began, in seconds since the Unix epoch: when
-    /// the model was first seen on its endpoint.
+    /// Seconds since the Unix epoch.
     since: u64,
     total: Cumulative,
     generation_rate: RateMean,
@@ -121,6 +120,16 @@ impl State {
             None => self.unnamed.get(engine).map(|unnamed| &unnamed.retained),
         }
     }
+
+    fn retained_mut(&mut self, engine: &EngineKey, model: Option<&str>) -> Option<&mut Retained> {
+        match model {
+            Some(model) => self.models.get_mut(&model_key(engine, model)),
+            None => self
+                .unnamed
+                .get_mut(engine)
+                .map(|unnamed| &mut unnamed.retained),
+        }
+    }
 }
 
 fn model_key(engine: &EngineKey, model: &str) -> ModelKey {
@@ -162,6 +171,30 @@ impl Retention {
             state: Mutex::new(state),
             file,
         })
+    }
+
+    /// Zero what `model` has retained on the engine at `endpoint`, so that
+    /// its figures count from now, and store that. `None` is what the engine
+    /// has accumulated under no model name.
+    ///
+    /// The session is kept, so nothing the engine counted before now comes
+    /// back in. Resetting a model nothing is retained for changes nothing.
+    /// Resetting twice leaves the figures zero as once does, and counts them
+    /// from the second time.
+    ///
+    /// An error is the write failing. The reset stands in memory all the
+    /// same, and the next write stores it.
+    pub async fn reset(
+        &self,
+        engine_type: EngineType,
+        endpoint: &str,
+        model: Option<&str>,
+    ) -> io::Result<()> {
+        let engine = (engine_type, endpoint.to_string());
+        if let Some(retained) = self.state().retained_mut(&engine, model) {
+            *retained = Retained::beginning(epoch_seconds());
+        }
+        self.flush().await
     }
 
     /// Store the state as it is now, if it is stored at all and has changed
@@ -460,8 +493,78 @@ mod tests {
         assert_eq!(out.adjusted.counters[REQUESTS], 0.0);
     }
 
-    #[test]
-    fn the_running_means_of_the_rates_are_retained() {
+    #[tokio::test]
+    async fn a_reset_zeroes_one_model_and_counts_from_now() {
+        let retention = Retention::in_memory();
+        let other = "http://127.0.0.1:8001";
+        for endpoint in [ENDPOINT, other] {
+            observe(&retention, endpoint, Some("a"), 40);
+            observe(&retention, endpoint, Some("a"), 45);
+        }
+        let scope = retention.scope(EngineType::Vllm, ENDPOINT, Some("a"));
+        let began = scope.since().expect("retained");
+
+        let reset = || retention.reset(EngineType::Vllm, ENDPOINT, Some("a"));
+        reset().await.expect("reset");
+        reset().await.expect("reset");
+
+        assert!(scope.since().expect("still retained") >= began);
+        assert_eq!(
+            observe(&retention, ENDPOINT, Some("a"), 45),
+            (0.0, 0.0, 0.0)
+        );
+        assert_eq!(
+            observe(&retention, ENDPOINT, Some("a"), 47),
+            (2.0, 20.0, 2.0)
+        );
+        assert_eq!(observe(&retention, other, Some("a"), 45), (5.0, 50.0, 5.0));
+    }
+
+    #[tokio::test]
+    async fn resetting_a_model_nothing_is_retained_for_changes_nothing() {
+        let retention = Retention::in_memory();
+        for model in [Some("never-seen"), None] {
+            retention
+                .reset(EngineType::Vllm, ENDPOINT, model)
+                .await
+                .expect("reset");
+        }
+
+        let scope = retention.scope(EngineType::Vllm, ENDPOINT, Some("never-seen"));
+        assert_eq!(scope.since(), None);
+    }
+
+    #[tokio::test]
+    async fn an_unnamed_model_can_be_reset_too() {
+        let retention = Retention::in_memory();
+        observe(&retention, ENDPOINT, None, 40);
+        observe(&retention, ENDPOINT, None, 45);
+
+        retention
+            .reset(EngineType::Vllm, ENDPOINT, None)
+            .await
+            .expect("reset");
+
+        assert_eq!(observe(&retention, ENDPOINT, None, 46), (1.0, 10.0, 1.0));
+    }
+
+    #[tokio::test]
+    async fn a_reset_survives_a_dashboard_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        a_run_that_retained_five_requests(dir.path()).await;
+
+        let run = Retention::open(dir.path(), false).await;
+        run.reset(EngineType::Vllm, ENDPOINT, Some("a"))
+            .await
+            .expect("reset");
+        drop(run);
+
+        let after = Retention::open(dir.path(), false).await;
+        assert_eq!(observe(&after, ENDPOINT, Some("a"), 46), (1.0, 10.0, 1.0));
+    }
+
+    #[tokio::test]
+    async fn the_running_means_of_the_rates_are_retained_and_reset_with_the_model() {
         let retention = Retention::in_memory();
         let scope = retention.scope(EngineType::Vllm, ENDPOINT, Some("a"));
         scope.observe(&scrape(5), &NO_WARMUP);
@@ -485,6 +588,12 @@ mod tests {
             scope.mean_rates(Some(900.0), Some(900.0)),
             (Some(200.0), Some(50.0))
         );
+
+        retention
+            .reset(EngineType::Vllm, ENDPOINT, Some("a"))
+            .await
+            .expect("reset");
+        assert_eq!(scope.mean_rates(None, None), (None, None));
     }
 
     #[test]
@@ -519,9 +628,21 @@ mod tests {
         );
     }
 
-    // ----- stored in the state directory -----
+    #[tokio::test]
+    async fn a_model_just_reset_warms_up_blank() {
+        let retention = Retention::in_memory();
+        observe(&retention, ENDPOINT, Some("a"), 40);
+        observe(&retention, ENDPOINT, Some("a"), 45);
+        retention
+            .reset(EngineType::Vllm, ENDPOINT, Some("a"))
+            .await
+            .expect("reset");
 
-    /// The retention file of the state directory `dir`.
+        let scope = retention.scope(EngineType::Vllm, ENDPOINT, Some("a"));
+        let restarted = scope.observe(&scrape(0), &NO_WARMUP);
+        assert_eq!(restarted.warmup, Warmup::First);
+    }
+
     fn file_in(dir: &Path) -> PathBuf {
         dir.join(file::FILE_NAME)
     }
