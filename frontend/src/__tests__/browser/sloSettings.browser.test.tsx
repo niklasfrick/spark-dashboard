@@ -100,6 +100,7 @@ function engine(endpoint: string, model: string): EngineSnapshot {
       avatar_url: null,
     },
     metrics: engineMetrics(),
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Native',
   }

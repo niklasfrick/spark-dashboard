@@ -4,7 +4,8 @@ use super::common::{
 };
 use super::histogram::{goodput_pct, mean_ms, percentiles_ms, wire_buckets};
 use super::model_info::ModelResolver;
-use super::prometheus::parse_prometheus_text;
+use super::prometheus::{parse_prometheus_text, ParsedMetrics};
+use super::retention::RetentionScope;
 use super::warmup::WarmupTracker;
 use super::{
     EngineAdapter, EngineMetrics, EngineStatus, EngineType, MetricGroup, ModelResolution,
@@ -25,19 +26,13 @@ pub struct VllmAdapter {
     http: EngineHttp,
     /// Model identity: `/v1/models`, the command-line hint, HF enrichment.
     model: ModelResolver,
-    /// Generation tokens/s and its running average, from the
-    /// generation_tokens_total counter.
     gen_rate: Mutex<CounterRate>,
-    /// Prompt tokens/s and its running average, from prompt_tokens_total.
     prompt_rate: Mutex<CounterRate>,
     /// Previous (accepted, draft) spec-decode counter readings, used to compute
     /// the live (windowed) token acceptance rate from per-poll deltas. No
     /// timestamp is stored because the live TAR is a unit-free ratio of deltas.
     prev_spec_decode: Mutex<Option<(f64, f64)>>,
-    /// Warmup baseline tracker — drops the first `SPARK_WARMUP_SKIP_REQUESTS`
-    /// observations from histogram-derived metrics so the slow first inference
-    /// does not skew steady-state percentiles and averages.
-    warmup: Mutex<WarmupTracker>,
+    warmup: WarmupTracker,
 }
 
 impl VllmAdapter {
@@ -56,10 +51,7 @@ impl VllmAdapter {
             gen_rate: Mutex::default(),
             prompt_rate: Mutex::default(),
             prev_spec_decode: Mutex::new(None),
-            warmup: Mutex::new(WarmupTracker::new(
-                warmup_skip_from_env(),
-                WARMUP_TRIGGER_KEY,
-            )),
+            warmup: WarmupTracker::new(warmup_skip_from_env(), WARMUP_TRIGGER_KEY),
         }
     }
 
@@ -97,7 +89,7 @@ impl EngineAdapter for VllmAdapter {
         self.model.resolve(&self.http).await
     }
 
-    async fn get_metrics(&self) -> Option<EngineMetrics> {
+    async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
         let body = self
             .http
             .get("/metrics")
@@ -110,34 +102,20 @@ impl EngineAdapter for VllmAdapter {
 
         let raw = parse_prometheus_text(&body)?;
 
-        // Run the parsed metrics through the warmup tracker. While warming, the
-        // tracker hands back gauges and counters as-is so pass-through fields
-        // (active/queued/kv_cache) stay populated; histogram-derived fields
-        // are then forced to None below. After baselining, `adjusted` contains
-        // counter and histogram deltas — feeding them into the existing
-        // `percentile`/`fraction_le` helpers yields warmup-free metrics.
-        let warmup_out = {
-            let mut tracker = self.warmup.lock().await;
-            tracker.observe(&raw)
-        };
+        let warmup_out = retained.observe(&raw, &self.warmup);
 
-        // On baseline transition, the per-poll rate state captured during
-        // warmup refers to absolute counter values. Post-transition the
-        // tracker hands back deltas, so a stale `prev_*` reading would yield
-        // a hugely negative rate on the next tick. Reset everything that
-        // depends on the previous reading before computing rates below.
         if warmup_out.just_transitioned {
             self.gen_rate.lock().await.reset();
             self.prompt_rate.lock().await.reset();
             *self.prev_spec_decode.lock().await = None;
             tracing::info!(
                 endpoint = %self.http.endpoint(),
-                "warmup complete — baseline captured, steady-state metrics now reported"
+                "warmup complete — steady-state metrics now reported"
             );
         }
 
         let parsed = &warmup_out.adjusted;
-        let warming_up = warmup_out.warming_up;
+        let warming_up = warmup_out.warmup.warming_up();
 
         // Under data parallelism each engine core reports its own series
         // (`engine="0"`, `engine="1"`): the request counts partition the
@@ -163,14 +141,8 @@ impl EngineAdapter for VllmAdapter {
             counter("vllm_time_to_first_token_seconds_count"),
         );
 
-        // total_requests is a pass-through display field — show the engine's
-        // absolute lifetime request count, not the post-baseline delta. Read
-        // from `raw` so the value stays continuous across the warmup→active
-        // transition rather than snapping back to zero.
-        let total_requests = raw
-            .counters
-            .get("vllm_time_to_first_token_seconds_count")
-            .map(|&c| c as u64);
+        // Every vLLM request observes TTFT once.
+        let total_requests = counter("vllm_time_to_first_token_seconds_count").map(|c| c as u64);
 
         // Per-request avg TPS from time_per_output_token histogram: 1 / avg_TPOT
         // v1: vllm_request_time_per_output_token_seconds, v0.6: vllm_time_per_output_token_seconds
@@ -197,15 +169,22 @@ impl EngineAdapter for VllmAdapter {
             }
         };
 
-        // Token rates from the generation and prompt counters (delta /
-        // elapsed), each with the running mean of its nonzero readings.
         let current_gen = counter("vllm_generation_tokens_total");
         let current_prompt = counter("vllm_prompt_tokens_total");
+        let live = |name: &str| raw.counters.get(name).copied();
         let now = Instant::now();
-        let (tokens_per_sec, avg_tokens_per_sec) =
-            self.gen_rate.lock().await.observe(current_gen, now);
-        let (prompt_tokens_per_sec, avg_prompt_tokens_per_sec) =
-            self.prompt_rate.lock().await.observe(current_prompt, now);
+        let tokens_per_sec = self
+            .gen_rate
+            .lock()
+            .await
+            .observe(live("vllm_generation_tokens_total"), now);
+        let prompt_tokens_per_sec = self
+            .prompt_rate
+            .lock()
+            .await
+            .observe(live("vllm_prompt_tokens_total"), now);
+        let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) =
+            retained.mean_rates(tokens_per_sec, prompt_tokens_per_sec);
 
         // Per-request prompt TPS: prompt_tokens_total / ttft_total_seconds
         // Approximates average prefill throughput per request
@@ -244,9 +223,6 @@ impl EngineAdapter for VllmAdapter {
             }
         };
 
-        // Prefix-cache queries — the volume the hit rate is derived from.
-        // Read off the warmup-adjusted scrape like total_*_tokens, so it
-        // counts from the same baseline as the hit rate.
         let prefix_cache_queries_total = parsed
             .counters
             .get("vllm_prefix_cache_queries_total")
@@ -258,29 +234,24 @@ impl EngineAdapter for VllmAdapter {
             counter("vllm_request_queue_time_seconds_count"),
         );
 
-        // Total preemptions — pass-through display field, read absolute value
-        // from `raw` so the lifetime count stays continuous across baselining.
-        let preemptions_total = raw
-            .counters
-            .get("vllm_num_preemptions_total")
-            .map(|v| *v as u64);
+        let preemptions_total = counter("vllm_num_preemptions_total").map(|v| v as u64);
 
         // Speculative decoding. vLLM only emits these counters when the served
         // model has speculative decoding configured, so their presence is the
-        // signal the frontend uses to show the section at all. The values are
-        // read from `raw` (absolute lifetime) so the cumulative token counters
-        // count up continuously and the lifetime acceptance ratios are stable.
+        // signal the frontend uses to show the section at all. The totals and
+        // the acceptance ratios are read off what the model has retained.
         // vLLM's prometheus_client appends `_total` to counter names, so try the
         // `_total` key first and fall back to the bare logical name.
-        let spec_counter = |name: &str| -> Option<f64> {
-            raw.counters
+        let spec_counter = |scrape: &ParsedMetrics, name: &str| -> Option<f64> {
+            scrape
+                .counters
                 .get(&format!("vllm_spec_decode_{name}_total"))
-                .or_else(|| raw.counters.get(&format!("vllm_spec_decode_{name}")))
+                .or_else(|| scrape.counters.get(&format!("vllm_spec_decode_{name}")))
                 .copied()
         };
-        let spec_draft = spec_counter("num_draft_tokens");
-        let spec_accepted = spec_counter("num_accepted_tokens");
-        let spec_drafts = spec_counter("num_drafts");
+        let spec_draft = spec_counter(parsed, "num_draft_tokens");
+        let spec_accepted = spec_counter(parsed, "num_accepted_tokens");
+        let spec_drafts = spec_counter(parsed, "num_drafts");
 
         // Prometheus counters are non-negative by spec; clamp before the lossy
         // f64->u64 cast so a malformed/negative sample can never wrap to a huge
@@ -289,19 +260,20 @@ impl EngineAdapter for VllmAdapter {
         let spec_decode_accepted_tokens_total = spec_accepted.map(|v| v.max(0.0) as u64);
         let spec_decode_drafts_total = spec_drafts.map(|v| v.max(0.0) as u64);
 
-        // Lifetime token acceptance rate (TAR) = accepted / draft * 100.
         let spec_decode_acceptance_rate = spec_acceptance_rate(spec_accepted, spec_draft);
         // Mean acceptance length = accepted tokens / draft attempts.
         let spec_decode_mean_acceptance_length =
             spec_mean_acceptance_length(spec_accepted, spec_drafts);
-        // Live (windowed) TAR from per-poll deltas: Δaccepted / Δdraft * 100.
+        // Live (windowed) TAR from per-poll deltas of the engine's own
+        // counters: Δaccepted / Δdraft * 100.
         // The snapshot is discarded (`prev = None`) whenever a counter is
         // missing this poll or appears to have gone backwards (engine restart
         // resets its counters). Both cases would otherwise diff against a stale
         // snapshot and silently inflate or negate the live rate.
         let spec_decode_acceptance_rate_live = {
             let mut prev_lock = self.prev_spec_decode.lock().await;
-            let now = spec_accepted.zip(spec_draft);
+            let now = spec_counter(&raw, "num_accepted_tokens")
+                .zip(spec_counter(&raw, "num_draft_tokens"));
             let live = spec_live_acceptance_rate(*prev_lock, now);
             *prev_lock = now;
             live
@@ -366,15 +338,9 @@ impl EngineAdapter for VllmAdapter {
         let tpot_goodput_pct = tpot_hist.and_then(|m| goodput_pct(parsed, m, TPOT_SLO_MS));
         let tpot_buckets = tpot_hist.and_then(|m| wire_buckets(parsed, m));
 
-        // While warming, histogram-derived metrics still compute from raw
-        // pass-through counters/buckets (the tracker doesn't yet have a
-        // baseline), so they would carry the slow first observation. Force
-        // those fields to None until the tracker transitions to Active. Pass-
-        // through fields (gauges + total/preemptions/prefix-cache-rate) stay
-        // populated so the UI keeps showing live engine state during warmup.
-        let blank = warming_up;
+        let blank = warmup_out.warmup.blanks_retained();
         Some(EngineMetrics {
-            tokens_per_sec: if blank { None } else { tokens_per_sec },
+            tokens_per_sec: tokens_per_sec.filter(|_| !warming_up),
             avg_tokens_per_sec: if blank { None } else { avg_tokens_per_sec },
             per_request_tps: if blank { None } else { per_request_tps },
             ttft_ms: if blank { None } else { ttft_ms },
@@ -384,7 +350,7 @@ impl EngineAdapter for VllmAdapter {
             kv_cache_is_estimated: false,
             total_requests,
             e2e_latency_ms: if blank { None } else { e2e_latency_ms },
-            prompt_tokens_per_sec: if blank { None } else { prompt_tokens_per_sec },
+            prompt_tokens_per_sec: prompt_tokens_per_sec.filter(|_| !warming_up),
             avg_prompt_tokens_per_sec: if blank {
                 None
             } else {
@@ -413,19 +379,12 @@ impl EngineAdapter for VllmAdapter {
             tpot_percentiles: if blank { None } else { tpot_percentiles },
             tpot_goodput_pct: if blank { None } else { tpot_goodput_pct },
             tpot_buckets: if blank { None } else { tpot_buckets },
-            // Cumulative counters and lifetime ratios are pass-through (ungated
-            // by warmup) so they count up / stay stable continuously. Live TAR
-            // is a delta-derived rate, so it is blanked during warmup like the
-            // other per-poll rates.
             spec_decode_draft_tokens_total,
             spec_decode_accepted_tokens_total,
             spec_decode_drafts_total,
             spec_decode_acceptance_rate,
-            spec_decode_acceptance_rate_live: if blank {
-                None
-            } else {
-                spec_decode_acceptance_rate_live
-            },
+            spec_decode_acceptance_rate_live: spec_decode_acceptance_rate_live
+                .filter(|_| !warming_up),
             spec_decode_mean_acceptance_length,
             warming_up,
         })
@@ -565,14 +524,12 @@ vllm:time_per_output_token_seconds_count 10.0
         assert!((tpot_ms - 30.0).abs() < 1e-6, "tpot {tpot_ms} ≈ 30ms");
     }
 
-    /// Integration check: the warmup tracker baselines after the first
+    /// Integration check: the session folds only after the first
     /// observation, and percentiles computed from the second `/metrics` body
-    /// reflect *only* the post-baseline observations — proving that the slow
+    /// reflect *only* the observations after it — proving that the slow
     /// first inference does not pollute steady-state percentiles.
     #[test]
-    fn warmup_tracker_excludes_first_observation_from_percentiles() {
-        use super::super::warmup::WarmupTracker;
-
+    fn warmup_excludes_first_observation_from_percentiles() {
         // Body 1: a single slow observation in the (1.0, +Inf] bucket.
         let body_warmup = "\
 # HELP vllm:time_to_first_token_seconds TTFT histogram.
@@ -614,24 +571,22 @@ vllm:time_to_first_token_seconds_sum 0.0
 vllm:time_to_first_token_seconds_count 0.0
 ";
 
-        let mut tracker = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
+        let tracker = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
+        let retained = RetentionScope::detached();
 
         let parsed_idle = parse_prometheus_text(body_idle).expect("parse idle");
-        let out_idle = tracker.observe(&parsed_idle);
-        assert!(out_idle.warming_up);
+        let out_idle = retained.observe(&parsed_idle, &tracker);
+        assert!(out_idle.warmup.warming_up());
         assert!(!out_idle.just_transitioned);
 
         let parsed_warmup = parse_prometheus_text(body_warmup).expect("parse warmup");
-        let out_warmup = tracker.observe(&parsed_warmup);
-        // After the warmup request lands, the tracker baselines and emits
-        // warming_up=false, just_transitioned=true. The adjusted histogram
-        // contains (current - baseline) where current == baseline → all zeros.
-        assert!(!out_warmup.warming_up);
+        let out_warmup = retained.observe(&parsed_warmup, &tracker);
+        assert!(!out_warmup.warmup.warming_up());
         assert!(out_warmup.just_transitioned);
 
         let parsed_steady = parse_prometheus_text(body_steady).expect("parse steady");
-        let out_steady = tracker.observe(&parsed_steady);
-        assert!(!out_steady.warming_up);
+        let out_steady = retained.observe(&parsed_steady, &tracker);
+        assert!(!out_steady.warmup.warming_up());
         assert!(!out_steady.just_transitioned);
 
         let buckets = out_steady
@@ -641,7 +596,7 @@ vllm:time_to_first_token_seconds_count 0.0
             .expect("histogram");
         let p50 = percentile(buckets, 0.5).expect("p50") * 1000.0;
         let p95 = percentile(buckets, 0.95).expect("p95") * 1000.0;
-        // All 100 post-baseline observations live in [0, 0.05]; p50 and p95
+        // All 100 observations after warmup live in [0, 0.05]; p50 and p95
         // must land inside that bucket. Without the tracker the slow warmup
         // observation would push p99 (and the +Inf overflow) into the tail.
         assert!(p50 <= 50.0, "p50 {p50} should be in fast bucket (<=50ms)");
@@ -825,31 +780,53 @@ vllm:generation_tokens_total 42.0
     #[tokio::test]
     async fn data_parallel_engine_cores_combine_into_one_engine() {
         use super::super::test_server::TestServer;
-        let body = "\
-# TYPE vllm:num_requests_running gauge
-vllm:num_requests_running{engine=\"0\",model_name=\"m\"} 8.0
-vllm:num_requests_running{engine=\"1\",model_name=\"m\"} 7.0
-# TYPE vllm:num_requests_waiting gauge
-vllm:num_requests_waiting{engine=\"0\",model_name=\"m\"} 2.0
-vllm:num_requests_waiting{engine=\"1\",model_name=\"m\"} 1.0
-# TYPE vllm:kv_cache_usage_perc gauge
-vllm:kv_cache_usage_perc{engine=\"0\",model_name=\"m\"} 0.5
-vllm:kv_cache_usage_perc{engine=\"1\",model_name=\"m\"} 0.3
-# TYPE vllm:prompt_tokens counter
-vllm:prompt_tokens_total{engine=\"0\",model_name=\"m\"} 100.0
-vllm:prompt_tokens_total{engine=\"1\",model_name=\"m\"} 50.0
-# TYPE vllm:time_to_first_token_seconds histogram
-vllm:time_to_first_token_seconds_bucket{engine=\"0\",le=\"+Inf\",model_name=\"m\"} 4
-vllm:time_to_first_token_seconds_bucket{engine=\"1\",le=\"+Inf\",model_name=\"m\"} 6
-vllm:time_to_first_token_seconds_sum{engine=\"0\",model_name=\"m\"} 1.0
-vllm:time_to_first_token_seconds_sum{engine=\"1\",model_name=\"m\"} 2.0
-vllm:time_to_first_token_seconds_count{engine=\"0\",model_name=\"m\"} 4
-vllm:time_to_first_token_seconds_count{engine=\"1\",model_name=\"m\"} 6
-";
-        let server = TestServer::start(move |_| (200, body.to_string())).await;
-        let adapter = VllmAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
-        let m = adapter.get_metrics().await.expect("metrics");
+        /// Two engine cores, every counter at `served` times its step per scrape.
+        fn cores(served: f64) -> String {
+            format!(
+                "# TYPE vllm:num_requests_running gauge\n\
+                 vllm:num_requests_running{{engine=\"0\",model_name=\"m\"}} 8.0\n\
+                 vllm:num_requests_running{{engine=\"1\",model_name=\"m\"}} 7.0\n\
+                 # TYPE vllm:num_requests_waiting gauge\n\
+                 vllm:num_requests_waiting{{engine=\"0\",model_name=\"m\"}} 2.0\n\
+                 vllm:num_requests_waiting{{engine=\"1\",model_name=\"m\"}} 1.0\n\
+                 # TYPE vllm:kv_cache_usage_perc gauge\n\
+                 vllm:kv_cache_usage_perc{{engine=\"0\",model_name=\"m\"}} 0.5\n\
+                 vllm:kv_cache_usage_perc{{engine=\"1\",model_name=\"m\"}} 0.3\n\
+                 # TYPE vllm:prompt_tokens counter\n\
+                 vllm:prompt_tokens_total{{engine=\"0\",model_name=\"m\"}} {p0}\n\
+                 vllm:prompt_tokens_total{{engine=\"1\",model_name=\"m\"}} {p1}\n\
+                 # TYPE vllm:time_to_first_token_seconds histogram\n\
+                 vllm:time_to_first_token_seconds_bucket{{engine=\"0\",le=\"+Inf\",model_name=\"m\"}} {r0}\n\
+                 vllm:time_to_first_token_seconds_bucket{{engine=\"1\",le=\"+Inf\",model_name=\"m\"}} {r1}\n\
+                 vllm:time_to_first_token_seconds_sum{{engine=\"0\",model_name=\"m\"}} {s0}\n\
+                 vllm:time_to_first_token_seconds_sum{{engine=\"1\",model_name=\"m\"}} {s1}\n\
+                 vllm:time_to_first_token_seconds_count{{engine=\"0\",model_name=\"m\"}} {r0}\n\
+                 vllm:time_to_first_token_seconds_count{{engine=\"1\",model_name=\"m\"}} {r1}\n",
+                p0 = 100.0 * served,
+                p1 = 50.0 * served,
+                r0 = 4.0 * served,
+                r1 = 6.0 * served,
+                s0 = 1.0 * served,
+                s1 = 2.0 * served,
+            )
+        }
+
+        let polls = AtomicUsize::new(0);
+        let server = TestServer::start(move |_| {
+            let served = polls.fetch_add(1, Ordering::SeqCst) as f64;
+            (200, cores(served))
+        })
+        .await;
+        let mut adapter = VllmAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
+        // No request is skipped, whatever `SPARK_WARMUP_SKIP_REQUESTS` says.
+        adapter.warmup = WarmupTracker::new(0, WARMUP_TRIGGER_KEY);
+        let retained = RetentionScope::detached();
+
+        // The first scrape starts the model's count; the second carries both cores' gain.
+        adapter.get_metrics(&retained).await.expect("metrics");
+        let m = adapter.get_metrics(&retained).await.expect("metrics");
         assert_eq!(m.active_requests, Some(15));
         assert_eq!(m.queued_requests, Some(3));
         let kv = m.kv_cache_percent.expect("kv");
@@ -857,9 +834,9 @@ vllm:time_to_first_token_seconds_count{engine=\"1\",model_name=\"m\"} 6
         assert_eq!(m.total_prompt_tokens, Some(150));
         assert_eq!(m.total_requests, Some(10));
 
-        // One scrape, unauthenticated: no key was configured.
+        // Two scrapes, unauthenticated: no key was configured.
         let asked = server.requests();
-        assert_eq!(asked.len(), 1);
+        assert_eq!(asked.len(), 2);
         assert_eq!(asked[0].path, "/metrics");
         assert_eq!(asked[0].authorization, None);
     }
@@ -878,46 +855,110 @@ vllm:time_to_first_token_seconds_count{engine=\"1\",model_name=\"m\"} 6
         )
     }
 
-    /// `total_generation_tokens` is read off the warmup-adjusted scrape, not
-    /// the raw one: the engine's lifetime count while warming, then the tokens
-    /// generated since the warmup baseline — the window every other
-    /// post-warmup figure covers.
-    #[tokio::test]
-    async fn generation_tokens_count_from_the_warmup_baseline() {
-        use super::super::test_server::TestServer;
+    /// A vLLM answering each `(requests served, generation tokens)` of `scrapes`
+    /// in turn, its adapter skipping one warmup request.
+    async fn scripted(
+        scrapes: &'static [(u64, u64)],
+    ) -> (super::super::test_server::TestServer, VllmAdapter) {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
-        // (requests served, generation tokens) at each scrape.
-        const SCRAPES: [(u64, u64); 3] = [(5, 1_000), (6, 1_100), (7, 1_350)];
         let polls = AtomicUsize::new(0);
-        let server = TestServer::start(move |_| {
-            let (requests, tokens) = SCRAPES[polls.fetch_add(1, Ordering::SeqCst)];
+        let server = super::super::test_server::TestServer::start(move |_| {
+            let (requests, tokens) = scrapes[polls.fetch_add(1, Ordering::SeqCst)];
             (200, growing_scrape(requests, tokens))
         })
         .await;
-        let adapter = VllmAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
-        // Skip one request, whatever `SPARK_WARMUP_SKIP_REQUESTS` says.
-        *adapter.warmup.lock().await = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
+        let mut adapter = VllmAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
+        adapter.warmup = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
+        (server, adapter)
+    }
 
-        // Attached at 5 requests: still warming, so the lifetime count.
-        let first = adapter.get_metrics().await.expect("metrics");
+    #[tokio::test]
+    async fn generation_tokens_count_from_the_end_of_warmup() {
+        let (_server, adapter) = scripted(&[(5, 1_000), (6, 1_100), (7, 1_350)]).await;
+        let retained = RetentionScope::detached();
+
+        // Attached at 5 requests: still warming, so nothing counts yet.
+        let first = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(first.warming_up);
-        assert_eq!(first.total_generation_tokens, Some(1_000));
+        assert_eq!(first.total_generation_tokens, Some(0));
 
-        // One more request ends warmup. This scrape is the baseline, so the
-        // count restarts from it.
-        let second = adapter.get_metrics().await.expect("metrics");
+        // One more request ends warmup. The count starts from this scrape.
+        let second = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!second.warming_up);
         assert_eq!(second.total_generation_tokens, Some(0));
 
-        // Steady state: the tokens generated since the baseline.
-        let third = adapter.get_metrics().await.expect("metrics");
+        // Steady state: the tokens generated since warmup ended.
+        let third = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!third.warming_up);
         assert_eq!(third.total_generation_tokens, Some(1_350 - 1_100));
+        assert_eq!(third.total_requests, Some(1));
         assert_ne!(
             third.total_generation_tokens,
             Some(1_350),
-            "not the engine's lifetime count"
+            "not the engine's own count"
         );
+    }
+
+    #[tokio::test]
+    async fn an_engine_restart_adds_to_the_totals_instead_of_zeroing_them() {
+        let (_server, adapter) = scripted(&[
+            (5, 1_000),
+            (6, 1_100),
+            (9, 1_400),
+            // The engine restarts.
+            (0, 0),
+            (1, 90),
+            (3, 300),
+        ])
+        .await;
+        let retained = RetentionScope::detached();
+
+        let mut seen = Vec::new();
+        for _ in 0..6 {
+            let m = adapter.get_metrics(&retained).await.expect("metrics");
+            seen.push((m.warming_up, m.total_requests, m.total_generation_tokens));
+        }
+
+        assert_eq!(seen[2], (false, Some(3), Some(300)));
+        assert_eq!(seen[3], (true, Some(3), Some(300)));
+        assert_eq!(seen[4], (false, Some(3), Some(300)));
+        assert_eq!(seen[5], (false, Some(5), Some(510)));
+        assert!(retained.engine_restarted());
+    }
+
+    #[tokio::test]
+    async fn retained_latencies_show_while_a_restarted_engine_warms_up() {
+        let (_server, mut adapter) = scripted(&[
+            (5, 1_000),
+            (7, 1_100),
+            (9, 1_400),
+            // The engine restarts, and serves its two warmup requests.
+            (0, 0),
+            (1, 90),
+            (2, 180),
+        ])
+        .await;
+        adapter.warmup = WarmupTracker::new(2, WARMUP_TRIGGER_KEY);
+        let retained = RetentionScope::detached();
+
+        let first = adapter.get_metrics(&retained).await.expect("metrics");
+        assert!(first.warming_up);
+        assert_eq!(first.ttft_ms, None, "nothing retained yet");
+        adapter.get_metrics(&retained).await.expect("metrics");
+        let steady = adapter.get_metrics(&retained).await.expect("metrics");
+        let ttft_ms = steady.ttft_ms.expect("two requests retained");
+        assert!((ttft_ms - 100.0).abs() < 1e-9, "got {ttft_ms}");
+
+        for poll in ["the restart", "the first warmup request"] {
+            let m = adapter.get_metrics(&retained).await.expect("metrics");
+            assert!(m.warming_up, "{poll}");
+            assert_eq!(m.ttft_ms, Some(ttft_ms), "{poll}");
+            assert_eq!(m.total_requests, Some(2), "{poll}");
+            assert_eq!(m.tokens_per_sec, None, "{poll}");
+        }
+        let warmed = adapter.get_metrics(&retained).await.expect("metrics");
+        assert!(!warmed.warming_up);
+        assert_eq!(warmed.ttft_ms, Some(ttft_ms));
     }
 }

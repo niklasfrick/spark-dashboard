@@ -21,7 +21,8 @@ use super::common::{
 use super::histogram::{goodput_pct, mean_ms, percentiles_ms, wire_buckets};
 use super::model_info::ModelResolver;
 use super::prometheus::{parse_prometheus_text, ParsedMetrics};
-use super::warmup::WarmupTracker;
+use super::retention::RetentionScope;
+use super::warmup::{Warmup, WarmupTracker};
 use super::{
     EngineAdapter, EngineMetrics, EngineStatus, EngineType, MetricGroup, MetricsError,
     ModelResolution, E2E_SLO_MS, TTFT_SLO_MS,
@@ -60,7 +61,7 @@ const DECODE_BATCH_SECONDS: &str = "infernix_decode_batch_seconds_total";
 /// Request-seconds of decode, `decode_request_seconds` of the batch counters
 /// — not a series infernix exposes, but folded into the scrape's counters
 /// under this name (colon-separated, as Prometheus names a recording rule's
-/// output) so the warmup baseline and the restart check apply to it.
+/// output) so that it is retained and the restart check applies to it.
 const DECODE_REQUEST_SECONDS: &str = "infernix:decode_request_seconds_total";
 
 /// The gauge that changes when the server restarts or swaps its model: the
@@ -94,14 +95,12 @@ pub struct InfernixAdapter {
     /// Model identity: `/v1/models`, the command-line `--model-id`, and HF
     /// enrichment — shared with vLLM and SGLang.
     model: ModelResolver,
-    /// Generation tokens/s and its running average.
     gen_rate: Mutex<CounterRate>,
-    /// Prompt tokens/s and its running average.
     prompt_rate: Mutex<CounterRate>,
     /// The `(accepted, draft)` token counters of the last scrape, for the
     /// live acceptance rate.
     prev_spec: Mutex<Option<(f64, f64)>>,
-    warmup: Mutex<WarmupTracker>,
+    warmup: WarmupTracker,
     /// The loaded model's architecture, which says what the used-pages gauge
     /// counts (`kv_cache_percent`).
     architecture: Mutex<ArchitectureLookup>,
@@ -124,10 +123,7 @@ impl InfernixAdapter {
             gen_rate: Mutex::default(),
             prompt_rate: Mutex::default(),
             prev_spec: Mutex::default(),
-            warmup: Mutex::new(WarmupTracker::new(
-                warmup_skip_from_env(),
-                WARMUP_TRIGGER_KEY,
-            )),
+            warmup: WarmupTracker::new(warmup_skip_from_env(), WARMUP_TRIGGER_KEY),
             architecture: Mutex::default(),
             metrics_refused: AtomicBool::new(false),
         }
@@ -209,7 +205,7 @@ fn refusal_signal(status: u16) -> Option<bool> {
 /// `infernix_` series — a proxy's or another engine's, not infernix's. The
 /// appended `vllm:` lines are dropped here, before anything sees them: the
 /// shared parser files them under `vllm_` names, the untyped `*_total` ones
-/// as counters, and the warmup tracker would baseline those and take a dip
+/// as counters, and retention would accumulate those and take a dip
 /// in one for a restart. The decode request-seconds are folded in as a
 /// counter of their own (`DECODE_REQUEST_SECONDS`).
 fn parse_infernix(body: &str) -> Option<ParsedMetrics> {
@@ -511,7 +507,7 @@ impl EngineAdapter for InfernixAdapter {
         self.model.resolve(&self.http).await
     }
 
-    async fn get_metrics(&self) -> Option<EngineMetrics> {
+    async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
         let response = self.http.get("/metrics").send().await.ok()?;
         let status = response.status();
         self.latch(status.as_u16());
@@ -520,35 +516,32 @@ impl EngineAdapter for InfernixAdapter {
         }
         let raw = parse_infernix(&response.text().await.ok()?)?;
 
-        // infernix's counters restart at zero with the server; the warmup
-        // tracker re-baselines on that, as on vLLM and SGLang.
-        let warmup_out = {
-            let mut tracker = self.warmup.lock().await;
-            tracker.observe(&raw)
-        };
+        let warmup_out = retained.observe(&raw, &self.warmup);
         if warmup_out.just_transitioned {
             self.gen_rate.lock().await.reset();
             self.prompt_rate.lock().await.reset();
             *self.prev_spec.lock().await = None;
             tracing::info!(
                 endpoint = %self.http.endpoint(),
-                "warmup complete — baseline captured, steady-state metrics now reported"
+                "warmup complete — steady-state metrics now reported"
             );
         }
         let parsed = &warmup_out.adjusted;
 
-        let counter = |name: &str| parsed.counters.get(name).copied();
+        let live = |name: &str| raw.counters.get(name).copied();
         let now = Instant::now();
-        let (tokens_per_sec, avg_tokens_per_sec) = self
+        let tokens_per_sec = self
             .gen_rate
             .lock()
             .await
-            .observe(counter("infernix_generation_tokens_total"), now);
-        let (prompt_tokens_per_sec, avg_prompt_tokens_per_sec) = self
+            .observe(live("infernix_generation_tokens_total"), now);
+        let prompt_tokens_per_sec = self
             .prompt_rate
             .lock()
             .await
-            .observe(counter("infernix_prompt_tokens_total"), now);
+            .observe(live("infernix_prompt_tokens_total"), now);
+        let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) =
+            retained.mean_rates(tokens_per_sec, prompt_tokens_per_sec);
         // After the rates: a lookup stalling toward the HTTP timeout must not
         // move their timestamps.
         let architecture = self.architecture(raw.gauge_sum(START_TIME)).await;
@@ -575,13 +568,11 @@ impl EngineAdapter for InfernixAdapter {
                 spec_acceptance_rate_live: spec_live,
             },
             architecture.as_deref(),
-            warmup_out.warming_up,
+            warmup_out.warmup,
         ))
     }
 }
 
-/// The figures that depend on earlier scrapes — rates and running means —
-/// arrive as inputs, so the rest of the mapping is pure over one scrape.
 #[derive(Debug, Default, Clone, Copy)]
 struct RateInputs {
     tokens_per_sec: Option<f64>,
@@ -591,27 +582,29 @@ struct RateInputs {
     spec_acceptance_rate_live: Option<f64>,
 }
 
-/// One of infernix's `spec_decode_*_total` counters, read absolute.
-fn spec_counter(raw: &ParsedMetrics, name: &str) -> Option<f64> {
-    raw.counters
+fn spec_counter(scrape: &ParsedMetrics, name: &str) -> Option<f64> {
+    scrape
+        .counters
         .get(&format!("infernix_spec_decode_{name}_total"))
         .copied()
 }
 
 /// Map one parsed infernix scrape onto the engine snapshot. `parsed` is the
-/// scrape after the warmup baseline is subtracted, `raw` the same scrape as
-/// read, for the lifetime figures that must not restart at the baseline.
+/// scrape with the counters and histograms the model has retained in place
+/// of the engine's own, `raw` the same scrape as read, which says whether
+/// the server speculates now.
 /// `architecture` is the loaded model's, which the KV figure needs.
-/// `warming_up` blanks the delta-derived fields, as on vLLM.
+/// `warmup` blanks the per-poll rates, and the figures read off what the
+/// model retained, as on vLLM.
 fn engine_metrics(
     parsed: &ParsedMetrics,
     raw: &ParsedMetrics,
     rates: RateInputs,
     architecture: Option<&str>,
-    warming_up: bool,
+    warmup: Warmup,
 ) -> EngineMetrics {
     let counter = |name: &str| parsed.counters.get(name).copied();
-    let lifetime = |name: &str| raw.counters.get(name).map(|&v| v.max(0.0) as u64);
+    let total = |name: &str| counter(name).map(|v| v.max(0.0) as u64);
     let gauge = |name: &str| parsed.gauge_sum(name).map(|v| v.max(0.0) as u64);
 
     let prompt_tokens = counter("infernix_prompt_tokens_total");
@@ -638,18 +631,18 @@ fn engine_metrics(
         _ => None,
     };
 
-    // Speculative decoding, from the lifetime counters as vLLM reads its
+    // Speculative decoding, from the retained counters as vLLM reads its
     // own. `spec_decode_rounds_total` is vLLM's `num_drafts`: each request
     // adds one per verification round it drafted for (the per-lane
     // `speculative.rounds` the engine sums row by row), not one per batch.
     let spec = speculating(raw);
-    let spec_draft = spec_counter(raw, "draft_tokens").filter(|_| spec);
-    let spec_accepted = spec_counter(raw, "accepted_tokens").filter(|_| spec);
-    let spec_drafts = spec_counter(raw, "rounds").filter(|_| spec);
+    let spec_draft = spec_counter(parsed, "draft_tokens").filter(|_| spec);
+    let spec_accepted = spec_counter(parsed, "accepted_tokens").filter(|_| spec);
+    let spec_drafts = spec_counter(parsed, "rounds").filter(|_| spec);
 
     // Per-request decode speed and its inverse, the time per output token:
-    // decode tokens over the request-seconds of decode, both since the
-    // warmup baseline as vLLM reads its TPOT histogram.
+    // decode tokens over the request-seconds of decode, both retained as
+    // vLLM's TPOT histogram is.
     let (per_request_tps, tpot_ms) = match (counter(DECODE_TOKENS), counter(DECODE_REQUEST_SECONDS))
     {
         (Some(tokens), Some(seconds)) if tokens > 0.0 && seconds > 0.0 => {
@@ -658,10 +651,11 @@ fn engine_metrics(
         _ => (None, None),
     };
 
-    let blank = warming_up;
+    let warming_up = warmup.warming_up();
+    let blank = warmup.blanks_retained();
     let unless_warming = |value: Option<f64>| if blank { None } else { value };
     EngineMetrics {
-        tokens_per_sec: unless_warming(rates.tokens_per_sec),
+        tokens_per_sec: rates.tokens_per_sec.filter(|_| !warming_up),
         avg_tokens_per_sec: unless_warming(rates.avg_tokens_per_sec),
         per_request_tps: unless_warming(per_request_tps),
         ttft_ms: unless_warming(mean_ms(ttft_sum, counter(&format!("{TTFT}_count")))),
@@ -669,14 +663,14 @@ fn engine_metrics(
         queued_requests: gauge("infernix_requests_waiting"),
         kv_cache_percent: kv_cache_percent(parsed, architecture),
         kv_cache_is_estimated: false,
-        // The lifetime count, as vLLM reports it: every request reaching its
+        // The retained count, as vLLM reports it: every request reaching its
         // first token observes TTFT once.
-        total_requests: lifetime(&format!("{TTFT}_count")),
+        total_requests: total(&format!("{TTFT}_count")),
         e2e_latency_ms: unless_warming(mean_ms(
             counter(&format!("{E2E}_sum")),
             counter(&format!("{E2E}_count")),
         )),
-        prompt_tokens_per_sec: unless_warming(rates.prompt_tokens_per_sec),
+        prompt_tokens_per_sec: rates.prompt_tokens_per_sec.filter(|_| !warming_up),
         avg_prompt_tokens_per_sec: unless_warming(rates.avg_prompt_tokens_per_sec),
         per_request_prompt_tps: unless_warming(per_request_prompt_tps),
         swapped_requests: gauge("infernix_requests_paused"),
@@ -686,7 +680,7 @@ fn engine_metrics(
             counter("infernix_request_queue_seconds_count"),
         )),
         inter_token_latency_ms: None,
-        preemptions_total: lifetime("infernix_preemptions_total"),
+        preemptions_total: total("infernix_preemptions_total"),
         total_prompt_tokens: prompt_tokens.map(|v| v as u64),
         total_generation_tokens: counter("infernix_generation_tokens_total").map(|v| v as u64),
         prefix_cache_queries_total: prompt_tokens.map(|v| v as u64),
@@ -708,15 +702,14 @@ fn engine_metrics(
         spec_decode_accepted_tokens_total: spec_accepted.map(|v| v.max(0.0) as u64),
         spec_decode_drafts_total: spec_drafts.map(|v| v.max(0.0) as u64),
         spec_decode_acceptance_rate: spec_acceptance_rate(spec_accepted, spec_draft),
-        spec_decode_acceptance_rate_live: unless_warming(rates.spec_acceptance_rate_live),
+        spec_decode_acceptance_rate_live: rates.spec_acceptance_rate_live.filter(|_| !warming_up),
         spec_decode_mean_acceptance_length: spec_mean_acceptance_length(spec_accepted, spec_drafts),
         warming_up,
     }
 }
 
-/// `value`, or `None` while warming — for the fields that are not `f64`.
-fn unless_warming_with<T>(warming_up: bool, value: Option<T>) -> Option<T> {
-    if warming_up {
+fn unless_warming_with<T>(blank: bool, value: Option<T>) -> Option<T> {
+    if blank {
         None
     } else {
         value
@@ -809,19 +802,21 @@ mod tests {
         )
     }
 
-    /// The compat lines reach nothing, the warmup tracker included: a dip in
+    /// The compat lines reach nothing, retention included: a dip in
     /// `vllm:spec_decode_num_drafts_total` alone, every infernix counter
     /// rising, is no restart.
     #[test]
     fn a_dip_in_a_vllm_compat_counter_is_no_restart() {
-        let mut tracker = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
+        let tracker = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
+        let retained = RetentionScope::detached();
         let mut warming = Vec::new();
         for (requests, compat_drafts) in [(5, 100), (6, 110), (7, 120), (8, 50)] {
             let scrape =
                 parse_infernix(&scrape_with_compat_line(requests, compat_drafts)).expect("parses");
-            warming.push(tracker.observe(&scrape).warming_up);
+            warming.push(retained.observe(&scrape, &tracker).warmup.warming_up());
         }
         assert_eq!(warming, [true, false, false, false]);
+        assert!(!retained.engine_restarted());
     }
 
     /// The real scrape maps onto the fields of the groups infernix reports,
@@ -835,7 +830,7 @@ mod tests {
             &parsed,
             RateInputs::default(),
             Some(QWEN4_EXP),
-            false,
+            Warmup::Over,
         );
 
         assert_eq!(m.active_requests, Some(0));
@@ -968,7 +963,7 @@ mod tests {
 
     fn decode_metrics(body: &str) -> EngineMetrics {
         let parsed = parse_infernix(body).expect("infernix scrape");
-        engine_metrics(&parsed, &parsed, RateInputs::default(), None, false)
+        engine_metrics(&parsed, &parsed, RateInputs::default(), None, Warmup::Over)
     }
 
     /// One request decoding alone for 2 s and two together for 1 s are 4
@@ -998,36 +993,42 @@ mod tests {
         }
     }
 
-    /// Since the warmup baseline, as every delta figure: the tracker
-    /// subtracts the folded-in request-seconds like any counter.
     #[test]
-    fn per_request_decode_speed_counts_from_the_warmup_baseline() {
-        let mut tracker = WarmupTracker::new(0, WARMUP_TRIGGER_KEY);
+    fn per_request_decode_speed_counts_what_the_model_retained() {
+        let tracker = WarmupTracker::new(0, WARMUP_TRIGGER_KEY);
+        let retained = RetentionScope::detached();
         let before = parse_infernix(&decode_scrape(1_000, &[("1", 100.0)])).unwrap();
-        assert!(tracker.observe(&before).just_transitioned);
-        // After the baseline: 100 tokens, 1 s alone and 1 s in pairs, 3
+        assert!(retained.observe(&before, &tracker).just_transitioned);
+        // Since then: 100 tokens, 1 s alone and 1 s in pairs, 3
         // request-seconds.
         let after = parse_infernix(&decode_scrape(1_100, &[("1", 101.0), ("2", 1.0)])).unwrap();
-        let out = tracker.observe(&after);
-        let m = engine_metrics(&out.adjusted, &after, RateInputs::default(), None, false);
+        let out = retained.observe(&after, &tracker);
+        let m = engine_metrics(
+            &out.adjusted,
+            &after,
+            RateInputs::default(),
+            None,
+            Warmup::Over,
+        );
         assert_close(m.per_request_tps, 100.0 / 3.0);
         assert_close(m.tpot_ms, 30.0);
     }
 
     /// An idle engine scraped again and again: every parse of the same body
-    /// yields the same derived counter, bit for bit, so the warm-up tracker
-    /// never reads a decrease as a restart. (The series come out of a
+    /// yields the same derived counter, bit for bit, so no scrape
+    /// reads a decrease as a restart. (The series come out of a
     /// `HashMap`; summed in iteration order the total moved by an ulp.)
     #[test]
     fn idle_scrapes_never_read_as_a_restart() {
-        let mut tracker = WarmupTracker::new(0, WARMUP_TRIGGER_KEY);
+        let tracker = WarmupTracker::new(0, WARMUP_TRIGGER_KEY);
+        let retained = RetentionScope::detached();
         let mut bits = BTreeSet::new();
         for i in 0..200 {
             let scrape = parse_infernix(REAL).unwrap();
             bits.insert(scrape.counters[DECODE_REQUEST_SECONDS].to_bits());
-            let out = tracker.observe(&scrape);
+            let out = retained.observe(&scrape, &tracker);
             assert!(
-                i == 0 || !(out.warming_up || out.just_transitioned),
+                i == 0 || !(out.warmup.warming_up() || out.just_transitioned),
                 "scrape {i} read as a restart"
             );
         }
@@ -1047,7 +1048,7 @@ mod tests {
             avg_prompt_tokens_per_sec: Some(1.0),
             spec_acceptance_rate_live: Some(50.0),
         };
-        let metrics = || engine_metrics(&parsed, &parsed, rates, Some(QWEN4_EXP), false);
+        let metrics = || engine_metrics(&parsed, &parsed, rates, Some(QWEN4_EXP), Warmup::Over);
         let filled = serde_json::to_value(metrics()).unwrap();
         let kept = serde_json::to_value(metrics().reported_only(&infernix_groups())).unwrap();
         assert_eq!(filled, kept);
@@ -1084,8 +1085,6 @@ mod tests {
         );
     }
 
-    /// While warming, the figures derived from deltas are blank and the
-    /// gauges and lifetime counts stay.
     #[test]
     fn warmup_blanks_the_delta_figures_only() {
         let parsed = parsed_real();
@@ -1094,7 +1093,7 @@ mod tests {
             spec_acceptance_rate_live: Some(50.0),
             ..RateInputs::default()
         };
-        let m = engine_metrics(&parsed, &parsed, rates, Some(QWEN4_EXP), true);
+        let m = engine_metrics(&parsed, &parsed, rates, Some(QWEN4_EXP), Warmup::First);
         assert!(m.warming_up);
         assert_eq!(m.tokens_per_sec, None);
         assert_eq!(m.ttft_ms, None);
@@ -1109,6 +1108,13 @@ mod tests {
         assert!(m.kv_cache_percent.is_some());
         assert!(m.prefix_cache_hit_rate.is_some());
         assert_eq!(m.spec_decode_drafts_total, Some(56_560));
+
+        let again = engine_metrics(&parsed, &parsed, rates, Some(QWEN4_EXP), Warmup::Again);
+        assert!(again.warming_up);
+        assert_eq!(again.tokens_per_sec, None);
+        assert_eq!(again.spec_decode_acceptance_rate_live, None);
+        assert!(again.ttft_ms.is_some() && again.tpot_ms.is_some());
+        assert!(again.ttft_percentiles.is_some() && again.ttft_buckets.is_some());
     }
 
     fn kv_scrape(used: u64, evictable: Option<u64>, capacity: u64) -> ParsedMetrics {
@@ -1167,7 +1173,7 @@ mod tests {
         assert_eq!(kv_cache_percent(&scrape, Some("LlamaForCausalLM")), None);
         assert_eq!(kv_cache_percent(&scrape, Some("")), None);
         let real = parsed_real();
-        let m = engine_metrics(&real, &real, RateInputs::default(), None, false);
+        let m = engine_metrics(&real, &real, RateInputs::default(), None, Warmup::Over);
         assert_eq!(m.kv_cache_percent, None);
     }
 
@@ -1220,19 +1226,19 @@ mod tests {
     #[test]
     fn zero_spec_counters_without_a_backend_mean_no_speculation() {
         let off = spec_scrape("none", 0);
-        let m = engine_metrics(&off, &off, RateInputs::default(), None, false);
+        let m = engine_metrics(&off, &off, RateInputs::default(), None, Warmup::Over);
         assert_eq!(m.spec_decode_draft_tokens_total, None);
         assert_eq!(m.spec_decode_drafts_total, None);
         assert_eq!(m.spec_decode_acceptance_rate, None);
 
         let idle = spec_scrape("mtp", 0);
-        let m = engine_metrics(&idle, &idle, RateInputs::default(), None, false);
+        let m = engine_metrics(&idle, &idle, RateInputs::default(), None, Warmup::Over);
         assert_eq!(m.spec_decode_draft_tokens_total, Some(0));
         assert_eq!(m.spec_decode_drafts_total, Some(0));
         assert_eq!(m.spec_decode_acceptance_rate, None);
 
         let ngram = spec_scrape("none", 40);
-        let m = engine_metrics(&ngram, &ngram, RateInputs::default(), None, false);
+        let m = engine_metrics(&ngram, &ngram, RateInputs::default(), None, Warmup::Over);
         assert_eq!(m.spec_decode_draft_tokens_total, Some(40));
         assert_eq!(m.spec_decode_drafts_total, Some(20));
         assert_close(m.spec_decode_acceptance_rate, 25.0);
@@ -1262,6 +1268,7 @@ mod tests {
     /// the configured key.
     #[tokio::test]
     async fn a_refused_key_is_auth_required_until_metrics_answer() {
+        let retained = RetentionScope::detached();
         use std::sync::atomic::AtomicU16;
         use std::sync::Arc;
 
@@ -1280,17 +1287,17 @@ mod tests {
         let adapter = adapter(&server.url, Some("wrong"));
         assert_eq!(adapter.metrics_error(), None);
 
-        assert!(adapter.get_metrics().await.is_none());
+        assert!(adapter.get_metrics(&retained).await.is_none());
         assert_eq!(adapter.metrics_error(), Some(MetricsError::AuthRequired));
         assert!(!adapter.metrics_off());
         assert_eq!(adapter.metrics_launch_flag(), None);
 
         status.store(503, Ordering::SeqCst);
-        assert!(adapter.get_metrics().await.is_none());
+        assert!(adapter.get_metrics(&retained).await.is_none());
         assert_eq!(adapter.metrics_error(), Some(MetricsError::AuthRequired));
 
         status.store(200, Ordering::SeqCst);
-        assert!(adapter.get_metrics().await.is_some());
+        assert!(adapter.get_metrics(&retained).await.is_some());
         assert_eq!(adapter.metrics_error(), None);
 
         assert!(server
@@ -1377,14 +1384,19 @@ mod tests {
         )
     }
 
-    /// Warmup ends on infernix's own request counter, the token totals
-    /// count from its baseline, and the lifetime request count does not.
-    /// A restart — the counters back at zero — warms up again.
     #[tokio::test]
     async fn warmup_ends_on_infernix_requests_and_restarts_with_the_server() {
+        let retained = RetentionScope::detached();
         use std::sync::atomic::AtomicUsize;
 
-        const SCRAPES: [(u64, u64); 5] = [(5, 1_000), (6, 1_100), (7, 1_350), (0, 0), (1, 50)];
+        const SCRAPES: [(u64, u64); 6] = [
+            (5, 1_000),
+            (6, 1_100),
+            (7, 1_350),
+            (0, 0),
+            (1, 50),
+            (3, 250),
+        ];
         let polls = AtomicUsize::new(0);
         let server = TestServer::start(move |r| {
             if r.path != "/metrics" {
@@ -1394,30 +1406,38 @@ mod tests {
             (200, growing_scrape(requests, tokens))
         })
         .await;
-        let adapter = adapter(&server.url, None);
-        *adapter.warmup.lock().await = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
+        let mut adapter = adapter(&server.url, None);
+        adapter.warmup = WarmupTracker::new(1, WARMUP_TRIGGER_KEY);
 
-        let first = adapter.get_metrics().await.expect("metrics");
+        let first = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(first.warming_up);
-        assert_eq!(first.total_requests, Some(5));
-        assert_eq!(first.total_generation_tokens, Some(1_000));
+        assert_eq!(first.total_requests, Some(0));
+        assert_eq!(first.total_generation_tokens, Some(0));
 
-        let second = adapter.get_metrics().await.expect("metrics");
+        let second = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!second.warming_up, "warmup ends after one request");
         assert_eq!(second.total_generation_tokens, Some(0));
 
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        let third = adapter.get_metrics().await.expect("metrics");
+        let third = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!third.warming_up);
-        assert_eq!(third.total_requests, Some(7));
+        assert_eq!(third.total_requests, Some(1));
         assert_eq!(third.total_generation_tokens, Some(1_350 - 1_100));
         assert!(third.tokens_per_sec.is_some_and(|tps| tps > 0.0));
         assert!(third.ttft_ms.is_some_and(|ms| ms > 0.0));
 
-        let restarted = adapter.get_metrics().await.expect("metrics");
+        let restarted = adapter.get_metrics(&retained).await.expect("metrics");
         assert!(restarted.warming_up, "a restart warms up again");
-        assert_eq!(restarted.total_requests, Some(0));
+        assert_eq!(restarted.total_requests, Some(1));
+        assert_eq!(restarted.total_generation_tokens, Some(250));
         assert_eq!(restarted.tokens_per_sec, None);
+
+        // The new server's warmup request is past, and its next two count.
+        let warmed = adapter.get_metrics(&retained).await.expect("metrics");
+        assert!(!warmed.warming_up);
+        let adding = adapter.get_metrics(&retained).await.expect("metrics");
+        assert_eq!(adding.total_requests, Some(3));
+        assert_eq!(adding.total_generation_tokens, Some(250 + 200));
     }
 
     /// A scrape with the KV gauges, used 800 of 1000 pages with 300
@@ -1494,8 +1514,9 @@ mod tests {
     }
 
     async fn kv(adapter: &InfernixAdapter) -> Option<f64> {
+        let retained = RetentionScope::detached();
         adapter
-            .get_metrics()
+            .get_metrics(&retained)
             .await
             .expect("metrics")
             .kv_cache_percent

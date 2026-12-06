@@ -85,6 +85,39 @@ The integer NVML reports for a device, and the identity a panel pins to. GPUs
 have no other stable key.
 _Avoid_: device id, GPU name
 
+**Retention**:
+What a model has counted across every engine process that served it and every
+run of the dashboard that watched it. The engine's counters and histograms are
+added up per model, under engine type, endpoint and model name together, so the
+same model on two endpoints is retained twice and a model that returns to an
+endpoint finds its figures there. An engine whose model has no name yet
+accumulates under none, in memory only. See
+[ADR-0005](./docs/adr/0005-cumulative-figures-are-retained-per-model.md).
+_Avoid_: history (the charts' rolling window), lifetime totals, statistics
+
+**Retained figure**:
+An engine metric read off the model's retention: a total, or a mean,
+percentile, goodput figure or average rate derived from one. It survives an
+engine restart, showing while the new engine warms up, and a dashboard
+restart. `total_requests` is one, so it is the
+requests counted for the model since **retained since**, not the engine's
+lifetime count. Its opposite is a **live figure**, which is a gauge or a rate
+between two polls and is the engine's own reading.
+_Avoid_: cumulative metric, lifetime counter, persistent metric
+
+**Retained since**:
+The moment a model's retention began: when the dashboard first saw the model
+on its endpoint, or when an operator last reset it. Every retained figure of
+the engine counts from it. On the metrics contract as `retained_since`, `null`
+for an engine that reports no metrics.
+_Avoid_: uptime, start time, since boot
+
+**Retention reset**:
+Zeroing one model's retention so that its retained figures start over from
+now. It touches one model on one endpoint and nothing else. Doing it again
+zeroes the same figures and starts them over from the later moment.
+_Avoid_: clear stats, reset counters (the engine's own counters are untouched)
+
 **Metrics contract**:
 The JSON snapshot shape the backend broadcasts over the WebSocket and the
 frontend types mirror. It is the project's **only** cross-language contract —
@@ -231,8 +264,17 @@ Migrations run in memory on load; there is no down-migration
 covers why neither is written back).
 _Avoid_: config version, revision
 
+**Retention file**:
+`retention.json` in the state directory: every named model's retention, and for
+each engine the reading its retention was last brought up to, which is what
+lets a restarted dashboard count the requests served while it was down. The
+backend's own versioned format, written on a timer and never read by the
+frontend.
+_Avoid_: stats file, metrics database, cache
+
 **State directory**:
-The one writable directory the server owns, holding `dashboards.json`. Defaults
+The one writable directory the server owns, holding `dashboards.json` and
+`retention.json`. Defaults
 to `/var/lib/spark-dashboard` — a systemd `StateDirectory=` grant, a Docker named
 volume — and moves with `--state-dir` / `SPARK_DASHBOARD_STATE_DIR`.
 _Avoid_: data directory, config directory, storage path
@@ -241,7 +283,9 @@ _Avoid_: data directory, config directory, storage path
 What the dashboard runs in when the state directory was not writable at startup:
 reads work, writes are refused with `503`, every `/api/dashboard` response
 carries `x-spark-dashboard-read-only: true`, and a banner says so. Falling back
-to browser-local storage is prohibited.
+to browser-local storage is prohibited. Retention is loaded from the retention
+file and kept in memory from there, and a retention reset is refused like any
+other write.
 _Avoid_: degraded mode, offline mode
 
 ## Out of scope

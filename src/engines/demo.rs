@@ -18,6 +18,7 @@ use super::histogram::{goodput_pct, percentiles_ms, wire_buckets};
 use super::model_info::hf_org_of;
 use super::ollama::{self, hf_org_of_name};
 use super::prometheus::ParsedMetrics;
+use super::retention::RetentionScope;
 use super::{
     EngineAdapter, EngineMetrics, EngineStatus, EngineType, LoadedModel, MetricGroup, ModelInfo,
     ModelResolution, E2E_SLO_MS, ITL_SLO_MS, TPOT_SLO_MS, TTFT_SLO_MS,
@@ -132,7 +133,7 @@ impl EngineAdapter for DemoAdapter {
         }
     }
 
-    async fn get_metrics(&self) -> Option<EngineMetrics> {
+    async fn get_metrics(&self, _retained: &RetentionScope) -> Option<EngineMetrics> {
         match self.kind {
             Kind::Vllm => Some(vllm_metrics(self.start.elapsed().as_millis() as u64)),
             Kind::Ollama => None,
@@ -481,8 +482,9 @@ mod tests {
 
     #[tokio::test]
     async fn the_ollama_reports_its_loaded_models_only() {
+        let retained = RetentionScope::detached();
         let ollama = adapter(Kind::Ollama);
-        assert!(ollama.get_metrics().await.is_none());
+        assert!(ollama.get_metrics(&retained).await.is_none());
         assert!(ollama.get_model_info().await.model.is_none());
         let models = ollama.loaded_models().unwrap();
         let names_and_orgs: Vec<_> = models

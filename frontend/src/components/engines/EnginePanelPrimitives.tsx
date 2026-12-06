@@ -122,7 +122,7 @@ interface LiveWithTotalProps {
   liveValue: string
   liveUnit?: string
   trend?: Trend
-  /** Right half: the token total since the warmup baseline (animated, abbreviated). */
+  /** Right half: the model's retained token total (animated, abbreviated). */
   totalLabel: string
   total: number | null
   /** The engine reports neither figure: both labels stay, "not reported" replaces both values. */
@@ -193,7 +193,7 @@ export function KvBar({ percent }: KvBarProps) {
 }
 
 interface SpecDecodeSectionProps {
-  /** Lifetime token acceptance rate (TAR), 0-100. */
+  /** Token acceptance rate (TAR) of the retained counters, 0-100. */
   acceptanceRate: number | null
   /** Live (windowed) TAR, 0-100. Shown as a secondary line when present. */
   acceptanceRateLive: number | null
@@ -209,7 +209,7 @@ interface SpecDecodeSectionProps {
 export const SPEC_DECODE_ROWS = 2
 
 /**
- * Speculative decoding, in four values: the token acceptance rate (lifetime,
+ * Speculative decoding, in four values: the token acceptance rate (retained,
  * with the live figure beside it), the mean accepted length, and the two
  * cumulative counters. Rendered only when the served model has speculative
  * decoding enabled — the caller gates on metric presence.

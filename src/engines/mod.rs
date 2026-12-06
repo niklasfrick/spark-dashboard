@@ -1,4 +1,5 @@
 mod common;
+mod cumulative;
 pub mod demo;
 pub mod detector;
 pub mod hibana;
@@ -8,6 +9,7 @@ pub mod llamacpp;
 mod model_info;
 pub mod ollama;
 pub mod prometheus;
+pub mod retention;
 pub mod sglang;
 #[cfg(test)]
 pub(crate) mod test_server;
@@ -15,6 +17,7 @@ pub mod vllm;
 pub mod warmup;
 
 use async_trait::async_trait;
+use retention::{Retention, RetentionScope};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -86,15 +89,15 @@ pub enum EngineStatus {
 pub enum MetricGroup {
     /// Prompt and generation token rates and their running averages
     /// (`prompt_tokens_per_sec`, `tokens_per_sec`, `avg_prompt_tokens_per_sec`,
-    /// `avg_tokens_per_sec`), and the token counters behind them, counted
-    /// from the warmup baseline (`total_prompt_tokens`,
+    /// `avg_tokens_per_sec`), and the token counters behind them, as the
+    /// model has retained them (`total_prompt_tokens`,
     /// `total_generation_tokens`).
     Throughput,
     /// Tokens per engine step (`avg_batch_size`).
     BatchSize,
     /// Running and queued requests (`active_requests`, `queued_requests`).
     ActiveRequests,
-    /// The lifetime request count (`total_requests`).
+    /// The requests the model has retained (`total_requests`).
     RequestTotal,
     /// The preemption counter and swapped requests (`preemptions_total`,
     /// `swapped_requests`).
@@ -314,9 +317,23 @@ pub struct HistogramBucket {
     pub cumulative_count: f64,
 }
 
+/// One engine's metrics. A field is either live or retained.
+///
+/// A **live** field is the engine's reading of this poll: a gauge (requests
+/// running, KV cache use) or a rate between this poll and the last.
+///
+/// A **retained** field is read off what the engine's model has accumulated
+/// since `EngineSnapshot::retained_since`, across engine restarts and
+/// dashboard restarts (`engines::retention`): every total, every mean,
+/// percentile, goodput and histogram derived from the engine's counters, and
+/// the running averages of the rates. Each field says which it is where
+/// that is not plain from its name.
 #[derive(Clone, Debug, serde::Serialize, Default)]
 pub struct EngineMetrics {
+    /// Live: generation tokens per second since the last poll.
     pub tokens_per_sec: Option<f64>,
+    /// Retained: the running mean of `tokens_per_sec` over the polls with
+    /// throughput.
     pub avg_tokens_per_sec: Option<f64>,
     pub per_request_tps: Option<f64>,
     pub ttft_ms: Option<f64>,
@@ -324,6 +341,10 @@ pub struct EngineMetrics {
     pub queued_requests: Option<u64>,
     pub kv_cache_percent: Option<f64>,
     pub kv_cache_is_estimated: bool,
+    /// Retained: the requests the engine counted for this model since
+    /// `retained_since`. Not the engine's lifetime count: the requests an
+    /// engine served before the dashboard first saw it, and the warmup
+    /// requests of each engine start, are not in it.
     pub total_requests: Option<u64>,
     // --- New metrics ---
     /// Average end-to-end request latency in milliseconds.
@@ -331,6 +352,7 @@ pub struct EngineMetrics {
     /// Prompt (prefill) token throughput (tokens/sec), computed as rate from counter.
     pub prompt_tokens_per_sec: Option<f64>,
     /// Running average of prompt (prefill) token throughput (tokens/sec).
+    /// Retained, as `avg_tokens_per_sec` is.
     pub avg_prompt_tokens_per_sec: Option<f64>,
     /// Per-request average prompt throughput: prompt_tokens / prefill_time (tokens/sec).
     pub per_request_prompt_tps: Option<f64>,
@@ -343,21 +365,16 @@ pub struct EngineMetrics {
     /// Average inter-token latency during decode in milliseconds
     /// (gap between successive generated tokens).
     pub inter_token_latency_ms: Option<f64>,
-    /// Cumulative count of scheduling preemptions.
+    /// Retained count of scheduling preemptions.
     pub preemptions_total: Option<u64>,
-    /// Prompt (prefill) tokens processed since the warmup baseline: the
-    /// engine's lifetime count while it is still warming, then the tokens
-    /// since the baseline scrape.
+    /// Prompt (prefill) tokens the model has retained.
     pub total_prompt_tokens: Option<u64>,
-    /// Generation (decode) tokens produced since the warmup baseline: the
-    /// engine's lifetime count while it is still warming, then the tokens
-    /// since the baseline scrape. The window every warmup-adjusted figure covers,
-    /// and the weight of the combined inter-token latency (#151).
+    /// Generation (decode) tokens the model has retained. The window every
+    /// retained figure covers, and the weight of the combined inter-token
+    /// latency (#151).
     pub total_generation_tokens: Option<u64>,
-    /// Prefix-cache token queries since the warmup baseline (the engine's
-    /// lifetime count while it is still warming), the volume the hit rate is
-    /// derived from. Warmup-adjusted on vLLM and SGLang; llama.cpp reports
-    /// none.
+    /// Prefix-cache token queries the model has retained, the volume the hit
+    /// rate is derived from. llama.cpp reports none.
     pub prefix_cache_queries_total: Option<u64>,
     /// Average tokens processed per engine iteration step (batch size proxy).
     pub avg_batch_size: Option<f64>,
@@ -394,24 +411,28 @@ pub struct EngineMetrics {
     // configured (vLLM emits `vllm:spec_decode_*` only in that case). When the
     // metrics are absent all six fields are `None`, which the frontend uses to
     // hide the speculative-decoding section entirely.
-    /// Cumulative speculatively-generated (draft) tokens. Raw lifetime counter,
-    /// not warmup-adjusted, so it counts up continuously across the engine's life.
+    /// Retained speculatively-generated (draft) tokens.
     pub spec_decode_draft_tokens_total: Option<u64>,
-    /// Cumulative draft tokens that passed verification. Raw lifetime counter.
+    /// Retained draft tokens that passed verification.
     pub spec_decode_accepted_tokens_total: Option<u64>,
-    /// Cumulative number of speculative-decode draft attempts. Raw lifetime counter.
+    /// Retained number of speculative-decode draft attempts.
     pub spec_decode_drafts_total: Option<u64>,
-    /// Lifetime token acceptance rate (TAR) as a percentage: accepted/draft*100.
+    /// Token acceptance rate (TAR) as a percentage: accepted/draft*100 of
+    /// the retained counters, or the engine's own gauge where it has no
+    /// counters (SGLang), which is live.
     pub spec_decode_acceptance_rate: Option<f64>,
     /// Live (windowed) TAR from per-poll deltas: Δaccepted/Δdraft*100. Fluctuates
     /// with recent traffic; `None` during warmup and on the first reading.
     pub spec_decode_acceptance_rate_live: Option<f64>,
     /// Mean accepted tokens per draft attempt: accepted/drafts (acceptance length).
     pub spec_decode_mean_acceptance_length: Option<f64>,
-    /// True while the engine is still in warmup — histogram-derived fields
-    /// (averages, percentiles, goodput, rates) are intentionally `None` so the
-    /// first slow inference does not pollute steady-state metrics. See
-    /// `engines::warmup` for the state machine.
+    /// True while the engine is still in warmup: its first requests since it
+    /// started are not counted, so the first slow inference does not pollute
+    /// steady-state metrics. The rates between two polls are `None`
+    /// meanwhile, and the retained totals stand still. The means,
+    /// percentiles and goodput show what the model retained, and are `None`
+    /// only while it has retained nothing yet. See `engines::warmup` for the
+    /// state machine.
     pub warming_up: bool,
 }
 
@@ -547,6 +568,13 @@ pub struct EngineSnapshot {
     /// `metrics_off` is. Always serialized, `null` included.
     pub metrics_error: Option<MetricsError>,
     pub metrics: Option<EngineMetrics>,
+    /// When the retention of this engine's model began, in seconds since the
+    /// Unix epoch: when the dashboard first saw the model on this endpoint,
+    /// or when it was last reset (`DELETE /api/retention`). Every retained
+    /// field of `metrics` counts from here. `None` for an
+    /// engine nothing is retained for, which is one that reports no metrics.
+    /// Always serialized, `null` included.
+    pub retained_since: Option<u64>,
     pub recent_requests: Vec<RecentRequest>,
     pub deployment_mode: DeploymentMode,
     /// Indexes of the GPU(s) this engine was observed running on, derived by
@@ -625,7 +653,10 @@ pub trait EngineAdapter: Send + Sync {
     async fn refresh_loaded_models(&self) {}
     async fn health_check(&self) -> EngineStatus;
     async fn get_model_info(&self) -> ModelResolution;
-    async fn get_metrics(&self) -> Option<EngineMetrics>;
+    /// Scrape the engine. The adapter folds what the engine counts up into
+    /// `retained`, and reads every cumulative figure off what the model has
+    /// retained there; gauges and per-poll rates are the engine's own.
+    async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics>;
 }
 
 // ---------------------------------------------------------------------------
@@ -669,9 +700,12 @@ pub struct EngineState {
     pub container_id: Option<String>,
     /// Where the models' HF avatars are read from.
     pub avatars: Arc<model_info::AvatarCache>,
+    retention: Arc<Retention>,
 }
 
 impl EngineState {
+    /// An engine whose retention lasts as long as this state does, until
+    /// `retained_in` hands it the dashboard's.
     pub fn new(adapter: Box<dyn EngineAdapter>, deployment_mode: DeploymentMode) -> Self {
         Self {
             adapter,
@@ -687,7 +721,14 @@ impl EngineState {
             pids: Vec::new(),
             container_id: None,
             avatars: Arc::clone(&model_info::HF_AVATARS),
+            retention: Retention::in_memory(),
         }
+    }
+
+    /// This engine, keeping what its model counts in `retention`.
+    pub fn retained_in(mut self, retention: Arc<Retention>) -> Self {
+        self.retention = retention;
+        self
     }
 
     /// Whether `/v1/models` should be hit on this poll tick. Returns `true`
@@ -809,6 +850,7 @@ impl EngineState {
             metrics_off,
             metrics_error,
             metrics,
+            retained_since: None,
             recent_requests: Vec::new(),
             deployment_mode: self.deployment_mode.clone(),
             gpu_indexes: Vec::new(),
@@ -840,11 +882,19 @@ impl EngineState {
         }
         let model = self.cached_model.clone();
 
+        let retained = self.retention.scope(
+            self.adapter.engine_type(),
+            self.adapter.endpoint(),
+            model.as_ref().map(|m| m.name.as_str()),
+        );
         let metrics = if success {
-            self.adapter.get_metrics().await
+            self.adapter.get_metrics(&retained).await
         } else {
             None
         };
+        if retained.engine_restarted() {
+            self.invalidate_model_cache();
+        }
 
         // What an engine serving several models has loaded changes from one
         // tick to the next, so it is re-read on every tick the engine answers;
@@ -854,6 +904,7 @@ impl EngineState {
         }
 
         let mut snapshot = self.snapshot(status, model, metrics);
+        snapshot.retained_since = retained.since();
         // Read from the cache only: a lookup it starts lands on a later poll.
         let avatar = |org: &Option<String>| org.as_deref().and_then(|o| self.avatars.avatar(o));
         if let Some(model) = snapshot.model.as_mut() {
@@ -1124,6 +1175,7 @@ fn seed_engines(
     overrides: &[EngineOverride],
     client: &reqwest::Client,
     demo_start: Option<Instant>,
+    retention: &Arc<Retention>,
 ) -> (EngineMap, std::collections::HashSet<EngineKey>) {
     let adapters = match demo_start {
         Some(start) => {
@@ -1160,7 +1212,8 @@ fn seed_engines(
     for adapter in adapters {
         let key = (adapter.engine_type(), adapter.endpoint().to_string());
         pinned.insert(key.clone());
-        engine_map.insert(key, EngineState::new(adapter, DeploymentMode::Native));
+        let state = EngineState::new(adapter, DeploymentMode::Native);
+        engine_map.insert(key, state.retained_in(Arc::clone(retention)));
     }
     (engine_map, pinned)
 }
@@ -1177,11 +1230,16 @@ fn seed_engines(
 ///    as a safety net (model identity is static for a running engine)
 /// 4. Maintains grace period state (3 failures -> Stopped, 30s -> removed)
 /// 5. Writes current snapshots into the shared `Arc<RwLock<Vec<EngineSnapshot>>>`
+///
+/// What each engine's model counts is kept in `retention`, which outlives
+/// every engine here: one dropped after its grace period and detected again
+/// picks up where its model left off.
 pub async fn engine_collector_loop(
     shared_snapshots: Arc<RwLock<Vec<EngineSnapshot>>>,
     overrides: Vec<EngineOverride>,
     api_keys: ApiKeyResolver,
     demo_start: Option<Instant>,
+    retention: Arc<Retention>,
 ) {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
@@ -1194,7 +1252,7 @@ pub async fn engine_collector_loop(
     let probe_client = detector::probe_client();
 
     let mut sys = sysinfo::System::new();
-    let (mut engine_map, pinned) = seed_engines(&overrides, &client, demo_start);
+    let (mut engine_map, pinned) = seed_engines(&overrides, &client, demo_start, &retention);
     let detect = demo_start.is_none();
 
     let mut detection_interval = tokio::time::interval(Duration::from_secs(5));
@@ -1242,6 +1300,7 @@ pub async fn engine_collector_loop(
                         d.served_model,
                     );
                     EngineState::new(adapter, d.deployment_mode.clone())
+                        .retained_in(Arc::clone(&retention))
                 });
             }
 
@@ -1296,7 +1355,7 @@ mod tests {
         async fn get_model_info(&self) -> ModelResolution {
             ModelResolution::default()
         }
-        async fn get_metrics(&self) -> Option<EngineMetrics> {
+        async fn get_metrics(&self, _retained: &RetentionScope) -> Option<EngineMetrics> {
             None
         }
         fn metrics_launch_flag(&self) -> Option<&'static str> {
@@ -1530,9 +1589,255 @@ mod tests {
                 _ => errored(None, ModelMetadataError::Unavailable),
             }
         }
-        async fn get_metrics(&self) -> Option<EngineMetrics> {
+        async fn get_metrics(&self, _retained: &RetentionScope) -> Option<EngineMetrics> {
             None
         }
+    }
+
+    /// (served model, requests its process has counted), set tick by tick.
+    type Serving = Arc<std::sync::Mutex<(&'static str, u64)>>;
+
+    struct CountingAdapter {
+        serving: Serving,
+    }
+
+    impl CountingAdapter {
+        const REQUESTS: &'static str = "requests_total";
+        const ENDPOINT: &'static str = "http://counting:8000";
+
+        /// An engine on `retention`, and the handle that sets what it serves.
+        fn engine(retention: &Arc<Retention>) -> (EngineState, Serving) {
+            let serving = Serving::default();
+            let adapter = CountingAdapter {
+                serving: serving.clone(),
+            };
+            let state = EngineState::new(Box::new(adapter), DeploymentMode::Native);
+            (state.retained_in(retention.clone()), serving)
+        }
+    }
+
+    #[async_trait]
+    impl EngineAdapter for CountingAdapter {
+        fn engine_type(&self) -> EngineType {
+            EngineType::Vllm
+        }
+        fn endpoint(&self) -> &str {
+            Self::ENDPOINT
+        }
+        fn metric_groups(&self) -> BTreeSet<MetricGroup> {
+            BTreeSet::from([MetricGroup::RequestTotal])
+        }
+        async fn health_check(&self) -> EngineStatus {
+            EngineStatus::Running
+        }
+        async fn get_model_info(&self) -> ModelResolution {
+            resolved(self.serving.lock().unwrap().0)
+        }
+        async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
+            let requests = self.serving.lock().unwrap().1;
+            let scrape = prometheus::ParsedMetrics {
+                counters: [(Self::REQUESTS.to_string(), requests as f64)].into(),
+                ..Default::default()
+            };
+            let warmup = warmup::WarmupTracker::new(0, Self::REQUESTS);
+            let retained = retained.observe(&scrape, &warmup).adjusted;
+            Some(EngineMetrics {
+                total_requests: Some(retained.counters[Self::REQUESTS] as u64),
+                ..EngineMetrics::default()
+            })
+        }
+    }
+
+    /// One poll of `state` with its engine serving `model`, its process at
+    /// `requests` requests: the model the snapshot names and the requests it
+    /// reports.
+    async fn poll_serving(
+        state: &mut EngineState,
+        serving: &Serving,
+        model: &'static str,
+        requests: u64,
+    ) -> (String, u64) {
+        *serving.lock().unwrap() = (model, requests);
+        let snapshot = state.poll().await;
+        (
+            snapshot.model.expect("a model").name,
+            snapshot.metrics.expect("metrics").total_requests.unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_model_swapped_in_keeps_its_own_count_and_the_first_gets_its_back() {
+        let (mut state, serving) = CountingAdapter::engine(&Retention::in_memory());
+        let a = |requests| ("model-a".to_string(), requests);
+        let b = |requests| ("model-b".to_string(), requests);
+
+        assert_eq!(
+            poll_serving(&mut state, &serving, "model-a", 40).await,
+            a(0)
+        );
+        assert_eq!(
+            poll_serving(&mut state, &serving, "model-a", 45).await,
+            a(5)
+        );
+
+        // Model b is up at zero; this poll still names model a.
+        assert_eq!(poll_serving(&mut state, &serving, "model-b", 0).await, a(5));
+        assert_eq!(poll_serving(&mut state, &serving, "model-b", 2).await, b(0));
+        assert_eq!(poll_serving(&mut state, &serving, "model-b", 5).await, b(3));
+
+        // Model a returns.
+        assert_eq!(poll_serving(&mut state, &serving, "model-a", 0).await, b(3));
+        assert_eq!(poll_serving(&mut state, &serving, "model-a", 1).await, a(5));
+        assert_eq!(poll_serving(&mut state, &serving, "model-a", 4).await, a(8));
+    }
+
+    /// A vLLM whose served model and counters a test sets between polls:
+    /// `(model, requests, generated tokens)`. Every request took 100 ms to
+    /// its first token.
+    async fn scripted_vllm(
+        serving: Arc<std::sync::Mutex<(&'static str, u64, u64)>>,
+    ) -> test_server::TestServer {
+        test_server::TestServer::start(move |request| {
+            let (model, requests, tokens) = *serving.lock().unwrap();
+            match request.path.as_str() {
+                "/v1/models" => (200, format!(r#"{{"data":[{{"id":"{model}"}}]}}"#)),
+                "/metrics" => (
+                    200,
+                    format!(
+                        "# TYPE vllm:time_to_first_token_seconds histogram\n\
+                         vllm:time_to_first_token_seconds_bucket{{le=\"+Inf\"}} {requests}\n\
+                         vllm:time_to_first_token_seconds_sum {sum}\n\
+                         vllm:time_to_first_token_seconds_count {requests}\n\
+                         # TYPE vllm:generation_tokens counter\n\
+                         vllm:generation_tokens_total {tokens}\n",
+                        sum = requests as f64 * 0.1,
+                    ),
+                ),
+                _ => (200, String::new()),
+            }
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_swapped_model_counts_apart_and_the_first_returns_to_its_numbers() {
+        let serving = Arc::new(std::sync::Mutex::new(("a", 5, 500)));
+        let server = scripted_vllm(serving.clone()).await;
+        let adapter = create_adapter(
+            EngineType::Vllm,
+            server.url.clone(),
+            reqwest::Client::new(),
+            None,
+            None,
+            None,
+        );
+        let mut state =
+            EngineState::new(adapter, DeploymentMode::Native).retained_in(Retention::in_memory());
+        /// One poll with the engine serving `now`: the model the snapshot
+        /// names, its retained requests and generated tokens, when its
+        /// retention began, and the snapshot's metrics.
+        async fn poll_at(
+            state: &mut EngineState,
+            serving: &std::sync::Mutex<(&'static str, u64, u64)>,
+            now: (&'static str, u64, u64),
+        ) -> (
+            Option<String>,
+            (Option<u64>, Option<u64>),
+            Option<u64>,
+            EngineMetrics,
+        ) {
+            *serving.lock().unwrap() = now;
+            let s = state.poll().await;
+            let m = s.metrics.expect("metrics");
+            (
+                s.model.map(|model| model.name),
+                (m.total_requests, m.total_generation_tokens),
+                s.retained_since,
+                m,
+            )
+        }
+
+        let (name, _, a_since, _) = poll_at(&mut state, &serving, ("a", 5, 500)).await;
+        assert_eq!(name.as_deref(), Some("a"));
+        let a_since = a_since.expect("retention began");
+        poll_at(&mut state, &serving, ("a", 6, 600)).await; // the warmup request
+        let (_, a, _, _) = poll_at(&mut state, &serving, ("a", 16, 1_600)).await;
+        assert_eq!(a, (Some(10), Some(1_000)));
+
+        // The engine restarts serving b; this scrape still runs under a's cached name.
+        let (_, stale, _, _) = poll_at(&mut state, &serving, ("b", 0, 0)).await;
+        assert_eq!(stale, (Some(10), Some(1_000)));
+        // b is named now.
+        let (name, b, b_since, _) = poll_at(&mut state, &serving, ("b", 1, 100)).await;
+        assert_eq!(name.as_deref(), Some("b"));
+        assert_eq!(b, (Some(0), Some(0)), "b starts from zero");
+        assert!(b_since.is_some_and(|since| since >= a_since));
+        poll_at(&mut state, &serving, ("b", 2, 200)).await; // b's warmup request
+        let (_, b, _, _) = poll_at(&mut state, &serving, ("b", 4, 400)).await;
+        assert_eq!(b, (Some(2), Some(200)));
+
+        // Back to a, on a new process. Its first scrape runs under b's name.
+        let (_, stale, _, _) = poll_at(&mut state, &serving, ("a", 0, 0)).await;
+        assert_eq!(stale, (Some(2), Some(200)));
+        // a is named again.
+        let (name, back, since, m) = poll_at(&mut state, &serving, ("a", 1, 50)).await;
+        assert_eq!(name.as_deref(), Some("a"));
+        assert!(m.warming_up);
+        assert_eq!(back, (Some(10), Some(1_000)));
+        assert!(m.ttft_ms.is_some_and(|ms| (ms - 100.0).abs() < 1e-9));
+        assert_eq!(since, Some(a_since), "a's retention did not restart");
+        poll_at(&mut state, &serving, ("a", 2, 100)).await; // a's warmup request
+        let (_, back, since, _) = poll_at(&mut state, &serving, ("a", 5, 400)).await;
+        assert_eq!(back, (Some(13), Some(1_300)));
+        assert_eq!(since, Some(a_since));
+    }
+
+    #[tokio::test]
+    async fn an_engine_detected_again_carries_its_models_retention_on() {
+        let retention = Retention::in_memory();
+        let (mut state, serving) = CountingAdapter::engine(&retention);
+        poll_serving(&mut state, &serving, "model-a", 40).await;
+        poll_serving(&mut state, &serving, "model-a", 45).await;
+        drop(state);
+
+        let (mut again, serving) = CountingAdapter::engine(&retention);
+        assert_eq!(
+            poll_serving(&mut again, &serving, "model-a", 47).await,
+            ("model-a".to_string(), 7)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_says_when_its_models_retention_began() {
+        let now = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        };
+        // An engine that reports no metrics retains nothing.
+        assert_eq!(state().poll().await.retained_since, None);
+
+        let retention = Retention::in_memory();
+        let (mut state, serving) = CountingAdapter::engine(&retention);
+        let started = now();
+        *serving.lock().unwrap() = ("model-a", 40);
+        let began = state.poll().await.retained_since.expect("retained");
+        assert!((started..=now()).contains(&began), "{began}");
+        assert_eq!(
+            serde_json_value(&state.poll().await)["retained_since"],
+            serde_json::json!(began)
+        );
+        poll_serving(&mut state, &serving, "model-a", 45).await;
+
+        retention
+            .reset(EngineType::Vllm, CountingAdapter::ENDPOINT, Some("model-a"))
+            .await
+            .expect("reset");
+        *serving.lock().unwrap() = ("model-a", 46);
+        let snapshot = state.poll().await;
+        assert!(snapshot.retained_since.expect("retained") >= began);
+        assert_eq!(snapshot.metrics.expect("metrics").total_requests, Some(1));
     }
 
     /// The model fetch waits for Running, whichever adapter is behind it: an
@@ -2362,8 +2667,14 @@ mod tests {
                     "model",
                     "model_metadata_error",
                     "recent_requests",
+                    "retained_since",
                     "status",
                 ],
+                "{engine_type}"
+            );
+            assert_eq!(
+                json["retained_since"],
+                serde_json::Value::Null,
                 "{engine_type}"
             );
             assert_eq!(
@@ -2432,14 +2743,16 @@ mod tests {
 
     #[test]
     fn without_demo_or_overrides_nothing_is_seeded() {
-        let (map, pinned) = seed_engines(&[], &reqwest::Client::new(), None);
+        let retention = Retention::in_memory();
+        let (map, pinned) = seed_engines(&[], &reqwest::Client::new(), None, &retention);
         assert!(map.is_empty() && pinned.is_empty());
     }
 
     #[test]
     fn manual_overrides_are_seeded_and_pinned() {
         let overrides = [override_at("http://10.0.0.5:30000")];
-        let (map, pinned) = seed_engines(&overrides, &reqwest::Client::new(), None);
+        let retention = Retention::in_memory();
+        let (map, pinned) = seed_engines(&overrides, &reqwest::Client::new(), None, &retention);
         let want = vec![("SGLang".to_string(), "http://10.0.0.5:30000".to_string())];
         assert_eq!(sorted_keys(map.keys()), want);
         assert_eq!(sorted_keys(pinned.iter()), want);
@@ -2450,8 +2763,12 @@ mod tests {
     #[test]
     fn a_demo_seeds_only_its_engines_pinned() {
         for overrides in [vec![], vec![override_at("http://10.0.0.5:30000")]] {
-            let (map, pinned) =
-                seed_engines(&overrides, &reqwest::Client::new(), Some(Instant::now()));
+            let (map, pinned) = seed_engines(
+                &overrides,
+                &reqwest::Client::new(),
+                Some(Instant::now()),
+                &Retention::in_memory(),
+            );
             assert_eq!(sorted_keys(map.keys()), demo_keys());
             assert_eq!(sorted_keys(pinned.iter()), demo_keys());
         }
@@ -2467,6 +2784,7 @@ mod tests {
             vec![override_at("http://127.0.0.1:1")],
             ApiKeyResolver::default(),
             Some(Instant::now()),
+            Retention::in_memory(),
         ));
         let _ = tokio::time::timeout(Duration::from_millis(500), async {
             while shared.read().await.is_empty() {
@@ -2481,5 +2799,32 @@ mod tests {
             .map(|s| (s.engine_type.clone(), s.endpoint.clone()))
             .collect();
         assert_eq!(sorted_keys(keys.iter()), demo_keys());
+    }
+
+    #[tokio::test]
+    async fn the_demo_engines_retain_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let retention = Retention::open(dir.path(), false).await;
+        let shared = Arc::new(RwLock::new(Vec::new()));
+        let task = tokio::spawn(engine_collector_loop(
+            shared.clone(),
+            Vec::new(),
+            ApiKeyResolver::default(),
+            Some(Instant::now()),
+            retention.clone(),
+        ));
+        let _ = tokio::time::timeout(Duration::from_millis(500), async {
+            while shared.read().await.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        task.abort();
+
+        let snapshots = shared.read().await;
+        assert!(snapshots.iter().any(|s| s.metrics.is_some()));
+        assert!(snapshots.iter().all(|s| s.retained_since.is_none()));
+        retention.flush().await.expect("nothing to store");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

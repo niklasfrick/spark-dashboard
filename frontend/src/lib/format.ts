@@ -455,6 +455,36 @@ export function formatUnloadTime(expiresAt: string | null): string | null {
 }
 
 /**
+ * When a model's retention began (`retained_since`, epoch seconds), as short as
+ * still says it: the clock time on the day it began, then the day and month,
+ * then the date with its year once the year has turned — "14:03", "5 Dec",
+ * "5 Dec 2025", in the viewer's locale and time zone.
+ *
+ * `nowMs` is the newest snapshot's time, not the wall clock.
+ */
+export function formatRetainedSince(sinceSeconds: number, nowMs: number): string {
+  const since = new Date(sinceSeconds * 1000)
+  const now = new Date(nowMs)
+  const sameYear = since.getFullYear() === now.getFullYear()
+  if (sameYear && since.getMonth() === now.getMonth() && since.getDate() === now.getDate()) {
+    return since.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  }
+  return since.toLocaleDateString([], {
+    day: 'numeric',
+    month: 'short',
+    year: sameYear ? undefined : 'numeric',
+  })
+}
+
+/** The same moment with its date and time in full, "5 Dec 2026, 14:03". */
+export function formatRetainedSinceFull(sinceSeconds: number): string {
+  return new Date(sinceSeconds * 1000).toLocaleString([], {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+}
+
+/**
  * Why the model name beside this warning may be wrong, in words an operator
  * can act on. Only the authentication rejection gets one: it is the failure
  * fixed on the dashboard's side (configure a provider API key), and telling

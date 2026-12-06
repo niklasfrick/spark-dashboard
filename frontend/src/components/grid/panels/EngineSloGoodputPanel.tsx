@@ -19,7 +19,7 @@ import type { PanelContentProps } from '../panelRegistry'
  * Goodput is recomputed here from the engine's histogram buckets rather than
  * read off the backend's percentages, so an operator who tightens a threshold
  * sees the number move. The backend's own figure is the fallback for an engine
- * that is not shipping buckets yet — warming up, or with no traffic — so the
+ * that is not shipping buckets yet — a model with nothing retained, or no traffic — so the
  * tiles say something rather than nothing.
  *
  * Thresholds are per model and stored in the browser, which is why the control

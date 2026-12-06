@@ -85,25 +85,10 @@ impl ConfigStore {
     /// new one, never a truncated file that would brick the dashboard for every
     /// viewer at once.
     pub async fn store(&self, bytes: &[u8]) -> io::Result<()> {
-        let tmp = self.path.with_extension(format!("tmp-{}", unique_suffix()));
-
-        match write_and_sync(&tmp, bytes).await {
-            Ok(()) => {}
-            Err(err) => {
-                let _ = tokio::fs::remove_file(&tmp).await;
-                return Err(err);
-            }
-        }
-
-        // Same-directory rename is atomic, so concurrent writers race to be last
-        // rather than corrupting each other. Last-write-wins is the documented
-        // semantic for an instance-scoped configuration with no authentication.
-        if let Err(err) = tokio::fs::rename(&tmp, &self.path).await {
-            let _ = tokio::fs::remove_file(&tmp).await;
-            return Err(err);
-        }
-
-        Ok(())
+        // Concurrent writers race to be last rather than corrupting each other.
+        // Last-write-wins is the documented semantic for an instance-scoped
+        // configuration with no authentication.
+        write_atomically(&self.path, bytes).await
     }
 
     /// Removes the stored document. Deleting an absent document succeeds:
@@ -122,6 +107,23 @@ impl ConfigStore {
     pub fn is_read_only(&self) -> bool {
         self.read_only
     }
+}
+
+/// Replaces the file at `path` with `bytes`. The bytes land in a uniquely
+/// named temporary file beside `path`, are flushed to disk, and are renamed
+/// over it. A same-directory rename is atomic, so a crash mid-write leaves
+/// the old file or the new one, never a truncated one.
+pub(crate) async fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension(format!("tmp-{}", unique_suffix()));
+
+    let written = match write_and_sync(&tmp, bytes).await {
+        Ok(()) => tokio::fs::rename(&tmp, path).await,
+        Err(err) => Err(err),
+    };
+    if written.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+    }
+    written
 }
 
 async fn write_and_sync(path: &Path, bytes: &[u8]) -> io::Result<()> {

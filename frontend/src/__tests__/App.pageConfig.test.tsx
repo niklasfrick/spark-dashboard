@@ -65,6 +65,7 @@ function engine(endpoint: string, model: string, tokensPerSec: number): EngineSn
       avatar_url: null,
     },
     metrics: { tokens_per_sec: tokensPerSec } as EngineMetrics,
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Native',
   }

@@ -12,6 +12,8 @@ import {
   engineIconPath,
   engineModelLabel,
   formatLoadedModelSize,
+  formatRetainedSince,
+  formatRetainedSinceFull,
   formatUnloadTime,
   metricGroupName,
   metricGroupsPhrase,
@@ -258,6 +260,56 @@ describe('formatUnloadTime', () => {
   it('gives nothing for an absent or unreadable time', () => {
     expect(formatUnloadTime(null)).toBeNull()
     expect(formatUnloadTime('not a time')).toBeNull()
+  })
+})
+
+describe('formatRetainedSince', () => {
+  const seconds = (date: Date) => date.getTime() / 1000
+  const clock = (date: Date) =>
+    date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const day = (date: Date) => date.toLocaleDateString([], { day: 'numeric', month: 'short' })
+  const dayOfYear = (date: Date) =>
+    date.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
+
+  it('reads as the clock time on the day retention began', () => {
+    const since = new Date(2026, 11, 5, 0, 5)
+    const now = new Date(2026, 11, 5, 23, 50)
+
+    expect(formatRetainedSince(seconds(since), now.getTime())).toBe(clock(since))
+  })
+
+  it('reads as the date from the next day on, however few hours ago that was', () => {
+    // Fifteen minutes, across midnight.
+    const since = new Date(2026, 11, 4, 23, 55)
+    const now = new Date(2026, 11, 5, 0, 10)
+
+    expect(formatRetainedSince(seconds(since), now.getTime())).toBe(day(since))
+  })
+
+  it('names the year once the year has turned', () => {
+    const since = new Date(2025, 11, 31, 23, 0)
+    const now = new Date(2026, 0, 1, 1, 0)
+
+    const reading = formatRetainedSince(seconds(since), now.getTime())
+    expect(reading).toBe(dayOfYear(since))
+    expect(reading).toContain('2025')
+  })
+
+  it('leaves the year out within it', () => {
+    const since = new Date(2026, 0, 2, 9, 0)
+    const now = new Date(2026, 11, 5, 14, 3)
+
+    const reading = formatRetainedSince(seconds(since), now.getTime())
+    expect(reading).toBe(day(since))
+    expect(reading).not.toContain('2026')
+  })
+
+  it('gives the date and time in full where there is room', () => {
+    const since = new Date(2026, 11, 5, 14, 3)
+
+    const full = formatRetainedSinceFull(seconds(since))
+    expect(full).toBe(since.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))
+    expect(full).toContain('2026')
   })
 })
 

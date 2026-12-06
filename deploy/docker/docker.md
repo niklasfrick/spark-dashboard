@@ -105,6 +105,10 @@ volumes:
   - spark-dashboard-state:/var/lib/spark-dashboard
 ```
 
+The same volume holds `retention.json`, the per-model totals and latency
+figures the dashboard keeps across restarts
+([Per-model retention](../../README.md#per-model-retention)).
+
 `docker compose down && docker compose up -d`, an image upgrade, or a
 `docker compose pull` all keep the saved dashboards. **`docker compose down -v`
 deletes them** — that is the reset button. Inspect or back up the document

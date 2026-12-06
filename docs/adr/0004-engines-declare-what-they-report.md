@@ -123,7 +123,10 @@ SGLang already did. llama.cpp reported its lifetime counters and now counts
 from the baseline it takes on its first scrape, for prompt and generated tokens
 alike. The weight then covers the same window as the latency it weights. Rates
 come from the counter's deltas and do not change. `total_requests` stays a
-lifetime count.
+lifetime count. ([ADR-0005](./0005-cumulative-figures-are-retained-per-model.md)
+overturns this line: `total_requests`, like every other counter-derived figure,
+counts per model from `retained_since`, which puts the request weight on the
+window of the latencies it weights.)
 
 ### Consequences
 

@@ -24,10 +24,10 @@ pub struct ParsedMetrics {
     /// The same counter samples as `counters`, each label series kept apart,
     /// in exposition order — for a counter whose label carries a quantity of
     /// its own (infernix's `batch="N"`), read through `counter_by_label`.
-    /// The warmup baseline subtracts `counters` only and leaves this empty in
-    /// the scrape it adjusts: an adapter that needs a baseline-relative
-    /// figure from per-label values folds them into a `counters` entry
-    /// before the tracker sees the scrape.
+    /// Retention accumulates `counters` only and leaves this empty in the
+    /// scrape it hands back: an adapter that needs a retained figure from
+    /// per-label values folds them into a `counters` entry before the scrape
+    /// is observed.
     pub counter_series: HashMap<String, Vec<GaugeSeries>>,
     /// Histogram bucket data, keyed by the base metric name (without the
     /// `_bucket` suffix). Each entry is a list of `(le, cumulative_count)`
