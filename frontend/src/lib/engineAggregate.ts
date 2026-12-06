@@ -7,7 +7,7 @@ import {
   type MetricGroup,
 } from '@/types/metrics'
 import { contributesGroup, metricGroupOf, type NumericEngineMetric } from './engineMetrics'
-import { LATENCY_GROUPS } from './latencyMode'
+import { LATENCY_GROUPS, type LatencyDimension } from './latencyMode'
 import { NO_MODEL_LOADED } from './format'
 import { modelAvatar, type ProviderLogo } from './providerLogo'
 
@@ -19,10 +19,9 @@ import { modelAvatar, type ProviderLogo } from './providerLogo'
  * that counts no requests (llama.cpp) still enters; one that reports such a
  * group without Throughput cannot.
  */
-export const TOKEN_WEIGHTED_GROUPS: ReadonlySet<MetricGroup> = new Set<MetricGroup>([
-  LATENCY_GROUPS.itl.mean,
-  LATENCY_GROUPS.itl.percentiles,
-])
+export const TOKEN_WEIGHTED_GROUPS: ReadonlySet<MetricGroup> = new Set<MetricGroup>(
+  Object.values(LATENCY_GROUPS.itl),
+)
 
 /**
  * The metric groups whose combined figures are request-weighted means: the
@@ -35,7 +34,7 @@ export const REQUEST_WEIGHTED_GROUPS: ReadonlySet<MetricGroup> = new Set<MetricG
   // Every latency group but the token-weighted ones, so a latency dimension
   // added to LATENCY_GROUPS cannot end up with no inclusion rule.
   ...Object.values(LATENCY_GROUPS)
-    .flatMap(({ mean, percentiles }): MetricGroup[] => [mean, percentiles])
+    .flatMap((statistics): MetricGroup[] => Object.values(statistics))
     .filter((group) => !TOKEN_WEIGHTED_GROUPS.has(group)),
   'QueueTime',
 ])
@@ -87,16 +86,28 @@ export interface GroupCoverage {
   groups: ReadonlyArray<{ group: MetricGroup; included: number }>
 }
 
-/** The coverage of one panel: its groups that at least one engine reports, in the panel's order. */
+/**
+ * The coverage of one panel: its groups that at least one engine reports, in
+ * the panel's order.
+ *
+ * TTFT's tail is a group apart only so that an engine can report TTFT's p50
+ * and p95 without it (ADR-0004). Where it covers as many engines as
+ * `TtftPercentiles`, the two are one figure to the operator, so it is counted
+ * as `TtftPercentiles`, once: the caption reads as it did before the split.
+ */
 export function panelCoverage(
   coverage: AggregateCoverage,
   groups: readonly MetricGroup[],
 ): GroupCoverage {
+  const { included } = coverage
+  const counted = (group: MetricGroup): MetricGroup =>
+    group === 'TtftTail' && included.TtftTail === included.TtftPercentiles
+      ? 'TtftPercentiles'
+      : group
+  const shown = [...new Set(groups.filter((group) => included[group] > 0).map(counted))]
   return {
     running: coverage.running,
-    groups: groups
-      .filter((group) => coverage.included[group] > 0)
-      .map((group) => ({ group, included: coverage.included[group] })),
+    groups: shown.map((group) => ({ group, included: included[group] })),
   }
 }
 
@@ -382,6 +393,21 @@ export function aggregateEngines(engines: readonly EngineSnapshot[]): AggregateS
   const get = <K extends keyof EngineMetrics>(key: K): Array<EngineMetrics[K] | null> =>
     running.map((e) => (includedIn(e, metricGroupOf(key)) ? (e.metrics?.[key] ?? null) : null))
 
+  // A percentiles object is masked by quantile, each by its own group (ADR-0004):
+  // TTFT's p99 is `TtftTail`'s and its p50 and p95 `TtftPercentiles`', as the
+  // backend's `reported_only` splits them. Null for an engine in none of them.
+  const percentilesOf = (dimension: LatencyDimension): Array<LatencyPercentiles | null> =>
+    running.map((e) => {
+      const percentiles = e.metrics?.[`${dimension}_percentiles` as const]
+      const groups = LATENCY_GROUPS[dimension]
+      const quantile = (q: 'p50' | 'p95' | 'p99') =>
+        includedIn(e, groups[q]) ? (percentiles?.[`${q}_ms` as const] ?? null) : null
+      const inAny = [groups.p50, groups.p95, groups.p99].some((group) => includedIn(e, group))
+      return percentiles && inAny
+        ? { p50_ms: quantile('p50'), p95_ms: quantile('p95'), p99_ms: quantile('p99') }
+        : null
+    })
+
   // A latency is weighted by what it is measured per: the inter-token latency
   // by the tokens each engine generated, every other by its requests. A weight
   // is null for an engine that does not report its counter, so it carries
@@ -487,10 +513,10 @@ export function aggregateEngines(engines: readonly EngineSnapshot[]): AggregateS
     kv_cache_is_estimated: get('kv_cache_is_estimated').some((estimated) => estimated === true),
 
     // Tail latency — weighted mean per quantile, weighted like its mean.
-    ttft_percentiles: aggregatePercentiles(get('ttft_percentiles'), weightsOf('ttft_percentiles')),
-    itl_percentiles: aggregatePercentiles(get('itl_percentiles'), weightsOf('itl_percentiles')),
-    e2e_percentiles: aggregatePercentiles(get('e2e_percentiles'), weightsOf('e2e_percentiles')),
-    tpot_percentiles: aggregatePercentiles(get('tpot_percentiles'), weightsOf('tpot_percentiles')),
+    ttft_percentiles: aggregatePercentiles(percentilesOf('ttft'), weightsOf('ttft_percentiles')),
+    itl_percentiles: aggregatePercentiles(percentilesOf('itl'), weightsOf('itl_percentiles')),
+    e2e_percentiles: aggregatePercentiles(percentilesOf('e2e'), weightsOf('e2e_percentiles')),
+    tpot_percentiles: aggregatePercentiles(percentilesOf('tpot'), weightsOf('tpot_percentiles')),
 
     // Goodput — weighted mean like its latency, same caveat as percentiles.
     ttft_goodput_pct: weightedBy('ttft_goodput_pct'),

@@ -237,6 +237,7 @@ const METRIC_GROUP_NAMES: Record<MetricGroup, string> = {
   SpeculativeDecoding: 'speculative decoding',
   TtftMean: 'TTFT mean',
   TtftPercentiles: 'TTFT percentiles',
+  TtftTail: 'TTFT tail',
   E2eMean: 'E2E mean',
   E2ePercentiles: 'E2E percentiles',
   ItlMean: 'ITL mean',
@@ -268,6 +269,7 @@ const PHRASE_FAMILY = {
   SpeculativeDecoding: null,
   TtftMean: 'latency means',
   TtftPercentiles: 'latency percentiles',
+  TtftTail: 'latency percentiles',
   E2eMean: 'latency means',
   E2ePercentiles: 'latency percentiles',
   ItlMean: 'latency means',
@@ -314,6 +316,16 @@ export function notReportedMessage(
  *  data that has yet to arrive. */
 export function notReportedByAnyMessage(groups: readonly MetricGroup[]): string {
   return `No running engine reports ${metricGroupsPhrase(groups)}.`
+}
+
+/** What the SLO Goodput panel says in place of `notReportedMessage` (with an
+ *  engine) or `notReportedByAnyMessage` (without) when TTFT's p50 and p95 are
+ *  reported but no histogram goodput is read off: its groups' phrase, "latency
+ *  percentiles", would deny the two that are (ADR-0004). */
+export function goodputNotReportedMessage(engine: EngineIdentity | null): string {
+  return engine
+    ? `${engineDescription(engine)} does not report SLO goodput.`
+    : 'No running engine reports SLO goodput.'
 }
 
 /** How many engines a panel's combined figures cover, when not all of them:

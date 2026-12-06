@@ -45,8 +45,9 @@ _Avoid_: running model, active model, installed model (installed is not loaded)
 A set of engine metrics an engine reports together or not at all. The groups
 are cut where the panels cut tiles, so that each is all-or-nothing on every
 engine type: throughput, batch size, active requests, request total,
-preemptions, queue time, KV cache, prefix cache, speculative decoding, and each
-latency (TTFT, E2E, ITL, TPOT) as a mean and as percentiles. An engine
+preemptions, queue time, KV cache, prefix cache, speculative decoding, each
+latency (TTFT, E2E, ITL, TPOT) as a mean and as percentiles, and TTFT's tail —
+its p99, histogram buckets and SLO goodput — apart from its p50 and p95. An engine
 **reports** a group or does not, and says which on the metrics contract. A panel
 none of whose groups is reported says so and keeps its grid slot; a tile whose
 group is not reported keeps its slot too and reads "not reported". Neither shows

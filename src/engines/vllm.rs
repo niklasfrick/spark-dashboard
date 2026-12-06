@@ -80,7 +80,7 @@ impl EngineAdapter for VllmAdapter {
         self.http.endpoint()
     }
 
-    /// vLLM reports every one of the seventeen metric groups. Speculative
+    /// vLLM reports every one of the eighteen metric groups. Speculative
     /// decoding included: the group says the engine *can* report it, and the
     /// `spec_decode_*` counters — present only when a draft model is
     /// configured — say whether this one does, which the panel already tells
@@ -438,7 +438,7 @@ mod tests {
     use super::*;
 
     /// vLLM fills every engine panel, so it declares every one of the
-    /// seventeen groups — an operator running it sees no "not reported" tile
+    /// eighteen groups — an operator running it sees no "not reported" tile
     /// or placeholder anywhere.
     #[test]
     fn vllm_reports_every_metric_group() {

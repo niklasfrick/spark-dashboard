@@ -77,7 +77,12 @@ export function reportedMetricGroups(
  * A per-request rate is filed with the latency mean of its phase (prompt rate
  * with TTFT, generation rate with TPOT), because an engine reports it exactly
  * when it reports that mean. The percentiles, goodput and histogram buckets of
- * one dimension all derive from the same histogram, so they share one group.
+ * one dimension all derive from the same histogram, so they share one group —
+ * except TTFT's: its p50 and p95 are `TtftPercentiles`, and its p99, buckets
+ * and goodput `TtftTail`, so an engine can report the first without the rest.
+ * `ttft_percentiles` is filed under the first; its p99 is null on the wire for
+ * an engine that does not report `TtftTail`, and the all-models combination
+ * masks each quantile by its own group (`LATENCY_GROUPS`).
  * The backend mirrors this table in `EngineMetrics::reported_only`.
  */
 export const METRIC_FIELD_GROUP = {
@@ -116,8 +121,8 @@ export const METRIC_FIELD_GROUP = {
   ttft_ms: 'TtftMean',
   per_request_prompt_tps: 'TtftMean',
   ttft_percentiles: 'TtftPercentiles',
-  ttft_buckets: 'TtftPercentiles',
-  ttft_goodput_pct: 'TtftPercentiles',
+  ttft_buckets: 'TtftTail',
+  ttft_goodput_pct: 'TtftTail',
 
   e2e_latency_ms: 'E2eMean',
   e2e_percentiles: 'E2ePercentiles',

@@ -44,25 +44,28 @@ export function pickLatencyValue(
   return percentiles.p99_ms
 }
 
-/** Which of the latency statistics an engine reports (ADR-0004). */
-export interface ReportedLatencyStatistics {
-  /** The latency means group. */
-  means: boolean
-  /** The latency percentiles group. */
-  percentiles: boolean
-}
+/** Which statistics of one latency dimension an engine reports (ADR-0004),
+ *  one flag per latency mode. */
+export type ReportedLatencyStatistics = Readonly<Record<LatencyMode, boolean>>
 
 /**
- * The two metric groups each latency dimension is reported in (ADR-0004): its
- * mean, and its percentiles with the goodput and buckets derived from the same
- * histogram.
+ * The metric group each statistic of each latency dimension is reported in
+ * (ADR-0004): the mean in its own group, and the percentiles in the group of
+ * the histogram they are read off, with its goodput and buckets. TTFT's p99
+ * sits with its histogram in a group of its own, `TtftTail`, so an engine can
+ * report TTFT's p50 and p95 without them.
  */
 export const LATENCY_GROUPS = {
-  ttft: { mean: 'TtftMean', percentiles: 'TtftPercentiles' },
-  e2e: { mean: 'E2eMean', percentiles: 'E2ePercentiles' },
-  itl: { mean: 'ItlMean', percentiles: 'ItlPercentiles' },
-  tpot: { mean: 'TpotMean', percentiles: 'TpotPercentiles' },
-} as const satisfies Record<string, { mean: MetricGroup; percentiles: MetricGroup }>
+  ttft: { avg: 'TtftMean', p50: 'TtftPercentiles', p95: 'TtftPercentiles', p99: 'TtftTail' },
+  e2e: { avg: 'E2eMean', p50: 'E2ePercentiles', p95: 'E2ePercentiles', p99: 'E2ePercentiles' },
+  itl: { avg: 'ItlMean', p50: 'ItlPercentiles', p95: 'ItlPercentiles', p99: 'ItlPercentiles' },
+  tpot: {
+    avg: 'TpotMean',
+    p50: 'TpotPercentiles',
+    p95: 'TpotPercentiles',
+    p99: 'TpotPercentiles',
+  },
+} as const satisfies Record<string, Record<LatencyMode, MetricGroup>>
 
 /** A latency dimension: time to first token, end to end, inter-token, per output token. */
 export type LatencyDimension = keyof typeof LATENCY_GROUPS
@@ -73,27 +76,32 @@ export function reportedLatencyStatistics(
   dimension: LatencyDimension,
   reports: (group: MetricGroup) => boolean,
 ): ReportedLatencyStatistics {
-  const { mean, percentiles } = LATENCY_GROUPS[dimension]
-  return { means: reports(mean), percentiles: reports(percentiles) }
+  const groups = LATENCY_GROUPS[dimension]
+  return {
+    avg: reports(groups.avg),
+    p50: reports(groups.p50),
+    p95: reports(groups.p95),
+    p99: reports(groups.p99),
+  }
 }
 
 /**
  * The statistic a latency panel can actually show in the chosen mode, given
  * what its engine reports — null when it reports none it could.
  *
- * A percentile mode on an engine that reports means but no percentiles falls
+ * A percentile mode on an engine that does not report that percentile falls
  * back to the mean, and the caller **labels it as the mean**: a mean under a
  * percentile heading is exactly how a tail-latency problem gets read as a
  * healthy average. The reverse never happens — the average mode does not borrow
  * a percentile, because a p50 under "avg" would be the same misreading turned
- * around.
+ * around — and neither does one percentile borrow another.
  */
 export function shownLatencyStatistic(
   mode: LatencyMode,
   reported: ReportedLatencyStatistics,
 ): LatencyMode | null {
-  if (mode !== 'avg' && reported.percentiles) return mode
-  return reported.means ? 'avg' : null
+  if (mode !== 'avg' && reported[mode]) return mode
+  return reported.avg ? 'avg' : null
 }
 
 /** Title-friendly label for the active mode. */
