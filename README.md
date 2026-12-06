@@ -4,8 +4,8 @@ Real-time hardware and LLM inference monitoring for Linux systems with NVIDIA
 GPUs. Developed and tested on the NVIDIA DGX Spark, but works on any Linux
 host with NVIDIA drivers — discrete-GPU workstations, DGX boxes, cloud VMs.
 A Rust backend collects GPU, CPU, memory, disk, and network metrics alongside
-vLLM, SGLang, llama.cpp and infernix engine statistics (plus status and loaded models for
-Ollama) and streams them over WebSocket to a React frontend.
+vLLM, SGLang, llama.cpp, infernix and Hibana engine statistics (plus status and loaded
+models for Ollama) and streams them over WebSocket to a React frontend.
 
 ![Stack](https://img.shields.io/badge/Rust-Axum-orange) ![Stack](https://img.shields.io/badge/React_19-TypeScript-blue) ![Stack](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4) ![Stack](https://img.shields.io/badge/Vite_8-646CFF) ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -80,7 +80,7 @@ for details on what each script does.
   (e.g. DGX Spark GB10, GH200)
 - Disk and network I/O throughput
 
-**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp and infernix via Prometheus metrics)
+**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix and Hibana via Prometheus metrics)
 - Tokens per second (generation + prompt)
 - Time to first token, inter-token latency, end-to-end latency, queue time
 - Active/queued requests, batch size
@@ -291,7 +291,7 @@ spark-dashboard service status
       --gpu-index <IDX>       Optional NVML GPU index to monitor [env: SPARK_DASHBOARD_GPU_INDEX]
       --simulate-gpus <N>     Append N fictive GPUs with simulated data (dev aid) [env: SPARK_DASHBOARD_SIMULATE_GPUS]
       --demo                  Run on simulated GPUs, engines and host metrics only (demos, screenshots) [env: SPARK_DASHBOARD_DEMO]
-      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix or ollama [env: SPARK_DASHBOARD_ENGINE]
+      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix, hibana or ollama [env: SPARK_DASHBOARD_ENGINE]
       --engine-url <URL>      Manual engine endpoint (requires --engine) [env: SPARK_DASHBOARD_ENGINE_URL]
       --engine-api-key <KEY>  API key for an endpoint, paired by index with --engine-url [env: SPARK_DASHBOARD_ENGINE_API_KEY]
       --provider-api-key <KEY> Fallback API key for any endpoint [env: SPARK_DASHBOARD_PROVIDER_API_KEY]
@@ -300,8 +300,9 @@ spark-dashboard service status
 
 On multi-GPU hosts, Spark Dashboard monitors all available NVIDIA GPUs by
 default. Use `--gpu-index` to focus on one device. Engines are auto-detected via
-process scan and Docker API (vLLM, SGLang, llama.cpp, infernix and Ollama, on their
-default ports 8000, 30000, 9931 (8080 before llama.cpp v0.7.0), 8080 and 11434).
+process scan and Docker API (vLLM, SGLang, llama.cpp, infernix, Hibana and Ollama, on
+their default ports 8000, 30000, 9931 (8080 before llama.cpp v0.7.0), 8080, one per
+Hibana target from 30001, and 11434).
 A containerized engine is probed on the host network, on the host port that
 publishes its listening port (then on any other port it publishes), or — on a
 bridge or Compose network — on the container's own IP on that network.
@@ -404,6 +405,30 @@ it leaves them out already. For any other architecture, and until the
 dashboard has read it, KV cache utilization stays blank. The model name comes
 from `/v1/models`; the provider avatar appears only when the model is loaded
 from a Hugging Face hub-cache path. infernix has no `--demo` simulator.
+
+Hibana (`hibana serve`) is detected with no configuration: a host process
+running `hibana serve` (or `sharar serve`, its former name) — on its own or
+behind its venv's Python, `python -m hibana`, `uv run` or `sudo` — or a
+container whose command runs it, is found and confirmed as Hibana by its
+`/health` and by `/v1/models` listing a model owned by `hibana`. A container
+only named like Hibana must show `hibana serve` among its processes; the image
+name does not matter. It listens on its `--port`, otherwise on `HIBANA_PORT`
+when the dashboard can read the server's environment, otherwise on its
+target's port: 30001 for `27b`, 30004 `flashnext`, 30005 `nemotron`, 30006
+`bolt`, 30007 `inkling` and 30008 `qwen4` (the target named on the command line,
+else by `HIBANA_TARGET`, else `27b`). Its address is `--host`, else
+`HIBANA_HOST`, probed on localhost when it binds every interface. Each of these
+settings is read by its former `SHARAR_` name too. A port set only in Hibana's
+config file is not read: point at such a server with `--engine hibana
+--engine-url http://<host>:<port>`. Tensor-parallel serving (`--tp 2`) is untested; the
+`hibana engine` ranks it starts are not matched on their own. It
+reports throughput, running and queued requests, the request total, and the
+time-to-first-token p50 and p95 Hibana computes over its most recent requests
+(up to 2048). It keeps no TTFT mean and no histogram, so the TTFT tile reads
+"not reported" at the mean and at p99, as do SLO goodput, end-to-end latency,
+inter-token latency, time per output token, queue time, batch size, KV and
+prefix cache, preemptions and speculative decoding. The model name comes from
+`/v1/models`. Hibana has no `--demo` simulator.
 
 Ollama has no metric panels, and unlike SGLang no flag changes that: it exposes
 no server-side metrics at all. The dashboard still shows the engine's status,
@@ -740,6 +765,7 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │       ├── detector.rs         Process scan + Docker discovery
 │       ├── vllm.rs             vLLM adapter (Prometheus parsing)
 │       ├── infernix.rs         infernix adapter (Prometheus parsing)
+│       ├── hibana.rs           Hibana adapter (Prometheus parsing)
 │       └── prometheus.rs       Prometheus text-format parser
 ├── frontend/
 │   └── src/
