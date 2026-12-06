@@ -78,6 +78,7 @@ fn default_port(engine_type: &EngineType) -> u16 {
         EngineType::Ollama => super::ollama::DEFAULT_PORT,
         EngineType::LlamaCpp => llamacpp::default_ports(&DeploymentMode::Native)[0],
         EngineType::Infernix => super::infernix::DEFAULT_PORT,
+        EngineType::Hibana => super::hibana::DEFAULT_PORT,
     }
 }
 
@@ -530,9 +531,96 @@ fn is_infernix_serve(args: &[&str]) -> bool {
         .is_some_and(|program| is_infernix_serve_program(program))
 }
 
+/// Whether `arg` is Hibana's command-line program by any path: `hibana`, or
+/// `sharar`, its former name, which v0.3.0 still installs. Token-exact.
+fn is_hibana_program(arg: &str) -> bool {
+    matches!(
+        arg.rsplit(&['/', '\\'][..]).next(),
+        Some("hibana" | "sharar")
+    )
+}
+
+/// Where Hibana's server is among a command's words: the first
+/// `hibana serve` (or `sharar serve`), the program by any path with `serve`
+/// right after it. `hibana engine`, which `hibana serve --tp 2` starts once
+/// per rank, is not it: a tensor-parallel rank is out of scope.
+fn hibana_serve_position<S: AsRef<str>>(args: &[S]) -> Option<usize> {
+    args.windows(2)
+        .position(|pair| is_hibana_program(pair[0].as_ref()) && pair[1].as_ref() == "serve")
+}
+
+/// Whether a command line runs Hibana's server: `hibana serve` as the
+/// program itself, or behind a launcher that runs it on this host — its
+/// venv's interpreter (the console script's own shebang, `python -m
+/// hibana`) or `uv run` — and either of those behind `sudo`. Behind anything
+/// else it is not, `sudo` or not: `ssh spark hibana serve` serves on another
+/// host, `docker exec c hibana serve` in a container the Docker scan reads,
+/// and a shell script's argument runs only when the script starts it, as a
+/// process of its own.
+fn is_hibana_server(args: &[&str]) -> bool {
+    let program = args
+        .first()
+        .map(|arg| arg.rsplit('/').next().unwrap_or(arg));
+    match program {
+        Some("sudo") => is_hibana_server(sudo_command(args)),
+        Some(program) if program.starts_with("python") || program == "uv" => {
+            hibana_serve_position(args).is_some()
+        }
+        _ => hibana_serve_position(args) == Some(0),
+    }
+}
+
+/// The command a `sudo` command line runs: its words after `sudo`'s own
+/// options (`-u hibana`, `--user=hibana`, `-E`) and the `NAME=value`
+/// settings it passes on.
+fn sudo_command<'a, 'b>(args: &'a [&'b str]) -> &'a [&'b str] {
+    /// `sudo`'s options that take the next word as their value.
+    const VALUED: [&str; 18] = [
+        "-u",
+        "--user",
+        "-g",
+        "--group",
+        "-C",
+        "--close-from",
+        "-D",
+        "--chdir",
+        "-p",
+        "--prompt",
+        "-r",
+        "--role",
+        "-t",
+        "--type",
+        "-T",
+        "--command-timeout",
+        "-U",
+        "--other-user",
+    ];
+    let setting = |arg: &str| {
+        arg.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+    };
+    let mut i = 1;
+    while let Some(&arg) = args.get(i) {
+        if arg == "--" {
+            i += 1;
+            break;
+        }
+        if VALUED.contains(&arg) {
+            i += 2;
+        } else if arg.starts_with('-') || setting(arg) {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    args.get(i..).unwrap_or_default()
+}
+
 /// The engine a command line's program is, when the program alone says:
-/// `ollama serve` (`is_ollama_server`), `llama-server` (`is_llama_server`)
-/// or `infernix-serve` (`is_infernix_serve`).
+/// `ollama serve` (`is_ollama_server`), `llama-server` (`is_llama_server`),
+/// `infernix-serve` (`is_infernix_serve`) or `hibana serve`
+/// (`is_hibana_server`).
 fn engine_of_program(args: &[&str]) -> Option<EngineType> {
     if is_ollama_server(args) {
         Some(EngineType::Ollama)
@@ -540,6 +628,8 @@ fn engine_of_program(args: &[&str]) -> Option<EngineType> {
         Some(EngineType::LlamaCpp)
     } else if is_infernix_serve(args) {
         Some(EngineType::Infernix)
+    } else if is_hibana_server(args) {
+        Some(EngineType::Hibana)
     } else {
         None
     }
@@ -547,7 +637,8 @@ fn engine_of_program(args: &[&str]) -> Option<EngineType> {
 
 /// Which engine a command line runs, if any. Ollama's server is told by its
 /// program and subcommand together (`is_ollama_server`), llama.cpp's and
-/// infernix's by their program (`is_llama_server`, `is_infernix_serve`);
+/// infernix's by their program (`is_llama_server`, `is_infernix_serve`),
+/// Hibana's by its program and `serve` (`is_hibana_server`);
 /// otherwise the first argument that names an engine's server decides. The
 /// program comes before its arguments, so a path or flag value that happens
 /// to name the other engine — `python3 -m sglang.launch_server
@@ -595,6 +686,9 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::Infernix => {
             infernix_launch(&cmd.split_whitespace().collect::<Vec<_>>()).model_id
         }
+        // `hibana serve inkling` names a target, not a model; `/v1/models`
+        // lists the model.
+        EngineType::Hibana => None,
     }
 }
 
@@ -614,6 +708,7 @@ fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::Infernix => {
             infernix_launch(&cmd.split_whitespace().collect::<Vec<_>>()).hf_repo()
         }
+        EngineType::Hibana => None,
     }
 }
 
@@ -683,13 +778,16 @@ fn is_llamacpp_image(image: &str) -> bool {
 ///      /src/build-native/apps/infernix-serve ...`, the CUDA images'), as
 ///      one more word naming a server: the first of them decides, so
 ///      `vllm serve ... --served-model-name infernix-serve` stays vLLM.
+///      `hibana serve` counts behind a wrapper the same way.
 ///      Failing a launch form, a
 ///      command that mentions exactly one engine anywhere (a shell wrapper's
 ///      quoted `"vllm serve ..."`) still names it.
 ///   3. the **name** is what somebody typed — a weak signal the container's
 ///      processes must confirm. "llama" alone is no llama.cpp name: it is in
 ///      "ollama". An image is never infernix's: it is built locally
-///      (`infernix-deps:local`) and names nothing.
+///      (`infernix-deps:local`) and names nothing. Nor Hibana's: it
+///      publishes none, and a locally built one is named as its builder
+///      likes.
 ///
 /// What stays tied — both engines named and no launch form to decide — goes
 /// to vLLM: no one builds a "vllm-sglang" image on purpose, and the
@@ -723,15 +821,20 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     if let Some(engine_type) = engine_of_program(&words) {
         return class(engine_type, true);
     }
-    // The first word that names a server decides: infernix-serve behind an
-    // entrypoint wrapper is infernix, and a later argument that names
-    // another server cannot make it that one — nor can an argument that
-    // names infernix-serve (a served model name, a model path) make vLLM's
-    // or SGLang's launch infernix.
-    if let Some(engine_type) = words.into_iter().find_map(|word| {
-        is_infernix_serve_program(word)
-            .then_some(EngineType::Infernix)
-            .or_else(|| server_named_by(word))
+    // The first word that names a server decides: infernix-serve or
+    // `hibana serve` behind an entrypoint wrapper is that engine, and a later
+    // argument that names another server cannot make it that one — nor can
+    // an argument that names infernix-serve (a served model name, a model
+    // path) make vLLM's or SGLang's launch infernix.
+    let hibana = hibana_serve_position(&words);
+    if let Some(engine_type) = words.iter().enumerate().find_map(|(i, word)| {
+        if is_infernix_serve_program(word) {
+            Some(EngineType::Infernix)
+        } else if hibana == Some(i) {
+            Some(EngineType::Hibana)
+        } else {
+            server_named_by(word)
+        }
     }) {
         return class(engine_type, true);
     }
@@ -760,6 +863,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
         class(EngineType::LlamaCpp, false)
     } else if named("infernix") {
         class(EngineType::Infernix, false)
+    } else if named("hibana") {
+        class(EngineType::Hibana, false)
     } else {
         None
     }
@@ -1372,6 +1477,120 @@ fn infernix_launch<S: AsRef<str>>(args: &[S]) -> InfernixLaunch {
     launch
 }
 
+/// What a `hibana serve` launch says, from its arguments (`hibana/cli.py`):
+/// the target, the one positional argument, and `--host` and `--port`,
+/// either as `--port N` or `--port=N`, the last of a repeated one counting.
+#[derive(Debug, Default, PartialEq)]
+struct HibanaLaunch {
+    /// The target served (`inkling`), by any of its spellings.
+    target: Option<String>,
+    /// `--host`; Hibana's default is the loopback.
+    host: Option<String>,
+    /// `--port`.
+    port: Option<u16>,
+}
+
+/// The `hibana serve` options that take the next word as their value
+/// (`build_parser` in `hibana/cli.py`), so that word is no target.
+const HIBANA_VALUED_FLAGS: [&str; 12] = [
+    "--tp",
+    "--port",
+    "--host",
+    "--context-length",
+    "--max-batch",
+    "--draft",
+    "--proposer",
+    "--spec",
+    "--draft-precision",
+    "--spec-depths",
+    "--accept-default",
+    "--service",
+];
+
+/// A Hibana setting from a server's environment: `HIBANA_<name>`, else its
+/// former name `SHARAR_<name>` (`legacy_names` in
+/// `hibana/launch/settings.py`); an empty value is unset, as Hibana reads it.
+fn hibana_setting(env: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+    env(&format!("HIBANA_{name}"))
+        .or_else(|| env(&format!("SHARAR_{name}")))
+        .filter(|value| !value.is_empty())
+}
+
+impl HibanaLaunch {
+    /// The port it listens on, as Hibana settles it (`resolve` in
+    /// `hibana/launch/settings.py`): `--port`, else `HIBANA_PORT` in its
+    /// environment, else its target's own port — the target from the
+    /// command line, else `HIBANA_TARGET` — else the default target's. Each
+    /// setting is read by its former `SHARAR_` name too. A Hibana config
+    /// file can set either, which no scan reads.
+    fn port(&self, env: impl Fn(&str) -> Option<String>) -> u16 {
+        let target = || {
+            self.target
+                .clone()
+                .or_else(|| hibana_setting(&env, "TARGET"))
+        };
+        self.port
+            .or_else(|| hibana_setting(&env, "PORT")?.trim().parse().ok())
+            .or_else(|| super::hibana::target_port(&target()?))
+            .unwrap_or(super::hibana::DEFAULT_PORT)
+    }
+
+    /// Where it listens: its `--host`, else `HIBANA_HOST`, probed on
+    /// localhost when bound to every interface or the default loopback.
+    fn endpoint(&self, env: impl Fn(&str) -> Option<String>) -> String {
+        let host = self.host.clone().or_else(|| hibana_setting(&env, "HOST"));
+        llamacpp_endpoint(host.as_deref(), self.port(env))
+    }
+}
+
+/// Read a `hibana serve` launch off a command's words: the arguments after
+/// `serve` (`hibana_serve_position`), whatever runs it. The target is the
+/// first target spelled among the words that are neither an option nor an
+/// option's value: `--draft bolt inkling` serves Inkling with a draft
+/// directory named `bolt`.
+fn hibana_launch<S: AsRef<str>>(args: &[S]) -> HibanaLaunch {
+    let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+    let args = match hibana_serve_position(&args) {
+        Some(program) => &args[program + 2..],
+        None => &[][..],
+    };
+    let mut launch = HibanaLaunch::default();
+    let mut i = 0;
+    while i < args.len() {
+        let (flag, inline) = match args[i].split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (args[i], None),
+        };
+        let value = inline.or_else(|| args.get(i + 1).copied());
+        match flag {
+            "--host" => launch.host = value.map(str::to_string),
+            "--port" => launch.port = value.and_then(|v| v.parse().ok()),
+            word if !word.starts_with('-')
+                && launch.target.is_none()
+                && super::hibana::target_port(word).is_some() =>
+            {
+                launch.target = Some(word.to_string());
+            }
+            _ => {}
+        }
+        let valued = inline.is_none() && HIBANA_VALUED_FLAGS.contains(&flag);
+        i += if valued { 2 } else { 1 };
+    }
+    launch
+}
+
+/// The `hibana serve` launch of a container: its own command when that runs
+/// it, else the first of its processes (`docker top`) that does.
+#[cfg(any(target_os = "linux", test))]
+fn hibana_container_launch(command: &str, processes: &[String]) -> HibanaLaunch {
+    std::iter::once(command)
+        .chain(processes.iter().map(String::as_str))
+        .map(|command| command.split_whitespace().collect::<Vec<_>>())
+        .find(|words| hibana_serve_position(words).is_some())
+        .map(|words| hibana_launch(&words))
+        .unwrap_or_default()
+}
+
 // ---------------------------------------------------------------------------
 // Layer 1: Process scan
 // ---------------------------------------------------------------------------
@@ -1446,8 +1665,8 @@ type HostProcess<'a> = (u32, Option<u32>, &'a [OsString]);
 /// server.
 ///
 /// `env_of` reads a variable of a process's environment, which decides
-/// where Ollama and llama.cpp servers listen and, for llama.cpp, the model:
-/// unset, or an environment that cannot be read, leaves the default.
+/// where Ollama, llama.cpp and Hibana servers listen and, for llama.cpp, the
+/// model: unset, or an environment that cannot be read, leaves the default.
 fn engines_from_processes(
     processes: &[HostProcess<'_>],
     env_of: impl Fn(u32, &str) -> std::io::Result<Option<String>>,
@@ -1530,6 +1749,13 @@ fn engines_from_processes(
                 };
                 let hf_repo = launch.hf_repo();
                 (endpoint, Vec::new(), launch.model_id, hf_repo)
+            }
+            EngineType::Hibana => {
+                let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
+                let endpoint =
+                    hibana_launch(&args).endpoint(|name| env_of(pid, name).ok().flatten());
+                // `serve inkling` names a target; `/v1/models` names the model.
+                (endpoint, Vec::new(), None, None)
             }
             EngineType::Vllm | EngineType::Sglang => {
                 let default_endpoint = format!("http://localhost:{}", default_port(&engine_type));
@@ -2062,7 +2288,9 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                 .collect(),
         );
         let env = match engine_type {
-            EngineType::Ollama | EngineType::LlamaCpp => container_env(&docker, container_id).await,
+            EngineType::Ollama | EngineType::LlamaCpp | EngineType::Hibana => {
+                container_env(&docker, container_id).await
+            }
             EngineType::Vllm | EngineType::Sglang | EngineType::Infernix => Vec::new(),
         };
         let env_var = |name: &str| env_var_in(env.iter().map(|e| e.as_bytes()), name);
@@ -2141,7 +2369,14 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             // network's say (`vllm_container_endpoints`): the port that
             // publishes it first, then any other published port.
             let container_cmd = container.command.as_deref().unwrap_or_default();
-            let port = listen_port(&engine_type, container_cmd, &commands);
+            let port = match engine_type {
+                // Hibana's `--port`, else the container's HIBANA_PORT, else
+                // its target's port (`HibanaLaunch::port`).
+                EngineType::Hibana => {
+                    Some(hibana_container_launch(container_cmd, &commands).port(env_var))
+                }
+                _ => listen_port(&engine_type, container_cmd, &commands),
+            };
             let served_model = parse_model_for(&engine_type, container_cmd).or_else(|| {
                 commands
                     .iter()
@@ -2316,6 +2551,9 @@ async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
         // By a `/health` with a JSON `status` and a `/metrics` that is
         // infernix's own (`infernix::identify`).
         EngineType::Infernix => super::infernix::identify(http).await,
+        // By a `/health` that says `ok` and a model `/v1/models` lists as
+        // owned by `hibana` (`hibana::identify`).
+        EngineType::Hibana => super::hibana::identify(http).await,
     }
 }
 
@@ -5563,5 +5801,359 @@ mod tests {
             assert!(!probe_engine(&http, &engine_type).await, "{engine_type:?}");
         }
         assert!(probe_engine(&http, &EngineType::Infernix).await);
+    }
+
+    // -----------------------------------------------------------------------
+    // Hibana
+    // -----------------------------------------------------------------------
+
+    /// A `hibana serve` as `/proc` holds it: the venv's console script run by
+    /// its interpreter, behind no wrapper.
+    const HIBANA_SERVE: &[u8] = include_bytes!("fixtures/hibana_proc_serve.cmdline");
+
+    /// The live server's command line (Hibana v0.3.0), as `ps` showed it.
+    const HIBANA_LIVE: &str = "/home/niklas/hibana-test/hibana/.venv/bin/python \
+                               /home/niklas/hibana-test/hibana/.venv/bin/hibana serve inkling \
+                               --exact --port 18100";
+
+    /// `hibana serve` (or `sharar serve`, its former name) is the server on
+    /// its own and behind what launches it on this host: the venv's
+    /// interpreter, `python -m` and `uv run`, and any of those behind `sudo`
+    /// and its options.
+    #[test]
+    fn hibana_serve_is_the_server_alone_and_behind_a_local_launcher() {
+        assert_eq!(
+            engine_of_process(&cmdline(HIBANA_SERVE)),
+            Some(EngineType::Hibana)
+        );
+        for line in [
+            HIBANA_LIVE,
+            "hibana serve flashnext",
+            "/opt/hibana/.venv/bin/hibana serve",
+            "sharar serve 27b",
+            "python3 -m hibana serve qwen4",
+            "uv run --project /opt/hibana hibana serve",
+            "sudo -u hibana /opt/hibana/.venv/bin/hibana serve",
+            "sudo --user=hibana -E HIBANA_PORT=9000 hibana serve",
+            "sudo -u hibana /opt/hibana/.venv/bin/python -m hibana serve",
+        ] {
+            assert_eq!(
+                engine_of_process(&argv(line)),
+                Some(EngineType::Hibana),
+                "{line}"
+            );
+        }
+    }
+
+    /// What only names `hibana serve` runs no server here, behind `sudo` or
+    /// not: `ssh` serves on another host, `docker exec` in a container the
+    /// Docker scan reads, and a shell script starts the server as a process
+    /// of its own. Nor is any other subcommand the server, or a flag between
+    /// program and `serve`.
+    #[test]
+    fn nothing_else_that_names_hibana_serve_is_the_server() {
+        for line in [
+            "ssh spark hibana serve",
+            "docker exec c hibana serve",
+            "bash /serve.sh /opt/hibana/.venv/bin/hibana serve",
+            "journalctl -u hibana serve",
+            "sudo ssh spark hibana serve",
+            "sudo docker exec c hibana serve",
+            "sudo journalctl -u hibana serve",
+            "sudo -u hibana bash /serve.sh hibana serve",
+            "hibana --help",
+            "hibana chat",
+            "hibana status inkling",
+            "hibana --port 8004 serve",
+            "tail -f /var/log/hibana.log",
+            "vllm serve /models/hibana",
+        ] {
+            assert_ne!(
+                engine_of_process(&argv(line)),
+                Some(EngineType::Hibana),
+                "{line}"
+            );
+        }
+    }
+
+    /// `hibana serve --tp 2` runs one `hibana engine` per rank; tensor-parallel
+    /// serving is out of scope, so a rank is no candidate.
+    #[test]
+    fn hibana_engine_ranks_of_tensor_parallel_serving_are_out_of_scope() {
+        let rank = "/opt/hibana/.venv/bin/python /opt/hibana/.venv/bin/hibana engine \
+                    --target qwen38 --host 127.0.0.1 --port 30001";
+        assert_eq!(engine_of_process(&argv(rank)), None);
+        assert!(scan(&[(5, None, rank)]).is_empty());
+    }
+
+    /// Where a native Hibana is probed: its `--port` (`--port N` or
+    /// `--port=N`, the last counting), else `HIBANA_PORT`, else its target's
+    /// own port — named on the command line or by `HIBANA_TARGET` — else the
+    /// default target's; each setting by its former `SHARAR_` name too, and
+    /// on its `--host`, else `HIBANA_HOST`. It names no model at launch.
+    #[test]
+    fn a_native_hibana_is_probed_on_its_flag_then_env_then_target_port() {
+        let endpoint = |line: &str, vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            let detected = scan_with(&[(9, Some(1), line)], move |pid, name| {
+                assert_eq!(pid, 9);
+                Ok(vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()))
+            });
+            assert_eq!(detected.len(), 1, "{line}");
+            assert_eq!(detected[0].engine_type, EngineType::Hibana);
+            assert_eq!(detected[0].served_model, None);
+            assert_eq!(detected[0].hf_repo, None);
+            detected[0].endpoint.clone()
+        };
+        assert_eq!(endpoint(HIBANA_LIVE, &[]), "http://localhost:18100");
+        assert_eq!(
+            endpoint("hibana serve inkling", &[]),
+            "http://localhost:30007"
+        );
+        assert_eq!(
+            endpoint("hibana serve --fast Flash-Next", &[]),
+            "http://localhost:30004"
+        );
+        assert_eq!(
+            endpoint("hibana serve 27b --port=9000", &[]),
+            "http://localhost:9000"
+        );
+        assert_eq!(
+            endpoint("hibana serve 27b --port 1 --port 2", &[]),
+            "http://localhost:2"
+        );
+        assert_eq!(
+            endpoint("hibana serve inkling", &[("HIBANA_PORT", "31000")]),
+            "http://localhost:31000"
+        );
+        assert_eq!(
+            endpoint(
+                "hibana serve inkling --port 8004",
+                &[("HIBANA_PORT", "31000")]
+            ),
+            "http://localhost:8004"
+        );
+        assert_eq!(
+            endpoint("hibana serve", &[("HIBANA_TARGET", "nemotron")]),
+            "http://localhost:30005"
+        );
+        // The former SHARAR_ names, when the HIBANA_ one is not set.
+        assert_eq!(
+            endpoint("hibana serve inkling", &[("SHARAR_PORT", "31001")]),
+            "http://localhost:31001"
+        );
+        assert_eq!(
+            endpoint(
+                "hibana serve inkling",
+                &[("SHARAR_PORT", "31001"), ("HIBANA_PORT", "31000")]
+            ),
+            "http://localhost:31000"
+        );
+        assert_eq!(
+            endpoint("hibana serve", &[("SHARAR_TARGET", "bolt")]),
+            "http://localhost:30006"
+        );
+        assert_eq!(
+            endpoint(
+                "hibana serve",
+                &[("SHARAR_TARGET", "bolt"), ("HIBANA_TARGET", "qwen4")]
+            ),
+            "http://localhost:30008"
+        );
+        // A value-taking option's value is no target, even one spelled so.
+        assert_eq!(
+            endpoint("hibana serve --draft bolt inkling", &[]),
+            "http://localhost:30007"
+        );
+        assert_eq!(
+            endpoint("hibana serve --draft=bolt inkling", &[]),
+            "http://localhost:30007"
+        );
+        assert_eq!(
+            endpoint("hibana serve --draft bolt", &[]),
+            "http://localhost:30001"
+        );
+        assert_eq!(
+            endpoint("hibana serve --tp 1 --detach --fast qwen4", &[]),
+            "http://localhost:30008"
+        );
+        // HIBANA_HOST binds it like --host, which wins over it.
+        assert_eq!(
+            endpoint("hibana serve inkling", &[("HIBANA_HOST", "192.168.1.5")]),
+            "http://192.168.1.5:30007"
+        );
+        assert_eq!(
+            endpoint("hibana serve inkling", &[("HIBANA_HOST", "0.0.0.0")]),
+            "http://localhost:30007"
+        );
+        assert_eq!(
+            endpoint(
+                "hibana serve inkling --host 10.0.0.2",
+                &[("HIBANA_HOST", "192.168.1.5")]
+            ),
+            "http://10.0.0.2:30007"
+        );
+        assert_eq!(
+            endpoint("hibana serve bolt", &[("HIBANA_TARGET", "nemotron")]),
+            "http://localhost:30006"
+        );
+        assert_eq!(endpoint("hibana serve", &[]), "http://localhost:30001");
+        assert_eq!(
+            endpoint("hibana serve qwen4 --host 192.168.1.5", &[]),
+            "http://192.168.1.5:30008"
+        );
+        // An environment that cannot be read leaves the target's port.
+        let detected = scan(&[(9, None, "hibana serve inkling")]);
+        assert_eq!(detected[0].endpoint, "http://localhost:30007");
+        // The captured launch binds every interface on its --port.
+        let detected = scan_argvs(&[(9, None, cmdline(HIBANA_SERVE))], unreadable);
+        assert_eq!(detected[0].endpoint, "http://localhost:8004");
+    }
+
+    /// A launcher and the server it starts are one engine on one endpoint.
+    #[test]
+    fn a_launcher_and_its_hibana_server_are_one_engine() {
+        let detected = scan(&[
+            (
+                10,
+                Some(1),
+                "sudo -u hibana /opt/hibana/.venv/bin/hibana serve inkling",
+            ),
+            (
+                11,
+                Some(10),
+                "/opt/hibana/.venv/bin/python /opt/hibana/.venv/bin/hibana serve inkling",
+            ),
+        ]);
+        assert_eq!(detected.len(), 1);
+        assert_eq!(detected[0].endpoint, "http://localhost:30007");
+        assert_eq!(detected[0].pids, [10, 11]);
+    }
+
+    /// A container runs Hibana when its command does, behind an entrypoint
+    /// wrapper too; a container only named like Hibana is a candidate its
+    /// processes must confirm. Its image says nothing: Hibana publishes none.
+    #[test]
+    fn hibana_containers_are_told_by_command_then_name() {
+        let class = |names: &[&str], image: &str, command: &str| {
+            classify_container(&strings(names), image, command)
+        };
+        let strong = Some(ContainerClass {
+            engine_type: EngineType::Hibana,
+            strong_signal: true,
+        });
+        assert_eq!(
+            class(
+                &["/x"],
+                "local:dev",
+                "/opt/hibana/.venv/bin/hibana serve flashnext"
+            ),
+            strong
+        );
+        assert_eq!(
+            class(
+                &["/x"],
+                "local:dev",
+                "bash /entrypoint.sh /opt/hibana/.venv/bin/hibana serve inkling"
+            ),
+            strong
+        );
+        assert_eq!(
+            class(
+                &["/hibana-inkling"],
+                "nvcr.io/nvidia/pytorch:25.09-py3",
+                "sleep infinity"
+            ),
+            Some(ContainerClass {
+                engine_type: EngineType::Hibana,
+                strong_signal: false,
+            })
+        );
+        assert_eq!(
+            class(&["/x"], "hibana-flashnext-vision:v1", "bash /serve.sh"),
+            None
+        );
+        assert_eq!(
+            class(
+                &["/x"],
+                "local:dev",
+                "vllm serve Qwen/Qwen3-8B --served-model-name hibana"
+            )
+            .map(|c| c.engine_type),
+            Some(EngineType::Vllm)
+        );
+        assert!(runs_engine(
+            "/opt/hibana/.venv/bin/python /opt/hibana/.venv/bin/hibana serve inkling",
+            &EngineType::Hibana
+        ));
+        let command = "/opt/hibana/.venv/bin/hibana serve inkling";
+        assert_eq!(parse_model_for(&EngineType::Hibana, command), None);
+        assert_eq!(parse_repo_for(&EngineType::Hibana, command), None);
+    }
+
+    /// A container's Hibana listens on its `--port` — on its own command, or
+    /// on the process of its that runs `hibana serve` — else the container's
+    /// `HIBANA_PORT`, else its target's port, else the default target's.
+    #[test]
+    fn a_hibana_container_listens_on_its_flag_then_env_then_target_port() {
+        let process = strings(&[
+            "/bin/bash /serve.sh",
+            "/opt/hibana/.venv/bin/python /opt/hibana/.venv/bin/hibana serve inkling",
+        ]);
+        let none = |_: &str| None;
+        let port_env = |name: &str| (name == "HIBANA_PORT").then(|| "30100".to_string());
+        let launch = hibana_container_launch("bash /serve.sh", &process);
+        assert_eq!(launch.port(none), 30007);
+        assert_eq!(launch.port(port_env), 30100);
+        let flagged = hibana_container_launch("hibana serve inkling --port 8004", &process);
+        assert_eq!(flagged.port(port_env), 8004);
+        assert_eq!(
+            hibana_container_launch("bash /serve.sh", &[]).port(none),
+            super::super::hibana::DEFAULT_PORT
+        );
+        assert_eq!(default_port(&EngineType::Hibana), 30001);
+    }
+
+    /// Hibana answers as itself on both routes: `/health` says `ok` and a
+    /// model `/v1/models` lists is owned by `hibana` (the live server's
+    /// answers). A plain OpenAI server, an unhealthy Hibana and one refusing
+    /// `/v1/models` are not taken.
+    #[tokio::test]
+    async fn the_hibana_probe_needs_its_health_and_its_own_models() {
+        use super::super::test_server::TestServer;
+        const HEALTH: &str = include_str!("fixtures/hibana_health.json");
+        const MODELS: &str = include_str!("fixtures/hibana_v1_models.json");
+        const OPENAI: &str = r#"{"data":[{"id":"gpt-x","owned_by":"openai"}]}"#;
+        const UNAVAILABLE: &str = r#"{"status":"unavailable","uptime_seconds":9.0}"#;
+        for (name, health, models, expected) in [
+            ("the live answers", (200, HEALTH), (200, MODELS), true),
+            ("a plain OpenAI server", (200, HEALTH), (200, OPENAI), false),
+            (
+                "an unhealthy Hibana",
+                (503, UNAVAILABLE),
+                (200, MODELS),
+                false,
+            ),
+            ("refused models", (200, HEALTH), (401, "{}"), false),
+        ] {
+            let server = TestServer::start(move |r| {
+                let (status, body) = match r.path.as_str() {
+                    "/health" => health,
+                    "/v1/models" => models,
+                    _ => (404, ""),
+                };
+                (status, body.to_string())
+            })
+            .await;
+            let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
+            assert_eq!(
+                probe_engine(&http, &EngineType::Hibana).await,
+                expected,
+                "{name}"
+            );
+        }
     }
 }
