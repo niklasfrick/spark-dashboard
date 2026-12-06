@@ -126,7 +126,7 @@ export function fractionLe(
 /**
  * Recompute goodput percentage (0–100) from histogram buckets at a custom
  * threshold in milliseconds. Returns `null` when buckets are unavailable
- * (warmup, no traffic) — the caller should fall back to the backend
+ * (nothing retained yet, no traffic) — the caller should fall back to the backend
  * `*_goodput_pct` field in that case.
  */
 export function recomputeGoodputPct(

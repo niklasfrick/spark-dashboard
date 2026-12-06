@@ -27,6 +27,7 @@ function engine(endpoint: string, model: string | null): EngineSnapshot {
         }
       : null,
     metrics: null,
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Native',
   }

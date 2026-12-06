@@ -42,6 +42,7 @@ function engine(extra: Partial<EngineMetrics> = {}): EngineSnapshot {
       total_generation_tokens: 500_000,
       ...extra,
     } as EngineMetrics,
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Native',
   }

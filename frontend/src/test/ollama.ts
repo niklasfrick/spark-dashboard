@@ -65,6 +65,7 @@ export function ollamaEngine(
     metric_groups: [],
     metrics_off: null,
     metrics: null,
+    retained_since: null,
     recent_requests: [],
     deployment_mode: 'Native',
     gpu_indexes: [],

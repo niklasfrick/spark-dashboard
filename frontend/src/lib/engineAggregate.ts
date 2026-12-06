@@ -480,7 +480,7 @@ export function aggregateEngines(engines: readonly EngineSnapshot[]): AggregateS
       'spec_decode_acceptance_rate',
     ),
     // Live TAR is a per-poll rolling value with no underlying delta exposed
-    // here to re-sum, so we weight each engine's live TAR by its lifetime
+    // here to re-sum, so we weight each engine's live TAR by its retained
     // draft-token volume. This is an approximation: vLLM exposes no windowed
     // draft count, so a long-running high-traffic engine biases the blend even
     // if its current draft rate matches a newer engine. Engines without
