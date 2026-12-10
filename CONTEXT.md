@@ -221,8 +221,22 @@ _Avoid_: range, timespan, zoom
 **Edit mode**:
 The explicit mode in which panels can be dragged, resized, added and removed,
 ended by **Save layout** or **Discard**. Outside it panels are fully interactive
-and never move; inside it live motion freezes.
+and never move; inside it live motion freezes. It works on the **stacked
+column** too, short of dragging and resizing.
 _Avoid_: design mode, unlocked, edit state
+
+**Stacked column**:
+What a page becomes when it is 640 px wide or less, as on a phone: every panel full
+width, one under the other in desktop reading order, scrolling. It is derived
+from the authored geometry, never stored, and widening restores the authored
+arrangement exactly. An edit session there edits that authored arrangement:
+adding (first free slot, as anywhere), removing with Undo, a panel's settings,
+Save and Discard all work, and a session survives crossing the width either
+way. Moving and resizing do not: a drag would author cells in a column nobody
+arranged, so the edit bar says to move and resize on a wider screen. A panel
+added there takes its reading-order turn in the column and is scrolled into
+view.
+_Avoid_: mobile layout, phone layout (there is no second layout), narrow mode
 
 **Palette**:
 The list of every panel type an operator can add, opened in edit mode, under
@@ -321,6 +335,8 @@ dashboard rework (#68, spec #70) and deliberately left out.
 - **Hand-authored mobile layouts.** The narrow-viewport layout is *derived*:
   panels collapse to a single column in desktop reading order, and widening
   restores the authored layout exactly rather than a recompacted approximation.
+  Editing on the **stacked column** edits the desktop arrangement, never a
+  phone-only one.
 - **A panel-count limit separate from the row cap.** A page that cannot fit
   another cell cannot fit another panel; one cap, one explanation.
 - **Alerting, per-panel thresholds, and cost accounting.** See
