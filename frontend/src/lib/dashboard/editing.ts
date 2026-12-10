@@ -226,6 +226,33 @@ export function addPanel(panels: readonly DashboardPanel[], type: PanelType): Ad
 }
 
 /**
+ * Whether the session holds anything the stored page does not: a panel moved,
+ * resized, added, removed, renamed, repointed or given another window.
+ *
+ * Compared by value rather than by identity, so a panel dragged away and back
+ * again leaves the session clean, and discarding it needs no second thought.
+ */
+export function sessionIsDirty(
+  saved: readonly DashboardPanel[],
+  working: readonly DashboardPanel[],
+): boolean {
+  if (saved.length !== working.length) return true
+  const stored = new Map(saved.map((panel) => [panel.id, panel]))
+
+  return working.some((panel) => {
+    const was = stored.get(panel.id)
+    return (
+      !was ||
+      was.type !== panel.type ||
+      was.title !== panel.title ||
+      was.window !== panel.window ||
+      !samePlacement(was.geometry, panel.geometry) ||
+      !sameBinding(was.binding, panel.binding)
+    )
+  })
+}
+
+/**
  * The page without the panel named. There is no undo — discarding the session
  * is the substitute, which is what makes the one-click X on the frame (and the
  * button in the panel's settings) safe: nothing is written until the save.
@@ -315,4 +342,10 @@ function mapPanel(
 
 function samePlacement(a: PanelGeometry, b: PanelGeometry): boolean {
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+}
+
+function sameBinding(a: PanelBinding, b: PanelBinding): boolean {
+  if (a.kind === 'gpu' && b.kind === 'gpu') return a.index === b.index
+  if (a.kind === 'engine' && b.kind === 'engine') return a.endpoint === b.endpoint
+  return a.kind === b.kind && a.kind !== 'gpu' && a.kind !== 'engine'
 }

@@ -99,6 +99,16 @@ async function openPage(fetchMock: FetchMock) {
 const editLayout = () => screen.getByRole('button', { name: 'Edit layout' })
 const saveLayout = () => screen.getByRole('button', { name: 'Save layout' })
 const discard = () => screen.getByRole('button', { name: 'Discard' })
+const discardChanges = () => screen.getByRole('button', { name: 'Discard changes' })
+const keepEditing = () => screen.getByRole('button', { name: 'Keep editing' })
+const discardQuestion = () => screen.queryByRole('group', { name: 'Confirm discard' })
+
+/** Asks the window whether it may unload, as a reload or a closed tab does. */
+function unloadIsHeld(): boolean {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
 
 /** The geometry the grid holds for one panel, as the document would store it. */
 function placement(id: string) {
@@ -189,10 +199,12 @@ describe('saving and discarding a rearranged page', () => {
     await userEvent.click(editLayout())
     act(() => gridSubstitute.moved([{ id: 'mem', x: 0, y: 4, w: 12, h: 4 }]))
     await userEvent.click(discard())
+    await userEvent.click(discardChanges())
 
     expect(configurationWrites(fetchMock)).toEqual([])
     // The page is back to the stored arrangement, panel for panel.
     expect(placement('mem')).toEqual({ x: 6, y: 0, w: 6, h: 4 })
+    expect(editLayout()).toBeInTheDocument()
   })
 
   it('writes nothing while the operator is still dragging', async () => {
@@ -221,6 +233,85 @@ describe('saving and discarding a rearranged page', () => {
 
     await waitFor(() => expect(configurationWrites(fetchMock)).toHaveLength(1))
     expect(savedPanels(fetchMock)[1].geometry).toEqual({ x: 11, y: 7, w: 1, h: 1 })
+  })
+})
+
+describe('discarding a session that holds changes', () => {
+  it('ends an unchanged session in one click', async () => {
+    await openPage(serveConfiguration({ document: storedDocument(twoPanels()) }))
+
+    await userEvent.click(editLayout())
+    await userEvent.click(discard())
+
+    expect(discardQuestion()).not.toBeInTheDocument()
+    expect(editLayout()).toBeInTheDocument()
+  })
+
+  it('asks before throwing a changed session away', async () => {
+    await openPage(serveConfiguration({ document: storedDocument(twoPanels()) }))
+
+    await userEvent.click(editLayout())
+    act(() => gridSubstitute.moved([{ id: 'mem', x: 0, y: 4, w: 12, h: 4 }]))
+    await userEvent.click(discard())
+
+    expect(discardQuestion()).toHaveTextContent('Discard your unsaved changes to this page?')
+    // Still editing, with the change still on the page.
+    expect(saveLayout()).toBeInTheDocument()
+    expect(placement('mem')).toEqual({ x: 0, y: 4, w: 12, h: 4 })
+  })
+
+  it('keeps the session and its changes on "Keep editing"', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
+    await openPage(fetchMock)
+
+    await userEvent.click(editLayout())
+    act(() => gridSubstitute.moved([{ id: 'mem', x: 0, y: 4, w: 12, h: 4 }]))
+    await userEvent.click(discard())
+    await userEvent.click(keepEditing())
+
+    expect(discardQuestion()).not.toBeInTheDocument()
+    expect(discard()).toHaveFocus()
+    expect(saveLayout()).toBeInTheDocument()
+    expect(placement('mem')).toEqual({ x: 0, y: 4, w: 12, h: 4 })
+    expect(configurationWrites(fetchMock)).toEqual([])
+  })
+
+  it('ends in one click again once a change is dragged back', async () => {
+    await openPage(serveConfiguration({ document: storedDocument(twoPanels()) }))
+
+    await userEvent.click(editLayout())
+    act(() => gridSubstitute.moved([{ id: 'mem', x: 0, y: 4, w: 12, h: 4 }]))
+    act(() => gridSubstitute.moved([{ id: 'mem', x: 6, y: 0, w: 6, h: 4 }]))
+    await userEvent.click(discard())
+
+    expect(editLayout()).toBeInTheDocument()
+  })
+
+  it('holds a reload or a closed tab only while the session holds changes', async () => {
+    await openPage(serveConfiguration({ document: storedDocument(twoPanels()) }))
+    expect(unloadIsHeld()).toBe(false)
+
+    await userEvent.click(editLayout())
+    expect(unloadIsHeld()).toBe(false)
+
+    act(() => gridSubstitute.moved([{ id: 'mem', x: 0, y: 4, w: 12, h: 4 }]))
+    expect(unloadIsHeld()).toBe(true)
+
+    await userEvent.click(discard())
+    await userEvent.click(discardChanges())
+    expect(unloadIsHeld()).toBe(false)
+  })
+
+  it('lets the page unload again once the changes are saved', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
+    await openPage(fetchMock)
+
+    await userEvent.click(editLayout())
+    act(() => gridSubstitute.moved([{ id: 'mem', x: 0, y: 4, w: 12, h: 4 }]))
+    await userEvent.click(saveLayout())
+
+    await waitFor(() => expect(editLayout()).toBeInTheDocument())
+    expect(unloadIsHeld()).toBe(false)
   })
 })
 

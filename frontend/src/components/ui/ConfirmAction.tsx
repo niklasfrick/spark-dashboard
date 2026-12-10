@@ -5,6 +5,8 @@ export interface ConfirmActionProps {
   action: string
   /** The danger button's text, when it should read differently from `action`. */
   confirm?: string
+  /** The button that backs out, when "Cancel" would not say what staying means. */
+  cancel?: string
   /** The sentence that names what goes. */
   question: ReactNode
   /** The accessible name of the question, such as "Confirm reset". */
@@ -13,9 +15,17 @@ export interface ConfirmActionProps {
   disabled?: boolean
   /** Focus the button when it first appears, as the first stop of a dialog. */
   autoFocus?: boolean
+  /**
+   * Where it sits. A menu stacks the question over full-width buttons. A bar
+   * keeps it on one line in the edit bar's own small buttons, with the first
+   * button as quiet as its neighbours until it asks.
+   */
+  variant?: Variant
   /** Does it. A promise holds both buttons disabled until it settles. */
   onConfirm: () => void | Promise<unknown>
 }
+
+type Variant = 'menu' | 'bar'
 
 type Step = 'idle' | 'backed-out' | 'asking' | 'acting'
 
@@ -31,10 +41,12 @@ type Step = 'idle' | 'backed-out' | 'asking' | 'acting'
 export function ConfirmAction({
   action,
   confirm = action,
+  cancel = 'Cancel',
   question,
   label,
   disabled = false,
   autoFocus = false,
+  variant = 'menu',
   onConfirm,
 }: ConfirmActionProps) {
   const [step, setStep] = useState<Step>('idle')
@@ -42,7 +54,8 @@ export function ConfirmAction({
   if (step === 'idle' || step === 'backed-out') {
     return (
       <ActionButton
-        tone="danger"
+        variant={variant}
+        tone={variant === 'bar' ? 'normal' : 'danger'}
         disabled={disabled}
         autoFocus={autoFocus || step === 'backed-out'}
         onClick={() => setStep('asking')}
@@ -66,7 +79,7 @@ export function ConfirmAction({
     <div
       role="group"
       aria-label={label}
-      className="flex flex-col gap-1.5"
+      className={variant === 'bar' ? 'flex items-center gap-2' : 'flex flex-col gap-1.5'}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || acting) return
         // Backing out of the question, not closing whatever holds it.
@@ -74,13 +87,31 @@ export function ConfirmAction({
         setStep('backed-out')
       }}
     >
-      <p className="text-[11px] text-zinc-300 leading-snug">{question}</p>
-      <div className="flex gap-1.5">
-        <ActionButton tone="danger" disabled={disabled || acting} onClick={() => void act()}>
+      <p
+        className={
+          variant === 'bar'
+            ? 'text-xs text-zinc-300 whitespace-nowrap'
+            : 'text-[11px] text-zinc-300 leading-snug'
+        }
+      >
+        {question}
+      </p>
+      <div className={variant === 'bar' ? 'flex gap-2' : 'flex gap-1.5'}>
+        <ActionButton
+          variant={variant}
+          tone="danger"
+          disabled={disabled || acting}
+          onClick={() => void act()}
+        >
           {confirm}
         </ActionButton>
-        <ActionButton disabled={acting} autoFocus onClick={() => setStep('backed-out')}>
-          Cancel
+        <ActionButton
+          variant={variant}
+          disabled={acting}
+          autoFocus
+          onClick={() => setStep('backed-out')}
+        >
+          {cancel}
         </ActionButton>
       </div>
     </div>
@@ -92,12 +123,14 @@ function ActionButton({
   disabled,
   autoFocus,
   tone = 'normal',
+  variant,
   onClick,
 }: {
   children: ReactNode
   disabled: boolean
   autoFocus?: boolean
   tone?: 'normal' | 'danger'
+  variant: Variant
   onClick: () => void
 }) {
   return (
@@ -106,7 +139,11 @@ function ActionButton({
       onClick={onClick}
       disabled={disabled}
       autoFocus={autoFocus}
-      className={`flex-1 text-left px-2 py-1.5 rounded text-[11px] border transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-[#76B900]/60 ${
+      className={`${
+        variant === 'bar'
+          ? 'text-[10px] uppercase tracking-wider px-2 py-1 whitespace-nowrap'
+          : 'flex-1 text-left px-2 py-1.5 text-[11px]'
+      } rounded border transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-[#76B900]/60 ${
         disabled
           ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
           : tone === 'danger'
