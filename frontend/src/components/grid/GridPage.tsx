@@ -233,6 +233,14 @@ export function GridPage({
     [editing],
   )
 
+  // The wrapper takes a removed panel off the engine but leaves its element in
+  // the grid, empty and still covering the panel's cells: any panel later moved
+  // there could no longer be clicked there. It keeps the element for a panel
+  // dragged between grids, which this page never does.
+  const onRemoved = useCallback((_event: Event, nodes: GridStackNode[]) => {
+    for (const node of nodes) node.el?.remove()
+  }, [])
+
   const beginMove = useMemo(() => beginGesture('move'), [beginGesture])
   const beginResize = useMemo(() => beginGesture('resize'), [beginGesture])
 
@@ -272,6 +280,7 @@ export function GridPage({
         onDragStop={draggable ? endGesture : undefined}
         onResizeStart={draggable ? beginResize : undefined}
         onResizeStop={draggable ? endGesture : undefined}
+        onRemoved={onRemoved}
       >
         {page.panels.map((panel) => (
           <GridStackItem key={panel.id} id={panel.id} options={panel.geometry}>
