@@ -30,9 +30,8 @@ interface PanelSettingsProps {
  * panel being configured says so in its own frame, which is what ties the two
  * together.
  *
- * Removal lives here rather than as a button on the frame. There is no undo —
- * discarding the session is the substitute — so deleting a panel is worth the
- * second click that opening its settings costs.
+ * Removal is offered here as well as by the X on the frame, and either way the
+ * edit bar can put the last removed panel back.
  *
  * Only the controls that mean something for this panel are shown: a host-wide
  * panel has nothing to pin, and a log tail has no window to cover. A control

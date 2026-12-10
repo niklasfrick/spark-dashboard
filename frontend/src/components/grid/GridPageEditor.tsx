@@ -11,11 +11,13 @@ import {
   removePanel,
   renamePanel,
   repointPanel,
+  restorePanel,
   sessionIsDirty,
   setPanelWindow,
+  type RemovedPanel,
 } from '@/lib/dashboard/editing'
 import { defaultPanelTitle, type PanelType } from '@/lib/dashboard/panels'
-import type { DashboardPage, DashboardPanel } from '@/lib/dashboard/schema'
+import { panelTitle, type DashboardPage, type DashboardPanel } from '@/lib/dashboard/schema'
 import type { TimeWindow } from '@/types/events'
 import { EditModeBar, type Refusal } from './EditModeBar'
 import { EngineRotationControl } from './EngineRotationControl'
@@ -23,18 +25,21 @@ import { PanelSettings } from './PanelSettings'
 import { isNarrow } from './breakpoint'
 import { GridPage, type GridEditing, type PanelChrome } from './GridPage'
 
-/** What the page last had no room for: a drop the grid would not take, or a
- *  panel the palette could not place. */
+/** What the page last had no room for: a drop the grid would not take, a panel
+ *  the palette could not place, or a removed panel Undo could not put back. */
 type RefusedRequest =
   | { kind: 'drop'; panelId: string }
   | { kind: 'add'; type: PanelType }
+  | { kind: 'restore' }
 
 /** An edit session: the page as the operator is changing it, whatever the page
- *  last refused them, and which panel's settings are open. */
+ *  last refused them, which panel's settings are open, and the last panel
+ *  removed, which Undo puts back. */
 interface EditSession {
   panels: DashboardPanel[]
   refused: RefusedRequest | null
   configuringId: string | null
+  removed: RemovedPanel | null
 }
 
 interface GridPageEditorProps {
@@ -66,10 +71,11 @@ interface GridPageEditorProps {
  * experimental layout and one every colleague on this instance loads. Discard
  * asks first only when the session holds changes, and so does a reload.
  *
- * There is no undo. Discarding the session is the substitute — an undo stack
- * over a grid that reflows on collision is far deeper than what it would buy.
- * That makes the one-click X on each frame safe enough to offer: a removal
- * gone wrong costs the session, never the stored page.
+ * There is one step of undo, and only for a removal: the X on each frame is one
+ * click, so the panel it took, with its title, source and window, can be put
+ * back from the edit bar. Anything else is undone by discarding the session.
+ * An undo stack over a grid that reflows on collision is far deeper than what
+ * it would buy.
  */
 export function GridPageEditor({
   page,
@@ -165,22 +171,40 @@ export function GridPageEditor({
   )
 
   const remove = useCallback((panelId: string) => {
-    setSession((current) =>
-      current
-        ? {
-            panels: removePanel(current.panels, panelId),
-            // The settings close with their panel — there is nothing left to
-            // configure — while another panel's stay open.
-            configuringId: current.configuringId === panelId ? null : current.configuringId,
-            // A refusal about the removed panel is no longer about anything;
-            // one about a different panel, or a refused addition, still is.
-            refused:
-              current.refused?.kind === 'drop' && current.refused.panelId === panelId
-                ? null
-                : current.refused,
-          }
-        : current,
-    )
+    setSession((current) => {
+      const index = current ? current.panels.findIndex((panel) => panel.id === panelId) : -1
+      if (!current || index < 0) return current
+
+      return {
+        panels: removePanel(current.panels, panelId),
+        // The settings close with their panel — there is nothing left to
+        // configure — while another panel's stay open.
+        configuringId: current.configuringId === panelId ? null : current.configuringId,
+        // A refusal about the removed panel is no longer about anything; one
+        // about a different panel, or a refused addition, still is. One about
+        // the last Undo is about a panel this removal replaces.
+        refused:
+          (current.refused?.kind === 'drop' && current.refused.panelId === panelId) ||
+          current.refused?.kind === 'restore'
+            ? null
+            : current.refused,
+        // One step: this removal is the one Undo puts back now.
+        removed: { panel: current.panels[index], index },
+      }
+    })
+  }, [])
+
+  const undoRemove = useCallback(() => {
+    setSession((current) => {
+      if (!current?.removed) return current
+      const outcome = restorePanel(current.panels, current.removed)
+
+      // Out of room keeps the removed panel, so Undo works again once the
+      // operator has made space for it.
+      return outcome.status === 'restored'
+        ? { ...current, panels: outcome.panels, removed: null, refused: null }
+        : { ...current, refused: { kind: 'restore' } }
+    })
   }, [])
 
   const chrome = useMemo(
@@ -217,10 +241,16 @@ export function GridPageEditor({
     const request = session?.refused
     if (!request) return null
     if (request.kind === 'add') return { kind: 'add', title: defaultPanelTitle(request.type) }
+    if (request.kind === 'restore') {
+      const removed = session?.removed
+      return removed ? { kind: 'restore', title: panelTitle(removed.panel) } : null
+    }
 
     const title = refusedPanelTitle(shown.panels, request.panelId)
     return title ? { kind: 'drop', title } : null
-  }, [shown, session?.refused])
+  }, [shown, session?.refused, session?.removed])
+
+  const removedTitle = session?.removed ? panelTitle(session.removed.panel) : null
 
   const configured = session?.configuringId
     ? shown.panels.find((panel) => panel.id === session.configuringId)
@@ -254,10 +284,14 @@ export function GridPageEditor({
             saving={saving}
             narrow={narrow}
             refused={refused}
+            removed={removedTitle}
             rotation={<EngineRotationControl />}
             pageConfig={pageConfig}
-            onBegin={() => setSession({ panels: page.panels, refused: null, configuringId: null })}
+            onBegin={() =>
+              setSession({ panels: page.panels, refused: null, configuringId: null, removed: null })
+            }
             onAdd={add}
+            onUndoRemove={undoRemove}
             onSave={() => void save()}
             onDiscard={() => setSession(null)}
           />

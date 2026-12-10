@@ -115,7 +115,8 @@ page is whatever set of panels you choose to put on it.
   freezes while you work, and *Save layout* or *Discard* ends the session.
   Outside it panels are fully interactive and never move
 - **A palette of every metric** — click a type and it lands in the first free
-  slot; in edit mode, click a panel's frame to take it off the page again
+  slot; in edit mode, the X on a panel's frame takes it off the page again, and
+  *Undo* in the edit bar puts the last one removed back
 - **Named pages, each with its own URL** — a training view and an idle health
   view kept side by side rather than one compromise. Point a wall display at a
   page's URL and it returns to that page after a reboot

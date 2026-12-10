@@ -9,6 +9,7 @@ import {
   renamePanel,
   repointPanel,
   requestedCells,
+  restorePanel,
   sessionIsDirty,
   setPanelWindow,
   withPagePanels,
@@ -266,6 +267,63 @@ describe('removing a panel', () => {
     const panels = [panel('a', at(0, 0, 6, 4))]
 
     expect(removePanel(panels, 'ghost')).toBe(panels)
+  })
+})
+
+describe('putting a removed panel back', () => {
+  const restored = (outcome: ReturnType<typeof restorePanel>) => {
+    if (outcome.status !== 'restored') throw new Error(`expected restored, got ${outcome.status}`)
+    return outcome.panels
+  }
+
+  it('returns it to its own cells and its own place in the list', () => {
+    const panels = [panel('a', at(0, 0, 6, 4)), panel('b', at(6, 0, 6, 4)), panel('c', at(0, 4, 12, 4))]
+
+    const back = restored(restorePanel(removePanel(panels, 'b'), { panel: panels[1], index: 1 }))
+
+    expect(back).toEqual(panels)
+    expect(sessionIsDirty(panels, back)).toBe(false)
+  })
+
+  it('keeps its title, binding and window', () => {
+    const pinned: DashboardPanel = {
+      ...panel('a', at(0, 0, 6, 4)),
+      title: 'Node 3 RAM',
+      binding: { kind: 'gpu', index: 1 },
+      window: '15m',
+    }
+
+    const [back] = restored(restorePanel([], { panel: pinned, index: 0 }))
+
+    expect(back).toBe(pinned)
+  })
+
+  it('goes to the first free slot of its size when its own cells are taken', () => {
+    const removed = panel('a', at(0, 0, 6, 4))
+    const newcomer = panel('b', at(0, 0, 6, 4))
+
+    const back = restored(restorePanel([newcomer], { panel: removed, index: 0 }))
+
+    expect(back.map((p) => [p.id, p.geometry])).toEqual([
+      ['a', at(6, 0, 6, 4)],
+      ['b', at(0, 0, 6, 4)],
+    ])
+  })
+
+  it('reports out of room when nothing of its size is free', () => {
+    const removed = panel('a', at(0, 0, 6, 4))
+    const full = [panel('b', at(0, 0, GRID_COLUMNS, GRID_MAX_ROWS))]
+
+    expect(restorePanel(full, { panel: removed, index: 0 })).toEqual({ status: 'out-of-room' })
+  })
+
+  it('takes a fresh id when a panel added since holds its own', () => {
+    const removed = panel('memory', at(0, 0, 6, 4))
+    const added = panel('memory', at(6, 0, 6, 4))
+
+    const back = restored(restorePanel([added], { panel: removed, index: 1 }))
+
+    expect(back.map((p) => p.id)).toEqual(['memory', 'memory-2'])
   })
 })
 

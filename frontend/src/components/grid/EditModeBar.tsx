@@ -10,10 +10,11 @@ import { PanelPalette } from './PanelPalette'
  *
  * A drop and an addition are told apart because the advice differs: a refused
  * drag has somewhere else to go, while a panel that will not fit anywhere needs
- * room made for it first.
+ * room made for it first. A refused Undo needs room too, but made without
+ * removing anything, since another removal would replace the one being undone.
  */
 export interface Refusal {
-  kind: 'drop' | 'add'
+  kind: 'drop' | 'add' | 'restore'
   title: string
 }
 
@@ -32,6 +33,8 @@ interface EditModeBarProps {
   narrow: boolean
   /** What the page would not take, or null when nothing stands refused. */
   refused: Refusal | null
+  /** The title of the last panel removed in this session, which Undo puts back. */
+  removed: string | null
   /**
    * The page-level configuration control, shown beside “Edit layout”. Withheld
    * while a session is open: everything in it writes the document immediately,
@@ -47,6 +50,7 @@ interface EditModeBarProps {
   rotation?: ReactNode
   onBegin: () => void
   onAdd: (type: PanelType) => void
+  onUndoRemove: () => void
   onSave: () => void
   onDiscard: () => void
 }
@@ -69,16 +73,25 @@ export function EditModeBar({
   saving,
   narrow,
   refused,
+  removed,
   pageConfig,
   rotation,
   onBegin,
   onAdd,
+  onUndoRemove,
   onSave,
   onDiscard,
 }: EditModeBarProps) {
   return (
     <div className="shrink-0 flex items-center justify-between gap-3 pb-2 min-h-7">
-      <Status editing={editing} narrow={narrow} readOnly={readOnly} refused={refused} />
+      <Status
+        editing={editing}
+        narrow={narrow}
+        readOnly={readOnly}
+        refused={refused}
+        removed={removed}
+        onUndoRemove={onUndoRemove}
+      />
 
       <div className="flex items-center gap-2">
         {rotation}
@@ -136,7 +149,12 @@ function Status({
   narrow,
   readOnly,
   refused,
-}: Pick<EditModeBarProps, 'editing' | 'narrow' | 'readOnly' | 'refused'>) {
+  removed,
+  onUndoRemove,
+}: Pick<
+  EditModeBarProps,
+  'editing' | 'narrow' | 'readOnly' | 'refused' | 'removed' | 'onUndoRemove'
+>) {
   // The refusal outranks everything else the bar could be saying: it is the
   // answer to what the operator just tried to do. It is an alert rather than a
   // quiet status because the alternative — a panel that slides back, or one
@@ -154,7 +172,27 @@ function Status({
         page is {GRID_MAX_ROWS} rows tall{' '}
         {refused.kind === 'drop'
           ? 'and the panels around it cannot make way — try somewhere else, or make one of them smaller.'
-          : 'and has no free space that size — remove a panel, or make one smaller, and add it again.'}
+          : refused.kind === 'add'
+            ? 'and has no free space that size — remove a panel, or make one smaller, and add it again.'
+            : 'and has no free space that size — make a panel smaller, and undo again.'}
+      </p>
+    )
+  }
+
+  // Next to the refusal, the answer to what the operator just did: a removal
+  // they may not have meant. It stays until the next removal replaces it, or
+  // the session ends, so a removal noticed late can still be taken back.
+  if (removed) {
+    return (
+      <p role="status" className="text-xs text-zinc-400 truncate">
+        Removed “{removed}”.{' '}
+        <button
+          type="button"
+          onClick={onUndoRemove}
+          className="text-zinc-200 underline underline-offset-2 hover:text-white"
+        >
+          Undo
+        </button>
       </p>
     )
   }

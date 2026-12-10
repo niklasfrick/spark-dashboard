@@ -311,7 +311,10 @@ dashboard rework (#68, spec #70) and deliberately left out.
   See [ADR-0002](./docs/adr/0002-configuration-is-an-opaque-document.md).
 - **Undo and redo inside edit mode.** Discarding the edit session is the
   substitute; undo over a grid with collision-driven reflow is disproportionately
-  deep for the benefit.
+  deep for the benefit. The one exception is removing a panel: the edit bar
+  offers a one-step Undo that puts the last removed panel back with its id,
+  title, source and window, on its own cells when they are still free. The next
+  removal, Save and Discard each clear it.
 - **Hand-authored mobile layouts.** The narrow-viewport layout is *derived*:
   panels collapse to a single column in desktop reading order, and widening
   restores the authored layout exactly rather than a recompacted approximation.
