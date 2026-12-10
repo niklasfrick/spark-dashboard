@@ -584,7 +584,7 @@ decoding beneath it; then the GPU row (utilization, temperature, power, clock);
 then the host row (CPU, CPU cores, memory, disk I/O, network). Every panel
 follows the page, and there is no log panel — the log viewer is off by default,
 so place one yourself if you turned it on. Unless you name it, the page is called *Standard*
-(*Standard 2* if that name is taken) and from then on is a page like any other, to
+(*Standard 2*, *Standard 3* and so on if that name or its URL id is taken) and from then on is a page like any other, to
 rearrange, rename or delete. Nothing else changes: existing pages stay as they
 are, and a fresh install still opens on the default preset.
 

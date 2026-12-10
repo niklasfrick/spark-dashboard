@@ -68,7 +68,10 @@ export function addPageFrom(
  * What a new page is called when the operator names nothing: the layout's name
  * for a page from a starting layout, its position for an empty one. Numbered or
  * skipped past when a page already has it, because two identically named tabs
- * are indistinguishable.
+ * are indistinguishable — and also when a page already has the **id** it would
+ * slug to. A page renamed after birth keeps its old id, and an automatic name
+ * that collided with it would get a suffixed id the name does not read as:
+ * "Standard 2" at `/pages/standard-2-2`.
  */
 export function newPageName(
   pages: readonly DashboardPage[],
@@ -222,11 +225,11 @@ export function canRemovePage(document: DashboardDocument): boolean {
  * two identically named tabs are indistinguishable to the operator clicking one.
  */
 function unusedPageName(pages: readonly DashboardPage[]): string {
-  const taken = new Set(pages.map((page) => page.name))
+  const taken = takenNames(pages)
 
   for (let position = pages.length + 1; ; position++) {
     const candidate = `Page ${position}`
-    if (!taken.has(candidate)) return candidate
+    if (!taken(candidate)) return candidate
   }
 }
 
@@ -235,13 +238,24 @@ function unusedPageName(pages: readonly DashboardPage[]): string {
  * that is free — the numbering a second copy of anything gets.
  */
 function unusedNameFrom(pages: readonly DashboardPage[], base: string): string {
-  const taken = new Set(pages.map((page) => page.name))
-  if (!taken.has(base)) return base
+  const taken = takenNames(pages)
+  if (!taken(base)) return base
 
   for (let copy = 2; ; copy++) {
     const candidate = `${base} ${copy}`
-    if (!taken.has(candidate)) return candidate
+    if (!taken(candidate)) return candidate
   }
+}
+
+/**
+ * Whether an automatic name is already spoken for: a tab is called that, or a
+ * page already holds the id it would become, so the new page's id would not
+ * read as its name.
+ */
+function takenNames(pages: readonly DashboardPage[]): (name: string) => boolean {
+  const names = new Set(pages.map((page) => page.name))
+  const ids = new Set(pages.map((page) => page.id))
+  return (name) => names.has(name) || ids.has(idBase(name))
 }
 
 /**
@@ -253,13 +267,18 @@ function unusedNameFrom(pages: readonly DashboardPage[], base: string): string {
  */
 function unusedPageId(pages: readonly DashboardPage[], name: string): string {
   const taken = new Set(pages.map((page) => page.id))
-  // A name of nothing but punctuation slugs to nothing, and every page still
-  // needs an address.
-  const base = pageSlug(name) || 'page'
+  const base = idBase(name)
   if (!taken.has(base)) return base
 
   for (let suffix = 2; ; suffix++) {
     const candidate = `${base}-${suffix}`
     if (!taken.has(candidate)) return candidate
   }
+}
+
+/** The id a name becomes before any suffix. */
+function idBase(name: string): string {
+  // A name of nothing but punctuation slugs to nothing, and every page still
+  // needs an address.
+  return pageSlug(name) || 'page'
 }
