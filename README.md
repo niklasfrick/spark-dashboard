@@ -563,19 +563,22 @@ what is and is not counted.
 
 A configuration holds any number of named **pages** — separate arrangements of
 panels, kept side by side rather than one being chosen permanently. They are
-added from **New page** in the header and switched between from the tabs beside
-it; tabs that do not fit the header move into an overflow menu rather than
+switched between from the tabs in the header and added from the **+** after the
+last tab; tabs that do not fit the header move into an overflow menu rather than
 pushing it out of shape. The page in view is renamed and deleted from its
 **Page config**, beside *Edit layout*.
 
-**New page** offers the **Standard layout** first, then an empty page to fill
-from the palette. The Standard layout is the fixed dashboard from before 0.14,
+The **+** opens **New page**: a name, and what the page starts from — the
+**Standard layout**, chosen already, or an empty page to fill from the palette.
+Enter alone makes a Standard page and opens it. A name typed here also becomes
+the page's URL id, so `/pages/training` stays readable for good; a page named
+later keeps the id it was born with. The Standard layout is the fixed dashboard from before 0.14,
 in its reading order. The engine's identity runs across the top; under it are prefill and
 decode throughput, latency, SLO goodput, requests, and cache with speculative
 decoding beneath it; then the GPU row (utilization, temperature, power, clock);
 then the host row (CPU, CPU cores, memory, disk I/O, network). Every panel
 follows the page, and there is no log panel — the log viewer is off by default,
-so place one yourself if you turned it on. The page is called *Standard*
+so place one yourself if you turned it on. Unless you name it, the page is called *Standard*
 (*Standard 2* if that name is taken) and from then on is a page like any other, to
 rearrange, rename or delete. Nothing else changes: existing pages stay as they
 are, and a fresh install still opens on the default preset.

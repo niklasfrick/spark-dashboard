@@ -241,8 +241,8 @@ state: the document does not exist.
 _Avoid_: default layout, template, seed, factory settings
 
 **Starting layout**:
-A built-in arrangement a new page can start from, offered by **New page** ahead
-of an empty page. Its panels are copied into the page when it is made; from then on
+A built-in arrangement a new page can start from, offered by **New page** (the
+"+" after the last tab) ahead of an empty page, and chosen there by default. Its panels are copied into the page when it is made; from then on
 the page is the operator's like any other, and nothing ties it back to the
 layout. **Standard** — the pre-0.14 fixed dashboard's reading order, every panel
 following — is the only one; pages made while it was called Legacy keep that
