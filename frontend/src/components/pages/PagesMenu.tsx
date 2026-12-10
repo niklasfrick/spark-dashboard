@@ -35,10 +35,9 @@ interface PagesMenuProps {
  * "create a page" is already the deliberate, named request that a save button
  * would only ask the operator to repeat.
  *
- * Reset is two-tiered, and only one tier is destructive. Deleting a page takes
- * that page; resetting takes everything and cannot be undone, so it asks first —
- * in place, because a confirmation the operator has to hunt for in a modal is
- * one they learn to dismiss without reading.
+ * Deleting a page and resetting everything both ask first, in place. Each is
+ * written to the one document every browser on the instance shares, and
+ * neither can be taken back.
  *
  * Naming a page and renaming one are deliberately the same control. A page is
  * created named after its position — or after the starting layout it came from
@@ -128,14 +127,24 @@ export function PagesMenu({
             </div>
           </div>
 
-          <MenuButton
-            disabled={disabled || !canDelete}
-            hint={canDelete ? undefined : 'The dashboard always has at least one page.'}
-            tone="danger"
-            onClick={andClose(onDelete)}
-          >
-            Delete “{page.name}”
-          </MenuButton>
+          <div className="flex flex-col gap-1">
+            <ConfirmAction
+              // Keyed by the page, so a question asked about one page is never
+              // answered for another.
+              key={page.id}
+              action={`Delete “${page.name}”`}
+              confirm="Delete page"
+              question={`${deleteQuestion(page)} This cannot be undone.`}
+              label="Confirm delete"
+              disabled={disabled || !canDelete}
+              onConfirm={andClose(onDelete)}
+            />
+            {!canDelete && (
+              <p className="px-2 text-[10px] text-zinc-600">
+                The dashboard always has at least one page.
+              </p>
+            )}
+          </div>
 
           <div className="h-px bg-white/[0.06]" />
 
@@ -206,16 +215,11 @@ function MenuButton({
   children,
   disabled = false,
   submit = false,
-  tone = 'normal',
-  hint,
   onClick,
 }: {
   children: React.ReactNode
   disabled?: boolean
   submit?: boolean
-  tone?: 'normal' | 'danger'
-  /** Why the button is unavailable, said in the row rather than in a tooltip. */
-  hint?: string
   onClick?: () => void
 }) {
   return (
@@ -227,14 +231,18 @@ function MenuButton({
         className={`w-full text-left px-2 py-1.5 rounded text-[11px] border transition-colors ${
           disabled
             ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
-            : tone === 'danger'
-              ? 'border-red-500/30 text-red-300 hover:bg-red-500/10'
-              : 'border-white/[0.08] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100'
+            : 'border-white/[0.08] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100'
         }`}
       >
         {children}
       </button>
-      {hint && disabled && <p className="mt-1 px-2 text-[10px] text-zinc-600">{hint}</p>}
     </div>
   )
+}
+
+/** What deleting `page` takes, said so the operator can tell it is the page they meant. */
+function deleteQuestion(page: DashboardPage): string {
+  const count = page.panels.length
+  if (count === 0) return `Delete “${page.name}”?`
+  return `Delete “${page.name}” and its ${count} ${count === 1 ? 'panel' : 'panels'}?`
 }

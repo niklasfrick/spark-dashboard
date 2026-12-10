@@ -377,16 +377,63 @@ describe('renaming a page', () => {
 })
 
 describe('deleting a page', () => {
-  it('removes the page and lands on its neighbour', async () => {
+  const confirmDelete = () => within(menu()).getByRole('group', { name: 'Confirm delete' })
+
+  it('asks first, naming the page and what goes with it, and writes nothing yet', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock, '/pages/wall')
 
     await openMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Delete “Wall Display”' }))
 
+    expect(confirmDelete()).toHaveTextContent(
+      'Delete “Wall Display” and its 1 panel? This cannot be undone.',
+    )
+    expect(within(confirmDelete()).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    expect(configurationWrites(fetchMock)).toEqual([])
+    expect(window.location.pathname).toBe('/pages/wall')
+  })
+
+  it('keeps the page and the address when the operator backs out', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages() })
+    await openPage(fetchMock, '/pages/wall')
+
+    await openMenu()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete “Wall Display”' }))
+    await userEvent.click(within(confirmDelete()).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.getByRole('button', { name: 'Delete “Wall Display”' })).toHaveFocus()
+    expect(tabNames()).toEqual(['Watch', 'Wall Display'])
+    expect(window.location.pathname).toBe('/pages/wall')
+    expect(configurationWrites(fetchMock)).toEqual([])
+  })
+
+  it('removes the page once confirmed and lands on its neighbour', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages() })
+    await openPage(fetchMock, '/pages/wall')
+
+    await openMenu()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete “Wall Display”' }))
+    await userEvent.click(within(confirmDelete()).getByRole('button', { name: 'Delete page' }))
+
     await waitFor(() => expect(window.location.pathname).toBe('/pages/watch'))
     expect(tabNames()).toEqual(['Watch'])
     expect(savedPages(fetchMock).map((page) => page.id)).toEqual(['watch'])
+  })
+
+  it('stays where it is when the server refuses the write', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages(), putStatus: 500 })
+    await openPage(fetchMock, '/pages/wall')
+
+    await openMenu()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete “Wall Display”' }))
+    await userEvent.click(within(confirmDelete()).getByRole('button', { name: 'Delete page' }))
+
+    await waitFor(() =>
+      expect(screen.getByText('Saving the dashboard configuration failed.')).toBeInTheDocument(),
+    )
+    expect(window.location.pathname).toBe('/pages/wall')
+    expect(tabNames()).toEqual(['Watch', 'Wall Display'])
   })
 
   it('never takes the last page, which would leave nothing to show', async () => {
