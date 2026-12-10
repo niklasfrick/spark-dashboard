@@ -123,7 +123,9 @@ async function editPage(fetchMock: FetchMock, metrics?: MetricsSnapshot) {
 }
 
 const palette = () => screen.getByRole('region', { name: 'Panel palette' })
-const settings = () => screen.getByRole('region', { name: 'Panel settings' })
+/** The open settings dialog, named for its panel. */
+const settings = () => screen.getByRole('dialog', { name: / settings$/ })
+const noSettings = () => expect(screen.queryByRole('dialog', { name: / settings$/ })).toBeNull()
 const saveLayout = () => screen.getByRole('button', { name: 'Save layout' })
 
 async function openPalette() {
@@ -284,7 +286,7 @@ describe('removing a panel', () => {
 
     expect(screen.queryByRole('region', { name: 'CPU' })).not.toBeInTheDocument()
     // The settings had nothing left to configure and closed with the panel.
-    expect(screen.queryByRole('region', { name: 'Panel settings' })).not.toBeInTheDocument()
+    noSettings()
 
     await saveAndReload(fetchMock)
 
@@ -309,22 +311,74 @@ describe('removing a panel', () => {
 
     expect(screen.queryByRole('button', { name: 'Remove CPU' })).not.toBeInTheDocument()
   })
+})
 
-  it('closes the removed panel’s settings, and leaves another panel’s open', async () => {
+describe('a panel’s settings', () => {
+  const gear = () => screen.getByRole('button', { name: 'Configure CPU' })
+
+  it('open as a dialog named for the panel, with the title field ready to type in', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
+    await editPage(fetchMock)
+    expect(gear()).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(gear()).toHaveAttribute('aria-expanded', 'false')
+
+    await configure('CPU')
+
+    expect(screen.getByRole('dialog', { name: 'CPU settings' })).toBe(settings())
+    expect(gear()).toHaveAttribute('aria-expanded', 'true')
+    expect(within(settings()).getByLabelText('Title')).toHaveFocus()
+    // Outside the panel, so nothing the panel clips can cut it off.
+    expect(screen.getByRole('region', { name: 'CPU' }).contains(settings())).toBe(false)
+  })
+
+  it('close on Done, and the operator goes on from the gear', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
+    await editPage(fetchMock)
+    await configure('CPU')
+    await userEvent.click(within(settings()).getByRole('button', { name: 'Done' }))
+
+    noSettings()
+    expect(gear()).toHaveFocus()
+    expect(gear()).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('close on Escape, and the operator goes on from the gear', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
+    await editPage(fetchMock)
+    await configure('CPU')
+    await userEvent.type(within(settings()).getByLabelText('Title'), 'Load')
+    await userEvent.keyboard('{Escape}')
+
+    noSettings()
+    // Closing is not undoing: what was typed is in the session, gear and all.
+    screen.getByRole('region', { name: 'Load' })
+    expect(screen.getByRole('button', { name: 'Configure Load' })).toHaveFocus()
+  })
+
+  it('close on a click anywhere off them, such as another panel’s X', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
     await addPanelOfType('GPU Power')
-
     await configure('CPU')
     await userEvent.click(screen.getByRole('button', { name: 'Remove GPU Power' }))
 
-    // The removal was of another panel; the open settings are still about a
-    // panel that exists and stay put.
-    expect(screen.getByRole('region', { name: 'Panel settings' })).toBeInTheDocument()
+    noSettings()
+    screen.getByRole('region', { name: 'CPU' })
+  })
 
-    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+  it('are not open again when the next session begins', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
+    await editPage(fetchMock)
+    await configure('CPU')
+    // Discarded from the keyboard, so no pointer went down outside them.
+    screen.getByRole('button', { name: 'Discard' }).focus()
+    await userEvent.keyboard('{Enter}')
+    noSettings()
 
-    expect(screen.queryByRole('region', { name: 'Panel settings' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+
+    noSettings()
+    expect(gear()).toHaveAttribute('aria-expanded', 'false')
   })
 })
 

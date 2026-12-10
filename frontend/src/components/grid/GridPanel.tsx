@@ -1,8 +1,12 @@
 import { Settings2, X } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
+import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
+import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { isKnownPanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
 import { PanelDeviceContext } from './panelDevice'
+import { PanelSettings, type PanelEdits } from './PanelSettings'
 import { renderPanelContent } from './panelRegistry'
 
 /**
@@ -18,25 +22,46 @@ import { renderPanelContent } from './panelRegistry'
  * is noise the operator did not ask for. The header keeps its pointer, because
  * that is where the panel's own settings and removal live; the grid library
  * declines to start a drag on a button, so the two do not fight.
+ *
+ * The gear opens the panel's settings in a dialog beside it, rendered into the
+ * body and placed against the viewport like every popover here: the panel, its
+ * frame and the grid all clip, and a row above the grid would take height from
+ * the grid and resize every panel on the page. Like any popover it closes on
+ * Escape or a pointer anywhere else, which includes the start of a drag.
  */
 export function GridPanel({
   panel,
   editing = false,
-  configuring = false,
-  onConfigure,
-  onRemove,
+  edits,
 }: {
   panel: DashboardPanel
   editing?: boolean
-  /** This panel's settings are the ones open, so its frame says so. */
-  configuring?: boolean
-  onConfigure?: () => void
-  onRemove?: () => void
+  /** What the operator can change from the frame: the settings the gear opens,
+   *  and the X. Absent, the frame offers neither. */
+  edits?: PanelEdits
 }) {
   const title = panelTitle(panel)
   // Reported up by the content, which is the only thing that knows what its
   // binding resolved to — see `panelDevice`.
   const [device, setDevice] = useState<string | null>(null)
+
+  const {
+    open: configuring,
+    setOpen,
+    toggle,
+    containerRef: gearRef,
+    popoverRef,
+  } = useDismissablePopover<HTMLButtonElement>()
+  // The settings belong to the edit session. One ended from the keyboard, with
+  // no pointer going down outside them, must not bring them back with the next.
+  if (configuring && !editing) setOpen(false)
+  useAnchoredPosition(configuring, gearRef, popoverRef)
+
+  /** Done: the operator goes on from the gear they opened the settings with. */
+  const close = () => {
+    setOpen(false)
+    gearRef.current?.focus()
+  }
 
   return (
     <section
@@ -59,34 +84,33 @@ export function GridPanel({
             <span className="text-zinc-600">·</span> {device}
           </span>
         )}
-        {editing && (onConfigure || onRemove) && (
+        {editing && edits && (
           // Inline rather than Tailwind: the hit areas are what the browser
           // test measures, and that project runs no Tailwind build.
           <span style={FRAME_CONTROLS}>
-            {onConfigure && (
-              <button
-                type="button"
-                aria-label={`Configure ${title}`}
-                onClick={onConfigure}
-                style={FRAME_BUTTON}
-                className={`rounded transition-colors ${
-                  configuring ? 'text-[#76B900]' : 'text-zinc-500 hover:text-zinc-200'
-                }`}
-              >
-                <Settings2 aria-hidden="true" className="w-3 h-3" />
-              </button>
-            )}
-            {onRemove && (
-              <button
-                type="button"
-                aria-label={`Remove ${title}`}
-                onClick={onRemove}
-                style={FRAME_BUTTON}
-                className="rounded text-red-500 hover:text-red-400 transition-colors"
-              >
-                <X aria-hidden="true" className="w-3 h-3" />
-              </button>
-            )}
+            <button
+              ref={gearRef}
+              type="button"
+              aria-label={`Configure ${title}`}
+              aria-haspopup="dialog"
+              aria-expanded={configuring}
+              onClick={toggle}
+              style={FRAME_BUTTON}
+              className={`rounded transition-colors ${
+                configuring ? 'text-[#76B900]' : 'text-zinc-500 hover:text-zinc-200'
+              }`}
+            >
+              <Settings2 aria-hidden="true" className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Remove ${title}`}
+              onClick={edits.onRemove}
+              style={FRAME_BUTTON}
+              className="rounded text-red-500 hover:text-red-400 transition-colors"
+            >
+              <X aria-hidden="true" className="w-3 h-3" />
+            </button>
           </span>
         )}
       </div>
@@ -95,6 +119,27 @@ export function GridPanel({
           {renderPanelContent(panel) ?? <PanelPlaceholder type={panel.type} />}
         </PanelDeviceContext.Provider>
       </div>
+
+      {configuring &&
+        edits &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label={`${title} settings`}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') gearRef.current?.focus()
+            }}
+            // Inline: the placement is computed from this box, so its width
+            // must hold anywhere the dialog renders — including the browser
+            // test project, which runs no Tailwind build.
+            style={{ position: 'fixed', width: '16rem' }}
+            className="z-50 rounded-md border border-[#76B900]/30 bg-[#0d0d10]/95 backdrop-blur-sm shadow-xl p-3 text-[11px] text-zinc-200"
+          >
+            <PanelSettings panel={panel} {...edits} onClose={close} />
+          </div>,
+          document.body,
+        )}
     </section>
   )
 }

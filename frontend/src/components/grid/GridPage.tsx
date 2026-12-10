@@ -19,6 +19,7 @@ import { readGeometry, GRID_COLUMNS, GRID_MAX_ROWS, type PanelGeometry } from '@
 import type { DashboardPage } from '@/lib/dashboard/schema'
 import { isNarrow, NARROW_CELL_HEIGHT, SINGLE_COLUMN_BREAKPOINT } from './breakpoint'
 import { GridPanel } from './GridPanel'
+import type { PanelEdits } from './PanelSettings'
 
 /**
  * Row height until the container has been measured. jsdom never measures, so
@@ -70,19 +71,13 @@ export interface GridEditing {
 }
 
 /**
- * The per-panel affordances an open session adds to each frame.
+ * The per-panel affordances an open session adds to each frame: what the
+ * operator can change about the named panel, from its gear and its X.
  *
  * Separate from `GridEditing` on purpose: that object is the grid library's
- * contract and is held stable for the life of the session, while this one
- * changes every time the operator opens another panel's settings.
+ * contract, while this is what each frame offers the operator directly.
  */
-export interface PanelChrome {
-  /** The panel whose settings are open, or null while none are. */
-  configuringId: string | null
-  onConfigure: (panelId: string) => void
-  /** The red X on the frame: take this panel off the page being edited. */
-  onRemove: (panelId: string) => void
-}
+export type PanelChrome = (panelId: string) => PanelEdits
 
 /**
  * One dashboard page as a grid of panels.
@@ -283,9 +278,7 @@ export function GridPage({
             <GridPanel
               panel={panel}
               editing={Boolean(editing)}
-              configuring={chrome?.configuringId === panel.id}
-              onConfigure={chrome && (() => chrome.onConfigure(panel.id))}
-              onRemove={chrome && (() => chrome.onRemove(panel.id))}
+              edits={chrome?.(panel.id)}
             />
           </GridStackItem>
         ))}
