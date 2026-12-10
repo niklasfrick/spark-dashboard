@@ -379,10 +379,13 @@ spark-dashboard --engine infernix --engine-url http://localhost:8000 --engine-ap
 #     SPARK_DASHBOARD_ENGINE_API_KEY=<KEY>
 ```
 
-The URL must be the endpoint detection finds, character for character: the key
-is paired with that exact string, and one that differs (`127.0.0.1` for
-`localhost`) makes two engines of one server, the detected one reading
-"authentication required". A server started without `--host` or bound to
+The URL must name the endpoint detection finds: its scheme, host and port. The
+key is paired with that endpoint, `localhost`, `127.0.0.1` and `[::1]` counting
+as one host, so a key given for `http://127.0.0.1:8000` reaches a server found
+as `http://localhost:8000`. Pinned with `--engine`, such a URL is the server
+detection finds there too, one engine shown at the URL you gave; one naming the
+host otherwise (its LAN address for `localhost`) makes two engines of one
+server. A server started without `--host` or bound to
 `0.0.0.0` or `::`, and a container port published on every interface or on a
 loopback address, is found as `http://localhost:<port>`; a server bound to a
 named address (`--host 127.0.0.1` too) is found as that address. The fallback
