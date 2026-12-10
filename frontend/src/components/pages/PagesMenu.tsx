@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import type { DashboardPage } from '@/lib/dashboard/schema'
 import { STARTING_LAYOUTS, type StartingLayout } from '@/lib/dashboard/startingLayouts'
@@ -138,7 +139,17 @@ export function PagesMenu({
 
           <div className="h-px bg-white/[0.06]" />
 
-          <ResetEverything disabled={disabled} onConfirm={andClose(onResetEverything)} />
+          {/* The reset that takes everything: the stored document is removed,
+              and the default preset, which *is* the absence of the document,
+              comes back. It takes every arrangement on the instance, including
+              colleagues' work. */}
+          <ConfirmAction
+            action="Reset everything"
+            question="Delete every page on this dashboard and go back to the default? This cannot be undone."
+            label="Confirm reset"
+            disabled={disabled}
+            onConfirm={andClose(onResetEverything)}
+          />
         </section>
       )}
     </div>
@@ -188,40 +199,6 @@ function RenameField({
         Rename
       </MenuButton>
     </form>
-  )
-}
-
-/**
- * The reset that takes everything: the stored document is removed, and the
- * default preset — which *is* the absence of the document — comes back.
- *
- * Two clicks, with the second one spelling out what goes. A page delete asks for
- * no confirmation because it takes one page the operator can see; this takes
- * every arrangement on the instance, including colleagues' work.
- */
-function ResetEverything({ disabled, onConfirm }: { disabled: boolean; onConfirm: () => void }) {
-  const [asking, setAsking] = useState(false)
-
-  if (!asking) {
-    return (
-      <MenuButton disabled={disabled} tone="danger" onClick={() => setAsking(true)}>
-        Reset everything
-      </MenuButton>
-    )
-  }
-
-  return (
-    <div className="flex flex-col gap-1.5" role="group" aria-label="Confirm reset">
-      <p className="text-[11px] text-zinc-400 leading-snug">
-        Delete every page on this dashboard and go back to the default? This cannot be undone.
-      </p>
-      <div className="flex gap-1.5">
-        <MenuButton disabled={disabled} tone="danger" onClick={onConfirm}>
-          Reset everything
-        </MenuButton>
-        <MenuButton onClick={() => setAsking(false)}>Cancel</MenuButton>
-      </div>
-    </div>
   )
 }
 

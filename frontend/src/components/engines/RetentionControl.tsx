@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
+import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
@@ -71,11 +72,6 @@ export function RetentionControl({ engine, since }: RetentionControlProps) {
   )
 }
 
-type ResetStep =
-  | { kind: 'idle'; refused: 'read-only' | 'failed' | null }
-  | { kind: 'confirming' }
-  | { kind: 'resetting' }
-
 function RetentionDialog({
   engine,
   full,
@@ -85,14 +81,13 @@ function RetentionDialog({
   full: string
   onReset: () => void
 }) {
-  const [step, setStep] = useState<ResetStep>({ kind: 'idle', refused: null })
+  const [refused, setRefused] = useState<'read-only' | 'failed' | null>(null)
   const whose = `${engine.model?.name ?? 'the unnamed model'} on ${formatEndpoint(engine.endpoint)}`
 
-  const confirm = async () => {
-    setStep({ kind: 'resetting' })
+  const reset = async () => {
     const outcome = await resetRetention(engine)
     if (outcome === 'reset') onReset()
-    else setStep({ kind: 'idle', refused: outcome })
+    else setRefused(outcome)
   }
 
   return (
@@ -106,41 +101,17 @@ function RetentionDialog({
         restarts.
       </p>
 
-      {step.kind === 'idle' && step.refused && <RefusedNotice reason={step.refused} />}
+      {refused && <RefusedNotice reason={refused} />}
 
-      {step.kind === 'idle' ? (
-        <DialogButton
-          tone="danger"
-          disabled={step.refused === 'read-only'}
-          autoFocus
-          onClick={() => setStep({ kind: 'confirming' })}
-        >
-          Reset retained figures
-        </DialogButton>
-      ) : (
-        <div role="group" aria-label="Confirm reset" className="flex flex-col gap-1.5">
-          <p className="text-zinc-300 leading-snug">
-            Reset the retained figures of {whose}? They restart from now, and the figures retained
-            so far cannot be recovered.
-          </p>
-          <div className="flex gap-1.5">
-            <DialogButton
-              tone="danger"
-              disabled={step.kind === 'resetting'}
-              onClick={() => void confirm()}
-            >
-              Reset figures
-            </DialogButton>
-            <DialogButton
-              disabled={step.kind === 'resetting'}
-              autoFocus
-              onClick={() => setStep({ kind: 'idle', refused: null })}
-            >
-              Cancel
-            </DialogButton>
-          </div>
-        </div>
-      )}
+      <ConfirmAction
+        action="Reset retained figures"
+        confirm="Reset figures"
+        question={`Reset the retained figures of ${whose}? They restart from now, and the figures retained so far cannot be recovered.`}
+        label="Confirm reset"
+        disabled={refused === 'read-only'}
+        autoFocus
+        onConfirm={reset}
+      />
     </>
   )
 }
@@ -164,37 +135,5 @@ function RefusedNotice({ reason }: { reason: 'read-only' | 'failed' }) {
     <div role="alert" className={`rounded-md border px-2 py-1.5 leading-snug ${tone}`}>
       <span className="font-semibold">{title}</span> <span className="opacity-80">{detail}</span>
     </div>
-  )
-}
-
-function DialogButton({
-  children,
-  disabled = false,
-  autoFocus = false,
-  tone = 'normal',
-  onClick,
-}: {
-  children: ReactNode
-  disabled?: boolean
-  autoFocus?: boolean
-  tone?: 'normal' | 'danger'
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      autoFocus={autoFocus}
-      className={`flex-1 text-left px-2 py-1.5 rounded text-[11px] border transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-[#76B900]/60 ${
-        disabled
-          ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
-          : tone === 'danger'
-            ? 'border-red-500/30 text-red-300 hover:bg-red-500/10'
-            : 'border-white/[0.08] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100'
-      }`}
-    >
-      {children}
-    </button>
   )
 }
