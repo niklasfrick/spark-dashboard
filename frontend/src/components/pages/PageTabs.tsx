@@ -222,6 +222,7 @@ function OverflowMenu({
       <button
         type="button"
         onClick={toggle}
+        aria-haspopup="true"
         aria-expanded={open}
         style={{ maxWidth: '100%', boxSizing: 'border-box' }}
         className="truncate text-[11px] px-2 py-1 rounded-md border border-white/[0.08] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors whitespace-nowrap"
@@ -294,9 +295,12 @@ function PageLink({
  * `block` is load-bearing, not styling. An inline anchor's vertical padding and
  * border hang outside its line box, so the strip — which clips what does not fit
  * — would cut the bottom off the tab the operator is on.
+ *
+ * The focus ring sits on the tab's border, not outside it, for the same reason:
+ * the strip would clip the side of a ring on the first or last tab.
  */
 function tabClass(active: boolean): string {
-  return `block whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] transition-colors ${
+  return `block whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] transition-colors focus-visible:-outline-offset-1 ${
     active
       ? 'bg-[#76B900]/15 text-[#cfe98a] border border-[#76B900]/30'
       : 'border border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]'

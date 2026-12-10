@@ -123,7 +123,7 @@
      document canvas and theme-color, so the canvas must be that same near-black
      instead of the unused light theme's white. */
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
     }
   body {
     @apply text-foreground;

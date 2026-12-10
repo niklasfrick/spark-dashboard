@@ -1,0 +1,20 @@
+/* The one keyboard-focus ring, on every control in the app.
+
+   `:focus-visible` rather than `:focus`, so a mouse click leaves no ring. Plain
+   CSS rather than a Tailwind class repeated per component, so no control can be
+   added without it, and so the browser test project, which runs no Tailwind
+   build, sees the ring that ships. In the base layer, so a utility on a single
+   element still overrides it. */
+@layer base {
+  /* The colour is on every element, not only the focused one: `transition-colors`
+     animates `outline-color`, and would fade the ring in from any other colour. */
+  * {
+    outline-color: rgb(118 185 0 / 0.6);
+  }
+
+  :focus-visible {
+    outline-style: solid;
+    outline-width: 1px;
+    outline-offset: 0;
+  }
+}

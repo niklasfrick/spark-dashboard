@@ -153,8 +153,13 @@ describe('the page tabs in a real layout engine', () => {
     expect(visible.length).toBeGreaterThan(0)
     expect(visible.length).toBeLessThan(8)
 
+    // The button says it opens something, and whether it is open.
+    expect(overflowButton()!.getAttribute('aria-haspopup')).toBe('true')
+    expect(overflowButton()!.getAttribute('aria-expanded')).toBe('false')
+
     // Nothing is lost: the strip and the menu together are still every page.
     await userEvent.click(overflowButton()!)
+    expect(overflowButton()!.getAttribute('aria-expanded')).toBe('true')
     const hidden = within(await screen.findByRole('list', { name: 'More pages' }))
       .getAllByRole('link')
       .map((tab) => tab.textContent ?? '')

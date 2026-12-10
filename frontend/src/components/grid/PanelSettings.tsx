@@ -83,7 +83,7 @@ export function PanelSettings({
             setDraft(event.target.value)
             onRename(event.target.value)
           }}
-          className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60"
+          className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-600"
         />
       </Field>
 
@@ -145,7 +145,7 @@ function Select({
     <select
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60 cursor-pointer"
+      className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 cursor-pointer"
     >
       {options.map((option) => (
         <option

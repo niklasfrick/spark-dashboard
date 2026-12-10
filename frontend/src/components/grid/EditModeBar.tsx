@@ -86,17 +86,19 @@ export function EditModeBar({
   onDiscard,
 }: EditModeBarProps) {
   return (
-    <div className="shrink-0 flex items-center justify-between gap-3 pb-2 min-h-7">
-      <Status
-        editing={editing}
-        narrow={narrow}
-        readOnly={readOnly}
-        refused={refused}
-        removed={removed}
-        onUndoRemove={onUndoRemove}
-      />
+    <div style={BAR} className="shrink-0 pb-2 min-h-7">
+      <div style={STATUS}>
+        <Status
+          editing={editing}
+          narrow={narrow}
+          readOnly={readOnly}
+          refused={refused}
+          removed={removed}
+          onUndoRemove={onUndoRemove}
+        />
+      </div>
 
-      <div className="flex items-center gap-2">
+      <div style={CONTROLS}>
         {rotation}
         {editing ? (
           <>
@@ -162,10 +164,11 @@ function Status({
   // answer to what the operator just tried to do. It is an alert rather than a
   // quiet status because the alternative — a panel that slides back, or one
   // that never appears, with no explanation — reads as a broken interaction
-  // rather than as a page with no room.
+  // rather than as a page with no room. It wraps rather than truncating,
+  // because the advice is the half that matters and it comes last.
   if (refused) {
     return (
-      <p role="alert" className="text-xs text-amber-300 truncate">
+      <p role="alert" className="text-xs text-amber-300">
         {/* One sentence of fact, then the advice, which is the only half that
             differs. What the drop message says is only what is certain: the
             grid refuses a drop it cannot fit under the row cap *and* one the
@@ -187,11 +190,14 @@ function Status({
   // the session ends, so a removal noticed late can still be taken back.
   if (removed) {
     return (
-      <p role="status" className="text-xs text-zinc-400 truncate">
-        Removed “{removed}”.{' '}
+      <p role="status" style={UNDO_LINE} className="text-xs text-zinc-400">
+        {/* The title gives way before Undo does: a long one is cut short, and
+            the way to take the removal back stays on screen. */}
+        <span className="truncate">Removed “{removed}”.</span>{' '}
         <button
           type="button"
           onClick={onUndoRemove}
+          style={{ flexShrink: 0 }}
           className="text-zinc-200 underline underline-offset-2 hover:text-white"
         >
           Undo
@@ -217,4 +223,44 @@ function Status({
         : 'Drag a panel to move it, or its bottom-right corner to resize it. Nothing is saved until you save.'}
     </p>
   )
+}
+
+// The bar's geometry is inline rather than Tailwind: whether it fits a phone
+// screen is measured in the browser test project, which runs no Tailwind build.
+
+/**
+ * The status and the controls share a row while there is room, and the
+ * controls wrap under the status on a narrow screen rather than running off it.
+ */
+const BAR: React.CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  columnGap: 12,
+  rowGap: 4,
+}
+
+/**
+ * The status takes what the controls leave, truncating, until less than this
+ * is left — then it takes the row to itself, which is when it says the most.
+ */
+const STATUS: React.CSSProperties = { flex: '1 1 192px', minWidth: 0 }
+
+/** Right-aligned, on the status's row or its own, and wrapping when even that is too narrow. */
+const CONTROLS: React.CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'flex-end',
+  gap: 8,
+  marginLeft: 'auto',
+  minWidth: 0,
+}
+
+const UNDO_LINE: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'baseline',
+  gap: '0.25em',
+  minWidth: 0,
 }

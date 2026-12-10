@@ -97,7 +97,7 @@ export function SloSettingsControl({
         disabled={disabled}
         onClick={toggle}
         title="Edit SLO thresholds"
-        className={`inline-flex items-center justify-center h-6 w-6 rounded-md border transition-colors focus:outline-none focus:ring-1 focus:ring-[#76B900]/60 ${
+        className={`inline-flex items-center justify-center h-6 w-6 rounded-md border transition-colors ${
           disabled
             ? 'bg-white/[0.02] border-white/[0.04] text-zinc-600 cursor-not-allowed opacity-60'
             : isCustomized
@@ -223,7 +223,7 @@ function SloField({ label, unit, value, onChange, onCommit }: SloFieldProps) {
               onCommit()
             }
           }}
-          className="w-16 text-right tabular-nums bg-white/[0.04] border border-white/[0.08] rounded px-1.5 py-0.5 text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60"
+          className="w-16 text-right tabular-nums bg-white/[0.04] border border-white/[0.08] rounded px-1.5 py-0.5 text-zinc-100"
         />
         <span className="text-[10px] text-zinc-500">{unit}</span>
       </span>
