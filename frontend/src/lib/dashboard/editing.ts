@@ -253,9 +253,9 @@ export function sessionIsDirty(
 }
 
 /**
- * The page without the panel named. There is no undo — discarding the session
- * is the substitute, which is what makes the one-click X on the frame (and the
- * button in the panel's settings) safe: nothing is written until the save.
+ * The page without the panel named. One click, from the X on the frame or the
+ * button in the panel's settings, because nothing is written until the save and
+ * the last removal can be put back with `restorePanel`.
  */
 export function removePanel(
   panels: readonly DashboardPanel[],
@@ -263,6 +263,52 @@ export function removePanel(
 ): DashboardPanel[] {
   const next = panels.filter((panel) => panel.id !== panelId)
   return next.length === panels.length ? (panels as DashboardPanel[]) : next
+}
+
+/** A panel taken off the page, and where it stood in the page's list. */
+export interface RemovedPanel {
+  panel: DashboardPanel
+  index: number
+}
+
+/** What became of an Undo. */
+export type RestorePanelOutcome =
+  | { status: 'restored'; panels: DashboardPanel[] }
+  /** Nothing on the page could make way for the panel any more. */
+  | { status: 'out-of-room' }
+
+/**
+ * The page with a removed panel put back: its id, title, binding and window,
+ * at its own place in the list and on its own cells.
+ *
+ * Its cells may have been taken since, by a drag, a resize or an addition into
+ * the space it left. Landing on them anyway would have the grid push the
+ * newcomer aside, a second change the operator never asked for, so it goes to
+ * the first free slot of its own size instead, and nowhere when there is none.
+ * Its id may have been taken too, by a panel of the same type added after it
+ * left. It then takes the next free one, because the grid keys its items by id.
+ */
+export function restorePanel(
+  panels: readonly DashboardPanel[],
+  removed: RemovedPanel,
+): RestorePanelOutcome {
+  const { panel, index } = removed
+  const occupied = panels.map((other) => readGeometry(other.geometry))
+  const own = readGeometry(panel.geometry)
+  const geometry = occupied.some((other) => overlaps(other, own))
+    ? firstFreeSlot(occupied, own)
+    : panel.geometry
+  if (!geometry) return { status: 'out-of-room' }
+
+  const id = panels.some((other) => other.id === panel.id)
+    ? unusedPanelId(panels, panel.type)
+    : panel.id
+  const restored =
+    geometry === panel.geometry && id === panel.id ? panel : { ...panel, id, geometry }
+
+  const next = [...panels]
+  next.splice(Math.min(index, next.length), 0, restored)
+  return { status: 'restored', panels: next }
 }
 
 /**
@@ -338,6 +384,10 @@ function mapPanel(
 ): DashboardPanel[] {
   if (!panels.some((panel) => panel.id === panelId)) return panels as DashboardPanel[]
   return panels.map((panel) => (panel.id === panelId ? edit(panel) : panel))
+}
+
+function overlaps(a: PanelGeometry, b: PanelGeometry): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
 function samePlacement(a: PanelGeometry, b: PanelGeometry): boolean {

@@ -328,6 +328,116 @@ describe('removing a panel', () => {
   })
 })
 
+describe('undoing a removal', () => {
+  const undo = () => screen.getByRole('button', { name: 'Undo' })
+  const removedLine = () => screen.queryByRole('status')
+
+  /** A GPU panel beside the CPU one, so a pin has somewhere to point. */
+  function twoPanels(): unknown[] {
+    return [
+      ...onePanel(),
+      { id: 'power', type: 'gpu-power', geometry: { x: 6, y: 0, w: 3, h: 3 } },
+    ]
+  }
+
+  it('names the removed panel in the edit bar and offers to put it back', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
+    await editPage(fetchMock)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+
+    expect(removedLine()).toHaveTextContent('Removed “CPU”. Undo')
+  })
+
+  it('restores a renamed, pinned panel on its own cells, and the save keeps all of it', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
+    await editPage(fetchMock, snapshot(1000, [10, 90]))
+    await configure('GPU Power')
+    await userEvent.type(within(settings()).getByLabelText('Title'), 'Node 3 power')
+    await userEvent.selectOptions(within(settings()).getByLabelText('Source'), 'gpu:1')
+    await userEvent.selectOptions(within(settings()).getByLabelText('Time window'), '15m')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Node 3 power' }))
+    expect(screen.queryByRole('region', { name: 'Node 3 power' })).not.toBeInTheDocument()
+    await userEvent.click(undo())
+
+    expect(screen.getByRole('region', { name: 'Node 3 power' })).toHaveTextContent('GPU 1')
+    expect(gridSubstitute.geometry().get('power')).toEqual({ x: 6, y: 0, w: 3, h: 3 })
+    expect(removedLine()).not.toBeInTheDocument()
+
+    await userEvent.click(saveLayout())
+    await waitFor(() => expect(configurationWrites(fetchMock)).toHaveLength(1))
+    expect(savedPanels(fetchMock)[1]).toEqual({
+      id: 'power',
+      type: 'gpu-power',
+      title: 'Node 3 power',
+      geometry: { x: 6, y: 0, w: 3, h: 3 },
+      binding: { kind: 'gpu', index: 1 },
+      window: '15m',
+    })
+  })
+
+  it('leaves the session unchanged, so Discard needs no second click', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
+    await editPage(fetchMock)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove GPU Power' }))
+    await userEvent.click(undo())
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+
+    expect(screen.getByRole('button', { name: 'Edit layout' })).toBeInTheDocument()
+    expect(configurationWrites(fetchMock)).toEqual([])
+  })
+
+  it('puts back only the latest removal', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
+    await editPage(fetchMock)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove GPU Power' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+
+    expect(removedLine()).toHaveTextContent('Removed “CPU”. Undo')
+
+    await userEvent.click(undo())
+
+    screen.getByRole('region', { name: 'CPU' })
+    expect(screen.queryByRole('region', { name: 'GPU Power' })).not.toBeInTheDocument()
+    expect(removedLine()).not.toBeInTheDocument()
+  })
+
+  it('says why when the space it left has been filled', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
+    await editPage(fetchMock)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await addPanelOfType('GPU Power')
+    act(() => gridSubstitute.moved([{ id: 'gpu-power', x: 0, y: 0, w: 12, h: 8 }]))
+    await userEvent.click(undo())
+
+    expect(screen.getByRole('alert')).toHaveTextContent('No room for “CPU” on this page')
+    expect(screen.queryByRole('region', { name: 'CPU' })).not.toBeInTheDocument()
+  })
+
+  it('is gone once the layout is saved', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
+    await editPage(fetchMock)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await userEvent.click(saveLayout())
+    await waitFor(() => expect(configurationWrites(fetchMock)).toHaveLength(1))
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit layout' }))
+
+    expect(removedLine()).not.toBeInTheDocument()
+  })
+
+  it('is gone once the session is discarded', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
+    await editPage(fetchMock)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+
+    expect(removedLine()).not.toBeInTheDocument()
+    screen.getByRole('region', { name: 'CPU' })
+  })
+})
+
 describe('renaming a panel', () => {
   it('puts the operator’s own words in the header, and keeps them', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
