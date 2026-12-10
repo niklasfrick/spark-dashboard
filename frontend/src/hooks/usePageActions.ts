@@ -6,7 +6,9 @@ import {
   addPageFrom,
   removePage,
   renamePage,
+  movePage,
   setPageSource,
+  type PageDirection,
 } from '@/lib/dashboard/pages'
 import type { PageSource } from '@/lib/dashboard/pageSource'
 import { defaultDashboardDocument } from '@/lib/dashboard/preset'
@@ -30,7 +32,9 @@ export interface PageActions {
   rename: (name: string) => Promise<boolean>
   /** What the page's following panels show. Null puts it back on automatic. */
   setSource: (source: PageSource | null) => Promise<boolean>
-  remove: () => Promise<boolean>
+  /** Swaps the page with its neighbour. The address stays, since the id goes with the page. */
+  move: (direction: PageDirection) => Promise<boolean>
+  remove:() => Promise<boolean>
   resetEverything: () => Promise<boolean>
 }
 
@@ -99,6 +103,12 @@ export function usePageActions(
       run(async (current) =>
         pageId ? (await save(setPageSource(current, pageId, source))) === 'saved' : false,
       ),
+    move: (direction) =>
+      run(async (current) => {
+        if (!pageId) return false
+        const next = movePage(current, pageId, direction)
+        return next !== current && (await save(next)) === 'saved'
+      }),
     remove: () =>
       run(async (current) => {
         if (!pageId) return false

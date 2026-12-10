@@ -566,8 +566,10 @@ A configuration holds any number of named **pages** — separate arrangements of
 panels, kept side by side rather than one being chosen permanently. They are
 switched between from the tabs in the header and added from the **+** after the
 last tab; tabs that do not fit the header move into an overflow menu rather than
-pushing it out of shape. The page in view is renamed and deleted from its
-**Page config**, beside *Edit layout*.
+pushing it out of shape. The page in view is renamed, moved and deleted from
+its **Page config**, beside *Edit layout*. **Move left** and **Move right**
+swap it with the tab beside it and store the new order at once; the page keeps
+its URL.
 
 The **+** opens **New page**: a name, and what the page starts from — the
 **Standard layout**, chosen already, or an empty page to fill from the palette. An
@@ -605,7 +607,8 @@ URL is what makes it come back to that page after a reboot with no interaction.
 
 The root URL `/` pins no page. It opens on the page this browser last viewed,
 remembered in the browser's local storage, or on the first page when there is
-none or it has since been deleted. The address bar stays at `/`. A `/pages/` URL
+none or it has since been deleted. Moving a page to the front is how you choose
+what a new browser opens on. The address bar stays at `/`. A `/pages/` URL
 always wins over the remembered page, so a kiosk pointed at one shows that page
 whatever else the browser opened.
 

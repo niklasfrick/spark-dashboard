@@ -561,6 +561,119 @@ describe('deleting a page', () => {
   })
 })
 
+describe('moving a page', () => {
+  function threePages(): string {
+    return storedDocument(
+      pageOf('watch', 'Watch', 'cpu-utilization'),
+      pageOf('wall', 'Wall Display', 'memory'),
+      pageOf('gpu', 'GPU', 'gpu-utilization'),
+    )
+  }
+
+  const moveLeft = () => within(config()).getByRole('button', { name: 'Move left' })
+  const moveRight = () => within(config()).getByRole('button', { name: 'Move right' })
+
+  it('moves the page one tab right and stores the new order', async () => {
+    const fetchMock = serveConfiguration({ document: threePages() })
+    await openPage(fetchMock)
+
+    await openConfig()
+    await userEvent.click(moveRight())
+
+    await waitFor(() => expect(tabNames()).toEqual(['Wall Display', 'Watch', 'GPU']))
+    expect(savedPages(fetchMock).map((page) => page.id)).toEqual(['wall', 'watch', 'gpu'])
+  })
+
+  it('moves the page one tab left and stores the new order', async () => {
+    const fetchMock = serveConfiguration({ document: threePages() })
+    await openPage(fetchMock, '/pages/gpu')
+
+    await openConfig()
+    await userEvent.click(moveLeft())
+
+    await waitFor(() => expect(tabNames()).toEqual(['Watch', 'GPU', 'Wall Display']))
+    expect(savedPages(fetchMock).map((page) => page.id)).toEqual(['watch', 'gpu', 'wall'])
+  })
+
+  it('keeps the address, the page in view and the popover, so it can move again', async () => {
+    const fetchMock = serveConfiguration({ document: threePages() })
+    await openPage(fetchMock)
+
+    await openConfig()
+    await userEvent.click(moveRight())
+    await waitFor(() => expect(tabNames()).toEqual(['Wall Display', 'Watch', 'GPU']))
+
+    expect(window.location.pathname).toBe('/pages/watch')
+    expect(within(tabs()).getByRole('link', { current: 'page' })).toHaveTextContent('Watch')
+    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(within(config()).getByRole('status')).toHaveTextContent('Tab 2 of 3.')
+
+    await userEvent.click(moveRight())
+    await waitFor(() => expect(tabNames()).toEqual(['Wall Display', 'GPU', 'Watch']))
+  })
+
+  it('withholds each move at its end of the strip and writes nothing', async () => {
+    const fetchMock = serveConfiguration({ document: threePages() })
+    await openPage(fetchMock)
+
+    await openConfig()
+    expect(moveLeft()).toHaveAttribute('aria-disabled', 'true')
+    expect(moveRight()).toHaveAttribute('aria-disabled', 'false')
+    await userEvent.click(moveLeft())
+
+    expect(configurationWrites(fetchMock)).toEqual([])
+    expect(tabNames()).toEqual(['Watch', 'Wall Display', 'GPU'])
+
+    cleanup()
+    await openPage(fetchMock, '/pages/gpu')
+    await openConfig()
+    expect(moveRight()).toHaveAttribute('aria-disabled', 'true')
+    expect(moveLeft()).toHaveAttribute('aria-disabled', 'false')
+  })
+
+  it('keeps keyboard focus on the button through the move, even when it reaches the end', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages() })
+    await openPage(fetchMock)
+
+    await openConfig()
+    moveRight().focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(tabNames()).toEqual(['Wall Display', 'Watch']))
+
+    expect(moveRight()).toHaveFocus()
+    expect(moveRight()).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('leaves the order alone when the server refuses the write', async () => {
+    const fetchMock = serveConfiguration({ document: threePages(), putStatus: 500 })
+    await openPage(fetchMock)
+
+    await openConfig()
+    await userEvent.click(moveRight())
+
+    await waitFor(() =>
+      expect(screen.getByText('Saving the dashboard configuration failed.')).toBeInTheDocument(),
+    )
+    expect(tabNames()).toEqual(['Watch', 'Wall Display', 'GPU'])
+    expect(window.location.pathname).toBe('/pages/watch')
+    expect(within(config()).getByRole('status')).toHaveTextContent('Tab 1 of 3.')
+  })
+
+  it('makes the moved page what the root shows a browser that remembers no page', async () => {
+    const fetchMock = serveConfiguration({ document: threePages() })
+    await openPage(fetchMock, '/pages/wall')
+
+    await openConfig()
+    await userEvent.click(moveLeft())
+    await waitFor(() => expect(tabNames()).toEqual(['Wall Display', 'Watch', 'GPU']))
+
+    window.localStorage.removeItem('spark-dashboard:last-page')
+    await reload(fetchMock, '/')
+    expect(within(tabs()).getByRole('link', { current: 'page' })).toHaveTextContent('Wall Display')
+    expect(screen.getByRole('region', { name: 'Memory' })).toBeInTheDocument()
+  })
+})
+
 describe('resetting the dashboard', () => {
   it('asks before it takes every page', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })

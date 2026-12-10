@@ -1,6 +1,6 @@
 /**
- * The page list an operator keeps by hand: making a page, naming it, and
- * throwing one away.
+ * The page list an operator keeps by hand: making a page, naming it, putting
+ * it in order, and throwing one away.
  *
  * Pages are how one dashboard holds more than one arrangement — a training view
  * and an idle health view, kept side by side instead of one being chosen
@@ -153,6 +153,31 @@ function sameSource(a: PageSource | undefined, b: PageSource | undefined): boole
   if (a === undefined || b === undefined) return a === b
   if (a.kind !== b.kind) return false
   return a.kind !== 'engine' || b.kind !== 'engine' || a.endpoint === b.endpoint
+}
+
+/** Which way along the tab strip a page moves. */
+export type PageDirection = 'left' | 'right'
+
+/**
+ * The document with one page swapped with its neighbour, or the same document
+ * back when there is no neighbour that way. Order is the only thing it changes:
+ * the id, and so the URL, goes with the page.
+ *
+ * Order matters beyond looks, because the first page is what the root shows to
+ * a browser that remembers no page of its own.
+ */
+export function movePage(
+  document: DashboardDocument,
+  pageId: string,
+  direction: PageDirection,
+): DashboardDocument {
+  const from = document.pages.findIndex((page) => page.id === pageId)
+  const to = from + (direction === 'left' ? -1 : 1)
+  if (from < 0 || to < 0 || to >= document.pages.length) return document
+
+  const pages = [...document.pages]
+  ;[pages[from], pages[to]] = [pages[to], pages[from]]
+  return { ...document, pages }
 }
 
 /** What became of a request to delete a page. */

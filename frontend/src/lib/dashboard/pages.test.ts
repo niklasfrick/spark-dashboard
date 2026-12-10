@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addPage,
   addPageFrom,
+  movePage,
   newPageName,
   removePage,
   renamePage,
@@ -260,6 +261,41 @@ describe('setPageSource', () => {
     const next = setPageSource(document, 'p', ALL_MODELS)
 
     expect(next.pages[1]).toBe(document.pages[1])
+  })
+})
+
+describe('movePage', () => {
+  const three = () => documentOf({ id: 'a' }, { id: 'b' }, { id: 'c' })
+
+  it('swaps the page with the one on its left', () => {
+    expect(ids(movePage(three(), 'b', 'left'))).toEqual(['b', 'a', 'c'])
+  })
+
+  it('swaps the page with the one on its right', () => {
+    expect(ids(movePage(three(), 'b', 'right'))).toEqual(['a', 'c', 'b'])
+  })
+
+  it('is the same document back at either end, so there is nothing to write', () => {
+    const document = three()
+
+    expect(movePage(document, 'a', 'left')).toBe(document)
+    expect(movePage(document, 'c', 'right')).toBe(document)
+  })
+
+  it('is the same document back for a page the document does not have', () => {
+    const document = three()
+
+    expect(movePage(document, 'gone', 'left')).toBe(document)
+  })
+
+  it('keeps every page by identity, the moved one included', () => {
+    const document = three()
+    const next = movePage(document, 'a', 'right')
+
+    expect(next.pages[0]).toBe(document.pages[1])
+    expect(next.pages[1]).toBe(document.pages[0])
+    expect(next.pages[2]).toBe(document.pages[2])
+    expect(ids(document)).toEqual(['a', 'b', 'c'])
   })
 })
 
