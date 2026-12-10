@@ -4,8 +4,8 @@ Real-time hardware and LLM inference monitoring for Linux systems with NVIDIA
 GPUs. Developed and tested on the NVIDIA DGX Spark, but works on any Linux
 host with NVIDIA drivers — discrete-GPU workstations, DGX boxes, cloud VMs.
 A Rust backend collects GPU, CPU, memory, disk, and network metrics alongside
-vLLM, SGLang, llama.cpp, infernix and Hibana engine statistics (plus status and loaded
-models for Ollama) and streams them over WebSocket to a React frontend.
+vLLM, SGLang, llama.cpp, infernix, Hibana and Basalt engine statistics (plus status
+and loaded models for Ollama) and streams them over WebSocket to a React frontend.
 
 ![Stack](https://img.shields.io/badge/Rust-Axum-orange) ![Stack](https://img.shields.io/badge/React_19-TypeScript-blue) ![Stack](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4) ![Stack](https://img.shields.io/badge/Vite_8-646CFF) ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -80,10 +80,11 @@ for details on what each script does.
   (e.g. DGX Spark GB10, GH200)
 - Disk and network I/O throughput
 
-**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix and Hibana via Prometheus metrics)
+**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix, Hibana and Basalt via Prometheus metrics)
 - Tokens per second (generation + prompt)
 - Time to first token, inter-token latency, end-to-end latency, queue time
-- Active/queued requests, batch size
+- Active/queued requests, batch size, request slots in use
+- Where a mixture-of-experts model keeps its experts (GPU cache, host RAM)
 - KV cache utilization, prefix cache hit rate
 - Automatic engine discovery via process scan and Docker API
 - SLO Goodput
@@ -148,7 +149,7 @@ Every panel the palette offers:
 | --- | --- | --- |
 | Per-GPU hardware | One GPU, by NVML index | GPU Utilization, GPU Temp, GPU Power, GPU Clock, GPU Memory, GPU Fan, GPU PCIe, GPU Events |
 | Host-wide hardware | Nothing | CPU, CPU Cores, Memory, Disk I/O, Network |
-| Engines | One engine, by endpoint | Engine, Prefill Throughput, Decode Throughput, Latency, SLO Goodput, Requests, Cache, Speculative Decoding, Inference Requests, Logs |
+| Engines | One engine, by endpoint | Engine, Prefill Throughput, Decode Throughput, Latency, SLO Goodput, Requests, Cache, Speculative Decoding, Experts, Inference Requests, Logs |
 | Engines | Nothing — every engine at once | All Engines |
 
 ## Architecture
@@ -294,7 +295,7 @@ spark-dashboard service status
       --gpu-index <IDX>       Optional NVML GPU index to monitor [env: SPARK_DASHBOARD_GPU_INDEX]
       --simulate-gpus <N>     Append N fictive GPUs with simulated data (dev aid) [env: SPARK_DASHBOARD_SIMULATE_GPUS]
       --demo                  Run on simulated GPUs, engines and host metrics only (demos, screenshots) [env: SPARK_DASHBOARD_DEMO]
-      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix, hibana or ollama [env: SPARK_DASHBOARD_ENGINE]
+      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix, hibana, basalt or ollama [env: SPARK_DASHBOARD_ENGINE]
       --engine-url <URL>      Manual engine endpoint (requires --engine) [env: SPARK_DASHBOARD_ENGINE_URL]
       --engine-api-key <KEY>  API key for an endpoint, paired by index with --engine-url [env: SPARK_DASHBOARD_ENGINE_API_KEY]
       --provider-api-key <KEY> Fallback API key for any endpoint [env: SPARK_DASHBOARD_PROVIDER_API_KEY]
@@ -303,9 +304,9 @@ spark-dashboard service status
 
 On multi-GPU hosts, Spark Dashboard monitors all available NVIDIA GPUs by
 default. Use `--gpu-index` to focus on one device. Engines are auto-detected via
-process scan and Docker API (vLLM, SGLang, llama.cpp, infernix, Hibana and Ollama, on
-their default ports 8000, 30000, 9931 (8080 before llama.cpp v0.7.0), 8080, one per
-Hibana target from 30001, and 11434).
+process scan and Docker API (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt and
+Ollama, on their default ports 8000, 30000, 9931 (8080 before llama.cpp v0.7.0), 8080,
+one per Hibana target from 30001, 8080, and 11434).
 A containerized engine is probed on the host network, on the host port that
 publishes its listening port (then on any other port it publishes), or — on a
 bridge or Compose network — on the container's own IP on that network.
@@ -432,6 +433,38 @@ time-to-first-token p50 and p95 Hibana computes over its most recent requests
 inter-token latency, time per output token, queue time, batch size, KV and
 prefix cache, preemptions and speculative decoding. The model name comes from
 `/v1/models`. Hibana has no `--demo` simulator.
+
+Basalt (`basalt serve`) is detected with no configuration: the Python server
+`basalt serve` starts (`python -m serve.server --engine-bin …/basalt`, behind
+`sudo` too), or a container whose command runs `basalt serve`, is found and
+confirmed as Basalt by its `/health`, which names it and needs no key. A
+container only named like Basalt must show that server among its processes;
+the image name does not matter. The engine binary it runs as a child
+(`basalt --serve`) opens no port and never shows up as an engine of its own. It
+listens on its `--port`, otherwise on 8080 (the official image's `EXPOSE` too),
+at its `--host`, probed on localhost when it binds every interface. A port set
+only in its config file (`--config`) is not read: point at such a server with
+`--engine basalt --engine-url http://<host>:<port>`. Started with an API key
+(`--api-key-file`), Basalt answers only `/health` without it: its status and
+model still show, and its metric panels say authentication is required until
+the dashboard has the key, given as for infernix above (`--engine-api-key`
+paired with the URL, or `--provider-api-key`). It reports throughput, running
+and queued requests against its request slots, the request total, prefix cache
+hits, speculative decoding (from its per-position draft counters), and time to
+first token, end-to-end latency and time per output token (means, percentiles
+and SLO goodput). Its time to first token runs from a request's arrival, so it
+includes the time the request queued; queue time on its own, batch size,
+inter-token latency, KV cache use and preemptions read "not reported". Basalt
+adds a request's tokens to its counters only when it finishes, so while
+requests run the live decode rate adds what they have generated so far, from
+`/slots`; the live prefill rate is Basalt's own read rate, shown at the poll
+after a read reports it, and never the read before's. Serving a mixture-of-experts model, it also fills the Experts
+panel: how many of the routed experts its GPU expert cache holds, the GPU
+memory that cache takes, and the host RAM their copy takes. On a GB10 both come
+out of the one unified memory pool; the panel shows them side by side and never
+adds them up. The dashboard never reads Basalt's state stream, request
+monitor, `/status` or logs. Basalt has no `--demo` simulator. Notes on its
+routes and metrics are in [docs/engines/basalt.md](docs/engines/basalt.md).
 
 Ollama has no metric panels, and unlike SGLang no flag changes that: it exposes
 no server-side metrics at all. The dashboard still shows the engine's status,
@@ -824,6 +857,7 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │       ├── vllm.rs             vLLM adapter (Prometheus parsing)
 │       ├── infernix.rs         infernix adapter (Prometheus parsing)
 │       ├── hibana.rs           Hibana adapter (Prometheus parsing)
+│       ├── basalt.rs           Basalt adapter (Prometheus + stats document)
 │       └── prometheus.rs       Prometheus text-format parser
 ├── frontend/
 │   └── src/
