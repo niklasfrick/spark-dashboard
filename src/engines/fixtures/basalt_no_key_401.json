@@ -1,0 +1,6 @@
+{
+ "error": {
+  "type": "authentication_error",
+  "message": "missing or wrong API key"
+ }
+}

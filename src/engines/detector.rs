@@ -79,6 +79,7 @@ fn default_port(engine_type: &EngineType) -> u16 {
         EngineType::LlamaCpp => llamacpp::default_ports(&DeploymentMode::Native)[0],
         EngineType::Infernix => super::infernix::DEFAULT_PORT,
         EngineType::Hibana => super::hibana::DEFAULT_PORT,
+        EngineType::Basalt => super::basalt::DEFAULT_PORT,
     }
 }
 
@@ -570,6 +571,57 @@ fn is_hibana_server(args: &[&str]) -> bool {
     }
 }
 
+/// Whether `arg` is Basalt's program by any path: `bin/basalt` of a
+/// release, `basalt` on the `PATH` of its image (`basalt.exe` on Windows).
+/// Token-exact.
+fn is_basalt_program(arg: &str) -> bool {
+    matches!(
+        arg.rsplit(&['/', '\\'][..]).next(),
+        Some("basalt" | "basalt.exe")
+    )
+}
+
+/// Where Basalt's launcher is among a command's words: the first
+/// `basalt serve`, the program by any path with `serve` right after it. The
+/// engine the server runs, `basalt --serve`, is not it.
+fn basalt_serve_position<S: AsRef<str>>(args: &[S]) -> Option<usize> {
+    args.windows(2)
+        .position(|pair| is_basalt_program(pair[0].as_ref()) && pair[1].as_ref() == "serve")
+}
+
+/// Whether a command names Basalt's binary as its `--engine-bin`, either as
+/// `--engine-bin <path>` or `--engine-bin=<path>`.
+fn names_basalt_engine(args: &[&str]) -> bool {
+    args.iter()
+        .enumerate()
+        .any(|(i, arg)| match arg.strip_prefix("--engine-bin") {
+            Some("") => args.get(i + 1).is_some_and(|bin| is_basalt_program(bin)),
+            Some(inline) => inline.strip_prefix('=').is_some_and(is_basalt_program),
+            None => false,
+        })
+}
+
+/// Whether a command line runs Basalt's server: the Python process that
+/// owns its port, `python -m serve.server` with `--engine-bin` naming the
+/// `basalt` binary — what `basalt serve` execs, and the only form a running
+/// server has — or the launcher `basalt serve` itself, the form a
+/// container's entrypoint names. Either behind `sudo` too. The engine the
+/// server runs as its child, `basalt --serve`, opens no port and is not a
+/// server; `serve.server` without Basalt's engine is some other program's
+/// module.
+fn is_basalt_server(args: &[&str]) -> bool {
+    let program = args
+        .first()
+        .map(|arg| arg.rsplit('/').next().unwrap_or(arg));
+    match program {
+        Some("sudo") => is_basalt_server(sudo_command(args)),
+        Some(program) if program.starts_with("python") => {
+            args.windows(2).any(|pair| pair == ["-m", "serve.server"]) && names_basalt_engine(args)
+        }
+        _ => basalt_serve_position(args) == Some(0),
+    }
+}
+
 /// The command a `sudo` command line runs: its words after `sudo`'s own
 /// options (`-u hibana`, `--user=hibana`, `-E`) and the `NAME=value`
 /// settings it passes on.
@@ -619,8 +671,8 @@ fn sudo_command<'a, 'b>(args: &'a [&'b str]) -> &'a [&'b str] {
 
 /// The engine a command line's program is, when the program alone says:
 /// `ollama serve` (`is_ollama_server`), `llama-server` (`is_llama_server`),
-/// `infernix-serve` (`is_infernix_serve`) or `hibana serve`
-/// (`is_hibana_server`).
+/// `infernix-serve` (`is_infernix_serve`), `hibana serve`
+/// (`is_hibana_server`) or Basalt's server (`is_basalt_server`).
 fn engine_of_program(args: &[&str]) -> Option<EngineType> {
     if is_ollama_server(args) {
         Some(EngineType::Ollama)
@@ -630,6 +682,8 @@ fn engine_of_program(args: &[&str]) -> Option<EngineType> {
         Some(EngineType::Infernix)
     } else if is_hibana_server(args) {
         Some(EngineType::Hibana)
+    } else if is_basalt_server(args) {
+        Some(EngineType::Basalt)
     } else {
         None
     }
@@ -689,6 +743,7 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         // `hibana serve inkling` names a target, not a model; `/v1/models`
         // lists the model.
         EngineType::Hibana => None,
+        EngineType::Basalt => basalt_launch(&cmd.split_whitespace().collect::<Vec<_>>()).alias,
     }
 }
 
@@ -708,7 +763,8 @@ fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::Infernix => {
             infernix_launch(&cmd.split_whitespace().collect::<Vec<_>>()).hf_repo()
         }
-        EngineType::Hibana => None,
+        // A `.basalt` model file names no repo.
+        EngineType::Hibana | EngineType::Basalt => None,
     }
 }
 
@@ -827,11 +883,14 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     // an argument that names infernix-serve (a served model name, a model
     // path) make vLLM's or SGLang's launch infernix.
     let hibana = hibana_serve_position(&words);
+    let basalt = basalt_serve_position(&words);
     if let Some(engine_type) = words.iter().enumerate().find_map(|(i, word)| {
         if is_infernix_serve_program(word) {
             Some(EngineType::Infernix)
         } else if hibana == Some(i) {
             Some(EngineType::Hibana)
+        } else if basalt == Some(i) {
+            Some(EngineType::Basalt)
         } else {
             server_named_by(word)
         }
@@ -865,6 +924,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
         class(EngineType::Infernix, false)
     } else if named("hibana") {
         class(EngineType::Hibana, false)
+    } else if named("basalt") {
+        class(EngineType::Basalt, false)
     } else {
         None
     }
@@ -971,6 +1032,8 @@ fn listen_port(
         EngineType::Infernix => {
             infernix_launch(&command.split_whitespace().collect::<Vec<_>>()).port
         }
+        // Basalt's server takes its last `--port`, of either spelling.
+        EngineType::Basalt => basalt_launch(&command.split_whitespace().collect::<Vec<_>>()).port,
         _ => parse_port_from_command_str(command),
     };
     port_of(container_command)
@@ -1477,6 +1540,59 @@ fn infernix_launch<S: AsRef<str>>(args: &[S]) -> InfernixLaunch {
     launch
 }
 
+/// What a Basalt server's launch says, from its arguments
+/// (`serve/config.py`): `--host`, `--port` and `--alias`, each either as
+/// `--port N` or `--port=N`, the last of a repeated one counting, as
+/// argparse reads them. A `--config` file can set them instead, which no
+/// scan reads: the defaults then stand.
+#[derive(Debug, Default, PartialEq)]
+struct BasaltLaunch {
+    /// `--host`; Basalt's default is the loopback.
+    host: Option<String>,
+    /// `--port`.
+    port: Option<u16>,
+    /// `--alias`: the name the API reports the model under, when the launch
+    /// overrides the one stored in the model file.
+    alias: Option<String>,
+}
+
+impl BasaltLaunch {
+    /// Where it listens, probed on localhost when bound to every interface
+    /// or the default loopback.
+    fn endpoint(&self) -> String {
+        llamacpp_endpoint(
+            self.host.as_deref(),
+            self.port.unwrap_or(super::basalt::DEFAULT_PORT),
+        )
+    }
+}
+
+/// Read a Basalt server's launch off a command's words: the Python
+/// server's argv, or the `basalt serve` launcher's, which passes its
+/// options on.
+fn basalt_launch<S: AsRef<str>>(args: &[S]) -> BasaltLaunch {
+    let mut launch = BasaltLaunch::default();
+    let mut i = 0;
+    while i < args.len() {
+        let (flag, inline) = match args[i].as_ref().split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (args[i].as_ref(), None),
+        };
+        let value = inline.or_else(|| args.get(i + 1).map(AsRef::as_ref));
+        match flag {
+            "--host" => launch.host = value.map(str::to_string),
+            "--port" => launch.port = value.and_then(|v| v.parse().ok()),
+            "--alias" => launch.alias = value.map(str::to_string),
+            _ => {
+                i += 1;
+                continue;
+            }
+        }
+        i += if inline.is_some() { 1 } else { 2 };
+    }
+    launch
+}
+
 /// What a `hibana serve` launch says, from its arguments (`hibana/cli.py`):
 /// the target, the one positional argument, and `--host` and `--port`,
 /// either as `--port N` or `--port=N`, the last of a repeated one counting.
@@ -1756,6 +1872,11 @@ fn engines_from_processes(
                     hibana_launch(&args).endpoint(|name| env_of(pid, name).ok().flatten());
                 // `serve inkling` names a target; `/v1/models` names the model.
                 (endpoint, Vec::new(), None, None)
+            }
+            EngineType::Basalt => {
+                let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
+                let launch = basalt_launch(&args);
+                (launch.endpoint(), Vec::new(), launch.alias, None)
             }
             EngineType::Vllm | EngineType::Sglang => {
                 let default_endpoint = format!("http://localhost:{}", default_port(&engine_type));
@@ -2291,7 +2412,9 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             EngineType::Ollama | EngineType::LlamaCpp | EngineType::Hibana => {
                 container_env(&docker, container_id).await
             }
-            EngineType::Vllm | EngineType::Sglang | EngineType::Infernix => Vec::new(),
+            EngineType::Vllm | EngineType::Sglang | EngineType::Infernix | EngineType::Basalt => {
+                Vec::new()
+            }
         };
         let env_var = |name: &str| env_var_in(env.iter().map(|e| e.as_bytes()), name);
 
@@ -2511,10 +2634,15 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
 async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
     let answers = |path: &'static str| async move { http.get(path).send().await.ok() };
     match engine_type {
-        // GET /health -- 200 = healthy
-        EngineType::Vllm => answers("/health")
-            .await
-            .is_some_and(|r| r.status().is_success()),
+        // GET /health -- 200 = healthy, and not Basalt's, whose public
+        // `/health` answers 200 too, often on vLLM's port 8000.
+        EngineType::Vllm => match answers("/health").await {
+            Some(r) if r.status().is_success() => r
+                .text()
+                .await
+                .is_ok_and(|body| !super::basalt::is_basalt_health(&body)),
+            _ => false,
+        },
         EngineType::Sglang => {
             // SGLang answers Ollama-compatible routes too, so "a route
             // exists" proves little — but `/model_info` is SGLang's own
@@ -2554,6 +2682,9 @@ async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
         // By a `/health` that says `ok` and a model `/v1/models` lists as
         // owned by `hibana` (`hibana::identify`).
         EngineType::Hibana => super::hibana::identify(http).await,
+        // By the public `/health`, which names the service `basalt`
+        // (`basalt::identify`).
+        EngineType::Basalt => super::basalt::identify(http).await,
     }
 }
 
@@ -6155,5 +6286,251 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Basalt
+    // -----------------------------------------------------------------------
+
+    /// The captured server, as `/proc` holds it: the Python process `basalt
+    /// serve` execs, which owns the port.
+    const BASALT_SERVER: &[u8] = include_bytes!("fixtures/basalt_proc_server.cmdline");
+    /// Its child, the engine binary the server runs: `basalt --serve`.
+    const BASALT_ENGINE: &[u8] = include_bytes!("fixtures/basalt_proc_engine.cmdline");
+
+    /// Basalt's server is the Python process with `-m serve.server` and an
+    /// `--engine-bin` naming the `basalt` binary, by either spelling, also
+    /// behind `sudo`; and the launcher `basalt serve`, the form a container's
+    /// entrypoint names.
+    #[test]
+    fn basalt_serve_is_the_python_server_that_runs_its_engine() {
+        assert_eq!(
+            engine_of_process(&cmdline(BASALT_SERVER)),
+            Some(EngineType::Basalt)
+        );
+        for line in [
+            "/opt/basalt/.venv/bin/python3 -m serve.server --engine-bin /opt/basalt/bin/basalt \
+             --model m.basalt",
+            "python -m serve.server --engine-bin=/opt/basalt/bin/basalt --port 9000",
+            "sudo -u llm /opt/basalt/.venv/bin/python -m serve.server --engine-bin \
+             /opt/basalt/bin/basalt",
+            "basalt serve m.basalt --port 8000",
+            "/opt/basalt/bin/basalt serve --config /data/basalt_config.json --host 0.0.0.0",
+        ] {
+            assert_eq!(
+                engine_of_process(&argv(line)),
+                Some(EngineType::Basalt),
+                "{line}"
+            );
+            assert!(runs_engine(line, &EngineType::Basalt), "{line}");
+        }
+    }
+
+    /// The engine the server runs is no server of its own, and nothing that
+    /// merely mentions Basalt is one: a log, a unit, a session, another
+    /// program's `serve.server`, a Python server whose engine is not Basalt.
+    #[test]
+    fn nothing_else_named_basalt_is_the_server() {
+        assert_eq!(engine_of_process(&cmdline(BASALT_ENGINE)), None);
+        for line in [
+            "basalt --serve --model m.basalt --gpu 0",
+            "journalctl --user -u basalt-qwen4",
+            "tail -f /var/log/basalt.log",
+            "tmux new -s basalt",
+            "vim /opt/basalt/serve/server.py",
+            "python -m serve.server --port 8000",
+            "python -m serve.server --engine-bin /opt/other/bin/engine",
+            "python -m http.server --engine-bin /opt/basalt/bin/basalt",
+            "ssh spark basalt serve m.basalt",
+        ] {
+            assert_eq!(engine_of_process(&argv(line)), None, "{line}");
+        }
+    }
+
+    /// The captured server is probed where `--host 0.0.0.0 --port 8000`
+    /// listens and named by its `--alias`; its engine child is no second
+    /// engine but one of its PIDs, the one the GPU sees. Its key-file path
+    /// naming infernix makes it no infernix either.
+    #[test]
+    fn the_captured_basalt_server_is_one_engine_with_its_child() {
+        let found = scan_argvs(
+            &[
+                (42, Some(1), cmdline(BASALT_SERVER)),
+                (43, Some(42), cmdline(BASALT_ENGINE)),
+            ],
+            unreadable,
+        );
+        assert_eq!(found.len(), 1);
+        let engine = &found[0];
+        assert_eq!(engine.engine_type, EngineType::Basalt);
+        assert_eq!(engine.endpoint, "http://localhost:8000");
+        assert!(engine.fallback_endpoints.is_empty());
+        assert_eq!(engine.served_model.as_deref(), Some("qwen4-35b-a3b"));
+        assert_eq!(engine.hf_repo, None);
+        assert_eq!(engine.pids, [42, 43]);
+        assert_eq!(engine.deployment_mode, DeploymentMode::Native);
+    }
+
+    /// Its launch, read as argparse reads it: Basalt's defaults
+    /// (127.0.0.1:8080), an address to probe on, `--flag=value`, the last of
+    /// a repeated flag, and `--allowed-host`, which is no `--host`.
+    #[test]
+    fn a_basalt_launch_reads_like_its_server_reads_it() {
+        let read = |line: &str| {
+            let launch = basalt_launch(&line.split(' ').collect::<Vec<_>>());
+            (launch.endpoint(), launch.alias)
+        };
+        assert_eq!(
+            read("basalt serve m.basalt"),
+            ("http://localhost:8080".into(), None)
+        );
+        assert_eq!(
+            read("python -m serve.server --host 192.168.1.5 --port=9000 --alias=a"),
+            ("http://192.168.1.5:9000".into(), Some("a".into()))
+        );
+        assert_eq!(
+            read("python -m serve.server --port 9000 --lazy --port 9001 --alias a --alias b"),
+            ("http://localhost:9001".into(), Some("b".into()))
+        );
+        assert_eq!(
+            read("python -m serve.server --allowed-host 192.168.1.5 --port 9000").0,
+            "http://localhost:9000"
+        );
+        assert_eq!(default_port(&EngineType::Basalt), 8080);
+        assert_eq!(
+            parse_model_for(&EngineType::Basalt, "basalt serve m.basalt --alias qwen"),
+            Some("qwen".into())
+        );
+        assert_eq!(
+            parse_repo_for(&EngineType::Basalt, "basalt serve m.basalt"),
+            None
+        );
+    }
+
+    /// A container is Basalt by its entrypoint, `basalt serve` (its image's
+    /// own), on its own or behind a wrapper; by its name only once a process
+    /// of its runs the server. It listens on the server's `--port`, else on
+    /// Basalt's default.
+    #[test]
+    fn a_basalt_container_is_found_by_its_command_or_named_and_running_it() {
+        let class = |names: &[&str], image: &str, command: &str| {
+            classify_container(&strings(names), image, command)
+        };
+        for command in [
+            "basalt serve --config /data/basalt_config.json --host 0.0.0.0",
+            "/usr/bin/tini -- basalt serve --config /data/basalt_config.json",
+        ] {
+            assert_eq!(
+                class(&["/x"], "basalt", command),
+                Some(ContainerClass {
+                    engine_type: EngineType::Basalt,
+                    strong_signal: true,
+                }),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            class(&["/basalt-qwen4"], "local:dev", "sleep infinity"),
+            Some(ContainerClass {
+                engine_type: EngineType::Basalt,
+                strong_signal: false,
+            })
+        );
+        let server = "/app/.venv/bin/python -m serve.server --engine-bin /app/bin/basalt \
+                      --config /data/basalt_config.json --host 0.0.0.0";
+        assert!(runs_engine(server, &EngineType::Basalt));
+        let flagged = strings(&[&format!("{server} --port 9000")]);
+        assert_eq!(
+            listen_port(
+                &EngineType::Basalt,
+                "basalt serve --config c.json",
+                &flagged
+            ),
+            Some(9000)
+        );
+        assert_eq!(
+            listen_port(
+                &EngineType::Basalt,
+                "basalt serve --config c.json",
+                &strings(&[server])
+            ),
+            None
+        );
+    }
+
+    /// A server that answers as Basalt does — its public `/health`, its
+    /// refusal without the key, and behind the key a llama-server-like
+    /// `/props` and an OpenAI `/v1/models` — is taken by Basalt's probe
+    /// alone, with the dashboard's key and without it: vLLM's, whose own is
+    /// any healthy `/health`, and llama.cpp's, whose `/health` and `/props`
+    /// Basalt's read like, included.
+    #[tokio::test]
+    async fn a_basalt_server_is_taken_by_its_own_probe_alone() {
+        use super::super::test_server::TestServer;
+        const HEALTH: &str = include_str!("fixtures/basalt_health.json");
+        const NO_KEY: &str = include_str!("fixtures/basalt_no_key_401.json");
+        const MODELS: &str = include_str!("fixtures/basalt_v1_models.json");
+        const STATS: &str = include_str!("fixtures/basalt_metrics_idle.json");
+        const PROPS: &str = r#"{"build_info":"basalt 0.7.2","total_slots":8}"#;
+        let server = TestServer::start(|r| {
+            let keyed = r.authorization.as_deref() == Some("Bearer k");
+            let path = r.path.split('?').next().unwrap_or_default();
+            match path {
+                "/health" => (200, HEALTH.to_string()),
+                "/props" | "/v1/models" | "/metrics" if !keyed => (401, NO_KEY.to_string()),
+                "/props" => (200, PROPS.to_string()),
+                "/v1/models" => (200, MODELS.to_string()),
+                "/metrics" => (200, STATS.to_string()),
+                _ => (404, r#"{"error":{"message":"not found"}}"#.to_string()),
+            }
+        })
+        .await;
+        for key in [None, Some("k".to_string())] {
+            let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), key.clone());
+            for engine_type in [
+                EngineType::Vllm,
+                EngineType::LlamaCpp,
+                EngineType::Sglang,
+                EngineType::Ollama,
+                EngineType::Infernix,
+                EngineType::Hibana,
+            ] {
+                assert!(
+                    !probe_engine(&http, &engine_type).await,
+                    "{engine_type:?} with key {key:?}"
+                );
+            }
+            assert!(probe_engine(&http, &EngineType::Basalt).await, "{key:?}");
+        }
+    }
+
+    /// The Spark's setup: an engine URL and its key given without an engine
+    /// type. The Basalt server the process scan found there is verified by
+    /// its probe and keeps that URL's key; a vLLM candidate on the same port
+    /// — vLLM's default, 8000 — is not verified there.
+    #[tokio::test]
+    async fn an_unpinned_url_and_key_verify_the_basalt_found_there() {
+        use super::super::test_server::TestServer;
+        const HEALTH: &str = include_str!("fixtures/basalt_health.json");
+        let server = TestServer::start(|r| match r.path.as_str() {
+            "/health" => (200, HEALTH.to_string()),
+            _ => (404, String::new()),
+        })
+        .await;
+        let keys =
+            ApiKeyResolver::from_pairs(std::slice::from_ref(&server.url), &["k".to_string()], None);
+        let basalt = DetectedEngine {
+            engine_type: EngineType::Basalt,
+            ..candidate(&server.url, DeploymentMode::Native, &[42])
+        };
+        let vllm = candidate(&server.url, DeploymentMode::Native, &[7]);
+        let verified = verify_candidates(vec![basalt, vllm], &reqwest::Client::new(), &keys).await;
+        assert_eq!(verified.len(), 1);
+        assert_eq!(verified[0].engine_type, EngineType::Basalt);
+        assert_eq!(keys.resolve(&verified[0].endpoint).as_deref(), Some("k"));
+        assert!(server
+            .requests()
+            .iter()
+            .all(|r| r.authorization.as_deref() == Some("Bearer k")));
     }
 }

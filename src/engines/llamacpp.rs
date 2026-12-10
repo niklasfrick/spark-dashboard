@@ -471,12 +471,17 @@ fn server_names_llamacpp(server: Option<&str>) -> Option<bool> {
 }
 
 /// Whether `/health` answered the way llama-server's does: 200
-/// `{"status":"ok"}`, or 503 "Loading model".
+/// `{"status":"ok"}`, or 503 "Loading model". Basalt's says `ok` too, and
+/// mimics llama-server's `/props` behind its key, but names itself
+/// (`basalt::is_basalt_health`).
 fn health_answers_like_llamacpp(status: u16, body: &str) -> bool {
     match status {
-        200 => serde_json::from_str::<Value>(body)
-            .ok()
-            .is_some_and(|v| v.get("status").and_then(Value::as_str) == Some("ok")),
+        200 => {
+            serde_json::from_str::<Value>(body)
+                .ok()
+                .is_some_and(|v| v.get("status").and_then(Value::as_str) == Some("ok"))
+                && !super::basalt::is_basalt_health(body)
+        }
         503 => is_loading(body),
         _ => false,
     }

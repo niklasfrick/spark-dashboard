@@ -1,3 +1,4 @@
+pub mod basalt;
 mod common;
 mod cumulative;
 pub mod demo;
@@ -38,6 +39,8 @@ pub enum EngineType {
     Infernix,
     /// Hibana's `hibana serve`.
     Hibana,
+    /// Basalt's `basalt serve`: its Python server, which runs the engine.
+    Basalt,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
@@ -55,6 +58,7 @@ impl std::fmt::Display for EngineType {
             EngineType::LlamaCpp => write!(f, "llama.cpp"),
             EngineType::Infernix => write!(f, "infernix"),
             EngineType::Hibana => write!(f, "Hibana"),
+            EngineType::Basalt => write!(f, "Basalt"),
         }
     }
 }
@@ -1055,6 +1059,9 @@ pub fn create_adapter(
                 .with_hf_repo(hf_repo),
         ),
         EngineType::Hibana => Box::new(hibana::HibanaAdapter::new(
+            client, endpoint, model_hint, api_key,
+        )),
+        EngineType::Basalt => Box::new(basalt::BasaltAdapter::new(
             client, endpoint, model_hint, api_key,
         )),
     }
@@ -2215,6 +2222,7 @@ mod tests {
             EngineType::LlamaCpp,
             EngineType::Infernix,
             EngineType::Hibana,
+            EngineType::Basalt,
         ] {
             let adapter = create_adapter(
                 engine_type.clone(),
