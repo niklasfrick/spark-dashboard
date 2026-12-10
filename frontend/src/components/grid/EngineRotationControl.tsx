@@ -56,7 +56,7 @@ export function EngineRotationControl() {
           aria-label="Engine rotation"
           value={serializeEngineRotation(setting)}
           onChange={(event) => choose(parseEngineRotation(event.target.value))}
-          className="appearance-none bg-transparent pr-3 uppercase tracking-wider tabular-nums cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#76B900]/60 rounded-sm"
+          className="appearance-none bg-transparent pr-3 uppercase tracking-wider tabular-nums cursor-pointer rounded-sm"
         >
           {SETTINGS.map((option) => (
             <option

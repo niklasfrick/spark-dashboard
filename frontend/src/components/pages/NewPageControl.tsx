@@ -76,7 +76,7 @@ export function NewPageControl({ pages, readOnly, locked, busy, onCreate }: NewP
           padding: 0,
           boxSizing: 'border-box',
         }}
-        className="flex items-center justify-center rounded-md border border-white/[0.08] text-sm leading-none text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#76B900]/60"
+        className="flex items-center justify-center rounded-md border border-white/[0.08] text-sm leading-none text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors"
       >
         <span aria-hidden>+</span>
       </button>
@@ -153,7 +153,7 @@ function NewPageForm({
           disabled={blocked}
           autoFocus
           onChange={(event) => setName(event.target.value)}
-          className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-zinc-200 placeholder:text-zinc-600 disabled:opacity-50 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60"
+          className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-zinc-200 placeholder:text-zinc-600 disabled:opacity-50"
         />
       </label>
 
@@ -177,7 +177,7 @@ function NewPageForm({
                 name="new-page-start"
                 checked={selected}
                 onChange={() => setChosen(choice)}
-                className="accent-[#76B900] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#76B900]/60"
+                className="accent-[#76B900]"
               />
               {choice.label}
             </label>
@@ -188,7 +188,7 @@ function NewPageForm({
       <button
         type="submit"
         disabled={blocked || busy}
-        className={`w-full px-2 py-1.5 rounded border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#76B900]/60 ${
+        className={`w-full px-2 py-1.5 rounded border transition-colors ${
           blocked || busy
             ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
             : 'bg-[#76B900]/20 hover:bg-[#76B900]/30 border-[#76B900]/40 text-[#cfe98a]'

@@ -79,7 +79,11 @@ export function ConfirmAction({
     <div
       role="group"
       aria-label={label}
-      className={variant === 'bar' ? 'flex items-center gap-2' : 'flex flex-col gap-1.5'}
+      // The bar's question and its buttons wrap onto two lines on a narrow
+      // screen rather than running off it. Inline, because that fit is measured
+      // in the browser test project, which runs no Tailwind build.
+      style={variant === 'bar' ? BAR_GROUP : undefined}
+      className={variant === 'bar' ? undefined : 'flex flex-col gap-1.5'}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || acting) return
         // Backing out of the question, not closing whatever holds it.
@@ -88,15 +92,17 @@ export function ConfirmAction({
       }}
     >
       <p
+        style={variant === 'bar' ? { whiteSpace: 'nowrap' } : undefined}
         className={
-          variant === 'bar'
-            ? 'text-xs text-zinc-300 whitespace-nowrap'
-            : 'text-[11px] text-zinc-300 leading-snug'
+          variant === 'bar' ? 'text-xs text-zinc-300' : 'text-[11px] text-zinc-300 leading-snug'
         }
       >
         {question}
       </p>
-      <div className={variant === 'bar' ? 'flex gap-2' : 'flex gap-1.5'}>
+      <div
+        style={variant === 'bar' ? BAR_BUTTONS : undefined}
+        className={variant === 'bar' ? undefined : 'flex gap-1.5'}
+      >
         <ActionButton
           variant={variant}
           tone="danger"
@@ -143,7 +149,7 @@ function ActionButton({
         variant === 'bar'
           ? 'text-[10px] uppercase tracking-wider px-2 py-1 whitespace-nowrap'
           : 'flex-1 text-left px-2 py-1.5 text-[11px]'
-      } rounded border transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-[#76B900]/60 ${
+      } rounded border transition-colors ${
         disabled
           ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
           : tone === 'danger'
@@ -155,3 +161,14 @@ function ActionButton({
     </button>
   )
 }
+
+const BAR_GROUP: React.CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'flex-end',
+  gap: 8,
+  minWidth: 0,
+}
+
+const BAR_BUTTONS: React.CSSProperties = { display: 'flex', gap: 8 }

@@ -42,7 +42,7 @@ export function RetentionControl({ engine, since }: RetentionControlProps) {
         onClick={toggle}
         aria-label={`Retained since ${short}`}
         title={`Retained since ${full}`}
-        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] leading-none transition-colors bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06] text-zinc-500 hover:text-zinc-300 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60"
+        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] leading-none transition-colors bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06] text-zinc-500 hover:text-zinc-300"
       >
         Since <span className="tabular-nums text-zinc-200">{short}</span>
       </button>

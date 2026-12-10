@@ -12,7 +12,7 @@ export function BarButton({
 }: {
   primary?: boolean
   disabled?: boolean
-  /** Set when the button opens something, so it says whether that is open. */
+  /** Set when the button opens something, so it says that it does and whether that is open. */
   expanded?: boolean
   onClick: () => void
   children: React.ReactNode
@@ -22,7 +22,11 @@ export function BarButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
+      aria-haspopup={expanded === undefined ? undefined : 'dialog'}
       aria-expanded={expanded}
+      // A label never breaks across two lines. Inline, because the bar's fit is
+      // measured in the browser test project, which runs no Tailwind build.
+      style={{ whiteSpace: 'nowrap' }}
       className={`text-[10px] uppercase tracking-wider px-2 py-1 rounded border transition-colors ${
         disabled
           ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed opacity-60'
