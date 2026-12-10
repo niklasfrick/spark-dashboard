@@ -63,7 +63,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   )
 
   // Every page write, for the page in view, behind one lock: the header adds
-  // pages, and the page's own Page config renames, repoints and deletes it.
+  // pages, and the page's own Page config renames, moves, repoints and deletes it.
   const actions = usePageActions(document, page?.id, save, reset)
 
   return (
@@ -99,6 +99,8 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
             pageConfig={
               <PageConfig
                 page={page}
+                position={document.pages.indexOf(page)}
+                pageCount={document.pages.length}
                 canDelete={canRemovePage(document)}
                 readOnly={readOnly}
                 actions={actions}

@@ -13,29 +13,43 @@ import { BarButton } from './BarButton'
 
 interface PageConfigProps {
   page: DashboardPage
+  /** Where the page's tab sits, counted from zero. */
+  position: number
+  pageCount: number
   /** False for the only page there is: deleting it would leave nothing to show. */
   canDelete: boolean
   /** No save can succeed on this instance; the standing banner says why. */
   readOnly: boolean
-  actions: Pick<PageActions, 'busy' | 'rename' | 'setSource' | 'remove' | 'resetEverything'>
+  actions: Pick<
+    PageActions,
+    'busy' | 'rename' | 'move' | 'setSource' | 'remove' | 'resetEverything'
+  >
 }
 
 /**
- * Everything about the page in view: its name, what it shows, deleting it, and,
- * under a divider, resetting the whole dashboard.
+ * Everything about the page in view: its name, where its tab sits, what it
+ * shows, deleting it, and, under a divider, resetting the whole dashboard.
  *
  * It sits beside “Edit layout” but is deliberately not part of an edit
  * session. Each of these is a deliberate, named request, so it is **written
  * when it is made** (see `lib/dashboard/pages`), and works without opening a
  * session that locks the page list. The popover closes on a successful write
  * and stays open over a failed one, so the operator is looking at what did not
- * take.
+ * take. Moving is the exception: it stays open, so a page can be walked several
+ * places along in a row.
  *
  * Deleting the page and resetting the dashboard both ask first, in place. Each
  * is written to the one document every browser on the instance shares, and
  * neither can be taken back.
  */
-export function PageConfig({ page, canDelete, readOnly, actions }: PageConfigProps) {
+export function PageConfig({
+  page,
+  position,
+  pageCount,
+  canDelete,
+  readOnly,
+  actions,
+}: PageConfigProps) {
   const { open, setOpen, toggle, containerRef } = useDismissablePopover<HTMLDivElement>()
 
   const snapshot = useLatestSnapshot()
@@ -68,6 +82,32 @@ export function PageConfig({ page, canDelete, readOnly, actions }: PageConfigPro
             disabled={disabled}
             onRename={(name) => void closeIfWritten(actions.rename(name))}
           />
+
+          <Divider />
+
+          <div className="flex flex-col gap-1" role="group" aria-label="Tab position">
+            <p className="text-[11px] text-zinc-500 leading-snug">
+              <span role="status">
+                Tab {position + 1} of {pageCount}.
+              </span>{' '}
+              The first tab is what the dashboard opens on in a browser that has not picked a
+              page yet.
+            </p>
+            <div className="flex gap-1">
+              <MoveButton
+                label="Move left"
+                readOnly={readOnly}
+                unavailable={actions.busy || position === 0}
+                onMove={() => void actions.move('left')}
+              />
+              <MoveButton
+                label="Move right"
+                readOnly={readOnly}
+                unavailable={actions.busy || position >= pageCount - 1}
+                onMove={() => void actions.move('right')}
+              />
+            </div>
+          </div>
 
           <Divider />
 
@@ -181,6 +221,43 @@ function RenameField({
         Rename
       </button>
     </form>
+  )
+}
+
+/**
+ * One step along the tab strip. While a write is in flight, and at either end,
+ * it is marked unavailable rather than `disabled`, so it keeps keyboard focus
+ * and the operator can press it again without finding their place. Only a
+ * read-only instance, where no move can ever be written, disables it outright.
+ */
+function MoveButton({
+  label,
+  readOnly,
+  unavailable,
+  onMove,
+}: {
+  label: string
+  readOnly: boolean
+  unavailable: boolean
+  onMove: () => void
+}) {
+  const off = readOnly || unavailable
+  return (
+    <button
+      type="button"
+      disabled={readOnly}
+      aria-disabled={off}
+      onClick={() => {
+        if (!off) onMove()
+      }}
+      className={`flex-1 px-2 py-1.5 rounded text-[11px] border transition-colors ${
+        off
+          ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
+          : 'border-white/[0.08] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100'
+      }`}
+    >
+      {label}
+    </button>
   )
 }
 

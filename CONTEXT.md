@@ -142,6 +142,7 @@ _Avoid_: panel kind, panel variant
 One named arrangement of panels, with its own stable id and URL. Pages are how
 one dashboard holds a training view and an idle health view side by side. Header
 **tabs** switch between them; a tab is the control, not the thing.
+Pages are kept in an order the operator sets from page config.
 The root URL pins no page: it returns to the page this browser last viewed, or
 the first page when that one is gone. A page's own URL always wins.
 _Avoid_: tab, view, screen, dashboard (singular)
