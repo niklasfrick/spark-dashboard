@@ -184,6 +184,7 @@ export function engineDisplayName(engineType: EngineType): string {
     LlamaCpp: 'llama.cpp',
     Infernix: 'infernix',
     Hibana: 'Hibana',
+    Basalt: 'Basalt',
   }
   return names[engineType]
 }
@@ -198,6 +199,7 @@ export function engineIconPath(engineType: EngineType): string {
     LlamaCpp: '/icons/llamacpp.svg',
     Infernix: '/icons/infernix.svg',
     Hibana: '/icons/hibana.svg',
+    Basalt: '/icons/basalt.svg',
   }
   return icons[engineType]
 }

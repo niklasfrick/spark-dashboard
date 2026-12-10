@@ -19,6 +19,7 @@ import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 import { metricGroupOf } from '../lib/engineMetrics'
 import { LATENCY_GROUPS } from '../lib/latencyMode'
 import {
+  BASALT_GROUPS,
   HIBANA_GROUPS,
   INFERNIX_GROUPS,
   LLAMA_CPP_GROUPS,
@@ -425,6 +426,7 @@ describe('the engine panels on a grid page', () => {
     ['LlamaCpp', 'llama.cpp', '/icons/llamacpp.svg'],
     ['Infernix', 'infernix', '/icons/infernix.svg'],
     ['Hibana', 'Hibana', '/icons/hibana.svg'],
+    ['Basalt', 'Basalt', '/icons/basalt.svg'],
   ] as const)('shows a %s engine under its own name and icon', async (engineType, name, icon) => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
@@ -1286,6 +1288,47 @@ describe('a tile whose metric group is not reported', () => {
     expect(within(cache).queryByText('not reported')).not.toBeInTheDocument()
   })
 
+  it('says which tiles a Basalt-shaped engine does not report, and shows the rest', async () => {
+    const basalt = {
+      ...declaring(ALPHA, BASALT_GROUPS, {
+        request_slots: 8,
+        experts_total: 10_240,
+        experts_on_gpu: 10_240,
+        expert_gpu_cache_mib: 17_282,
+        expert_host_ram_mib: 17_969,
+      }),
+      engine_type: 'Basalt' as const,
+    }
+    await showEngine(basalt, [
+      ...enginePanels(),
+      { id: 'experts', type: 'engine-experts', geometry: { x: 0, y: 8, w: 6, h: 4 } },
+    ])
+
+    // Its TTFT runs from the request's arrival, queue included: no queue time
+    // of its own, and no inter-token latency or batch size.
+    const latency = region('Latency')
+    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(tile(latency, 'Queue')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
+    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+
+    const requests = region('Requests')
+    expect(within(tile(requests, 'Active')).getByText('of 8 slots')).toBeInTheDocument()
+    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(tile(requests, 'Preempt')).getByText('not reported')).toBeInTheDocument()
+
+    const cache = region('Cache')
+    expect(within(tile(cache, 'KV Cache')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(cache, 'Prefix Hit')).getByText('55')).toBeInTheDocument()
+
+    const experts = region('Experts')
+    expect(within(tile(experts, 'On GPU')).getByText('of 10240 experts')).toBeInTheDocument()
+    expect(within(tile(experts, 'GPU Cache')).getByText('16.9')).toBeInTheDocument()
+    expect(within(tile(experts, 'Host RAM')).getByText('17.5')).toBeInTheDocument()
+  })
+
   // Its latency mean is a mean in every mode: plain under the "avg" the header
   // names, as every engine's mean is there, and labelled as the mean under a
   // percentile.
@@ -1752,6 +1795,28 @@ describe('all models on engines that report different groups', () => {
     expect(
       within(region('SLO Goodput')).getByTitle('All models — 2 of 2 serving — 1 of 2 engines'),
     ).toBeInTheDocument()
+  })
+
+  it('reads the active requests of a vLLM and a Basalt together, against no slots', async () => {
+    await showAllModels(
+      [{ id: 'requests', type: 'engine-requests', geometry: { x: 0, y: 0, w: 6, h: 4 } }],
+      [
+        makeEngine(
+          ALPHA,
+          { metric_groups: allGroupsBut('RequestSlots').filter((g) => g !== 'ExpertPlacement') },
+          { active_requests: 13 },
+        ),
+        {
+          ...declaring(BETA, BASALT_GROUPS, { active_requests: 8, request_slots: 8 }),
+          engine_type: 'Basalt',
+        },
+      ],
+    )
+
+    // vLLM's 13 requests do not run in Basalt's 8 slots: never "21 of 8 slots".
+    const active = tile(region('Requests'), 'Active')
+    expect(within(active).getByText('21')).toBeInTheDocument()
+    expect(within(active).queryByText(/slots/)).not.toBeInTheDocument()
   })
 
   it('combines the inter-token latency of a llama.cpp engine alone', async () => {

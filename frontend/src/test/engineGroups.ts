@@ -48,3 +48,25 @@ export const HIBANA_GROUPS: MetricGroup[] = [
   'RequestTotal',
   'TtftPercentiles',
 ]
+
+/** What a Basalt server reports, serving a mixture of experts: throughput,
+ *  the requests in flight and finished against its request slots, the prefix
+ *  cache, speculative decoding, TTFT, end-to-end and TPOT latency with their
+ *  histograms, and where its experts live. No batch size, preemptions, queue
+ *  time, KV cache or inter-token latency. */
+export const BASALT_GROUPS: MetricGroup[] = [
+  'Throughput',
+  'ActiveRequests',
+  'RequestTotal',
+  'PrefixCache',
+  'SpeculativeDecoding',
+  'TtftMean',
+  'TtftPercentiles',
+  'TtftTail',
+  'E2eMean',
+  'E2ePercentiles',
+  'TpotMean',
+  'TpotPercentiles',
+  'RequestSlots',
+  'ExpertPlacement',
+]
