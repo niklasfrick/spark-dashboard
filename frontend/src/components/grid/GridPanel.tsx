@@ -1,5 +1,5 @@
 import { Settings2, X } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { isKnownPanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
 import { PanelDeviceContext } from './panelDevice'
@@ -59,27 +59,35 @@ export function GridPanel({
             <span className="text-zinc-600">·</span> {device}
           </span>
         )}
-        {editing && onConfigure && (
-          <button
-            type="button"
-            aria-label={`Configure ${title}`}
-            onClick={onConfigure}
-            className={`ml-auto shrink-0 rounded p-0.5 transition-colors ${
-              configuring ? 'text-[#76B900]' : 'text-zinc-500 hover:text-zinc-200'
-            }`}
-          >
-            <Settings2 aria-hidden="true" className="w-3 h-3" />
-          </button>
-        )}
-        {editing && onRemove && (
-          <button
-            type="button"
-            aria-label={`Remove ${title}`}
-            onClick={onRemove}
-            className={`${onConfigure ? '' : 'ml-auto '}shrink-0 rounded p-0.5 text-red-500 hover:text-red-400 transition-colors`}
-          >
-            <X aria-hidden="true" className="w-3 h-3" />
-          </button>
+        {editing && (onConfigure || onRemove) && (
+          // Inline rather than Tailwind: the hit areas are what the browser
+          // test measures, and that project runs no Tailwind build.
+          <span style={FRAME_CONTROLS}>
+            {onConfigure && (
+              <button
+                type="button"
+                aria-label={`Configure ${title}`}
+                onClick={onConfigure}
+                style={FRAME_BUTTON}
+                className={`rounded transition-colors ${
+                  configuring ? 'text-[#76B900]' : 'text-zinc-500 hover:text-zinc-200'
+                }`}
+              >
+                <Settings2 aria-hidden="true" className="w-3 h-3" />
+              </button>
+            )}
+            {onRemove && (
+              <button
+                type="button"
+                aria-label={`Remove ${title}`}
+                onClick={onRemove}
+                style={FRAME_BUTTON}
+                className="rounded text-red-500 hover:text-red-400 transition-colors"
+              >
+                <X aria-hidden="true" className="w-3 h-3" />
+              </button>
+            )}
+          </span>
         )}
       </div>
       <div className={`flex-1 min-h-0 min-w-0 ${editing ? 'pointer-events-none' : ''}`}>
@@ -89,6 +97,27 @@ export function GridPanel({
       </div>
     </section>
   )
+}
+
+/** The gear and the X, apart enough that aiming at one does not hit the other. */
+const FRAME_CONTROLS: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  marginLeft: 'auto',
+  flexShrink: 0,
+}
+
+/**
+ * A 24 px target around a 12 px icon. The negative margin keeps the header as
+ * tall as the title, so entering edit mode does not shrink what the panel draws.
+ */
+const FRAME_BUTTON: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: 24,
+  height: 24,
+  margin: '-4px 0',
 }
 
 /**
