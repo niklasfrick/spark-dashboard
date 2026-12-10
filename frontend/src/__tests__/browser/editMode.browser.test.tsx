@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { page as browserPage } from 'vitest/browser'
 import { act, render, waitFor } from '@testing-library/react'
 import { GridPageEditor } from '@/components/grid/GridPageEditor'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
@@ -131,6 +132,44 @@ describe('a resize the page has no room for', () => {
     // dividing the container came to.
     const grid = container.querySelector('.grid-stack')!.getBoundingClientRect()
     expect(item.offsetHeight).toBeLessThan(grid.height * 0.6)
+  })
+})
+
+describe('a removed panel', () => {
+  it('leaves nothing on its cells over a panel moved there', async () => {
+    // Wide enough to hold the whole grid: a point outside the viewport hits
+    // nothing at all, which would pass for nothing being there.
+    const restore = { width: window.innerWidth, height: window.innerHeight }
+    await browserPage.viewport(1024, 768)
+    try {
+      // The panel that moves comes first in the page, so it is drawn under
+      // anything the removed one leaves behind.
+      const content = page([
+        ['left', 'cpu-utilization', { x: 0, y: 0, w: 6, h: 4 }],
+        ['right', 'memory', { x: 6, y: 0, w: 6, h: 4 }],
+      ])
+      const { container, getByRole } = render(<Harness content={content} />)
+
+      await waitFor(() => expect(container.querySelectorAll('.grid-stack-item')).toHaveLength(2))
+      act(() => getByRole('button', { name: 'Edit layout' }).click())
+      const left = await measuredPanel(container, 'left')
+      const cells = (await measuredPanel(container, 'right')).getBoundingClientRect()
+
+      // Async, so the grid has let go of the removed panel before the drag.
+      await act(async () => getByRole('button', { name: 'Remove Memory' }).click())
+      // Past the right edge: the engine stops it on the removed panel's cells,
+      // the last a panel this wide fits on.
+      act(() => dragPanelBy(left, cells.width * 1.5, 0))
+      await waitFor(() => expect(left.getAttribute('gs-x')).toBe('6'))
+
+      const hit = document.elementFromPoint(
+        cells.left + cells.width / 2,
+        cells.top + cells.height / 2,
+      )
+      expect(hit?.closest('[gs-id]')?.getAttribute('gs-id')).toBe('left')
+    } finally {
+      await browserPage.viewport(restore.width, restore.height)
+    }
   })
 })
 
