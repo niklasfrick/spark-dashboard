@@ -35,9 +35,14 @@ type RefusedRequest =
 interface EditSession {
   /** The session was begun to add panels, so the palette opens with it. */
   paletteOpen: boolean
+  /** In the desktop arrangement's cells at any width: the stacked column is
+   *  derived from them and never written back. */
   panels: DashboardPanel[]
   refused: RefusedRequest | null
   removed: RemovedPanel | null
+  /** The panel the palette or Undo last put on the page, which the page brings
+   *  into view. A removal clears it, so the same panel put back is news again. */
+  arrived: string | null
 }
 
 interface GridPageEditorProps {
@@ -85,11 +90,14 @@ export function GridPageEditor({
   const [session, setSession] = useState<EditSession | null>(null)
   const [saving, setSaving] = useState(false)
   const [containerRef, { width }] = useElementSize<HTMLDivElement>()
-  // Below the breakpoint the grid stacks into one derived column, which is not
-  // an arrangement anyone authored and must never be saved as one. A session
-  // open when the window narrows is suspended rather than ended: the grid goes
-  // static and saving is withheld, so the work is still there when the window
-  // is wide again.
+  // Below the breakpoint the grid stacks into one column derived from the
+  // desktop arrangement, which is not an arrangement anyone authored and must
+  // never be saved as one. The session goes on editing the desktop arrangement
+  // there: adding, removing, Undo and each panel's settings never touch the
+  // column, and the grid records nothing the column does. Only moving and
+  // resizing wait for a wider screen. So a session works at any width, crosses
+  // the breakpoint either way intact, and saves the same document wherever it
+  // is saved.
   const narrow = isNarrow(width)
 
   const editing = session !== null
@@ -152,6 +160,7 @@ export function GridPageEditor({
         panels: page.panels,
         refused: null,
         removed: null,
+        arrived: null,
       }),
     [page.panels],
   )
@@ -162,7 +171,13 @@ export function GridPageEditor({
       const outcome = addPanel(current.panels, type)
 
       return outcome.status === 'added'
-        ? { ...current, paletteOpen: false, panels: outcome.panels, refused: null }
+        ? {
+            ...current,
+            paletteOpen: false,
+            panels: outcome.panels,
+            refused: null,
+            arrived: outcome.panelId,
+          }
         : { ...current, refused: { kind: 'add', type } }
     })
   }, [])
@@ -190,6 +205,7 @@ export function GridPageEditor({
             : current.refused,
         // One step: this removal is the one Undo puts back now.
         removed: { panel: current.panels[index], index },
+        arrived: null,
       }
     })
   }, [])
@@ -202,7 +218,13 @@ export function GridPageEditor({
       // Out of room keeps the removed panel, so Undo works again once the
       // operator has made space for it.
       return outcome.status === 'restored'
-        ? { ...current, panels: outcome.panels, removed: null, refused: null }
+        ? {
+            ...current,
+            panels: outcome.panels,
+            removed: null,
+            refused: null,
+            arrived: outcome.panelId,
+          }
         : { ...current, refused: { kind: 'restore' } }
     })
   }, [])
@@ -292,12 +314,12 @@ export function GridPageEditor({
               page={shown}
               editing={session ? editingApi : undefined}
               chrome={session ? chrome : undefined}
+              reveal={session?.arrived}
             />
             {shown.panels.length === 0 && (
               <EmptyPageHint
                 editing={editing}
                 readOnly={readOnly}
-                narrow={narrow}
                 onAddPanels={() => begin(true)}
               />
             )}

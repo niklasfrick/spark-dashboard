@@ -27,8 +27,9 @@ interface EditModeBarProps {
   /** A save is in flight, so the session must not be written twice. */
   saving: boolean
   /**
-   * The page is stacked into one column, where a drag would author a layout
-   * that has nothing to do with the desktop arrangement being edited.
+   * The page is stacked into one column. A session edits the desktop
+   * arrangement there like anywhere else, but a drag would author cells in a
+   * column derived from it, so moving and resizing wait for a wider screen.
    */
   narrow: boolean
   /** What the page would not take, or null when nothing stands refused. */
@@ -102,13 +103,10 @@ export function EditModeBar({
         {rotation}
         {editing ? (
           <>
-            {/* The rule for the collapsed column is about *cells*, not about
-                editing: adding chooses a slot, so it is withheld there exactly
-                as a drag is, and the operator is not placing panels into a
-                layout they cannot see. What a panel *is* — its title, window
-                and source — is not geometry, so its settings stay available at
-                any width. */}
-            {!narrow && <PanelPalette onAdd={onAdd} initiallyOpen={paletteOpen} />}
+            {/* Offered at any width: the palette chooses the slot by the same
+                rule wherever it is opened, in the desktop arrangement being
+                edited, so adding on the stacked column places nothing by hand. */}
+            <PanelPalette onAdd={onAdd} initiallyOpen={paletteOpen} />
             {/* A session with nothing in it ends in one click. One that would
                 lose work asks first, in place, because the bar is where the
                 operator is already looking. */}
@@ -128,20 +126,17 @@ export function EditModeBar({
                 Discard
               </BarButton>
             )}
-            {/* Narrow suspends the session rather than ending it: the stacked
-                column is not the layout being edited, so there is nothing there
-                worth writing, and the work survives until the window is wide
-                again. */}
-            <BarButton primary onClick={onSave} disabled={readOnly || saving || narrow}>
+            {/* Saving is safe on the stacked column too: the session holds the
+                desktop arrangement, and nothing the column does is recorded
+                into it. */}
+            <BarButton primary onClick={onSave} disabled={readOnly || saving}>
               {saving ? 'Saving…' : 'Save layout'}
             </BarButton>
           </>
         ) : (
           <>
-            {/* Unlike editing, the page's configuration is not geometry, so it
-                stays available on the stacked column too. */}
             {pageConfig}
-            {!narrow && <BarButton onClick={onBegin}>Edit layout</BarButton>}
+            <BarButton onClick={onBegin}>Edit layout</BarButton>
           </>
         )}
       </div>
@@ -206,21 +201,17 @@ function Status({
     )
   }
 
-  if (narrow) {
-    return (
-      <p className="text-xs text-zinc-500 truncate">
-        Panels are stacked to fit this screen. Rearranging needs a wider window.
-      </p>
-    )
-  }
-
   if (!editing) return <span />
 
   return (
     <p className="text-xs text-zinc-400 truncate">
       {readOnly
         ? 'This dashboard is read-only, so a rearranged layout cannot be saved.'
-        : 'Drag a panel to move it, or its bottom-right corner to resize it. Nothing is saved until you save.'}
+        : narrow
+          ? // Short enough for a phone's row: the one thing that works
+            // differently here, and where to go for it.
+            'Move and resize on a wider screen.'
+          : 'Drag a panel to move it, or its bottom-right corner to resize it. Nothing is saved until you save.'}
     </p>
   )
 }

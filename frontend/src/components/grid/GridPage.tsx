@@ -97,10 +97,13 @@ export function GridPage({
   page,
   editing,
   chrome,
+  reveal,
 }: {
   page: DashboardPage
   editing?: GridEditing
   chrome?: PanelChrome
+  /** The panel the operator just put on the page, which is brought into view. */
+  reveal?: string | null
 }) {
   const [containerRef, { width, height }] = useElementSize<HTMLDivElement>()
   const measured = height > 0
@@ -110,8 +113,8 @@ export function GridPage({
     : measured
       ? Math.floor(height / GRID_MAX_ROWS)
       : FALLBACK_CELL_HEIGHT
-  // A session survives the window narrowing, but nothing may be rearranged
-  // while it does: the collapsed column is derived from the layout being
+  // A session edits the same authored layout at any width, but nothing may be
+  // rearranged on the collapsed column: it is derived from the layout being
   // edited, so a drag there would author cells in a grid one column wide.
   const draggable = Boolean(editing) && !narrow
 
@@ -233,13 +236,50 @@ export function GridPage({
     [editing],
   )
 
+  // The collapsed column is the engine's own derivation of the authored
+  // layout, made when its column count drops to one (see `collapsible`). A panel
+  // added to the column afterwards is not sorted into it: the engine drops it on
+  // its desktop row and pushes whatever sits there down. A panel removed leaves
+  // its rows empty, since authored gaps are kept (`float`). So when a panel
+  // comes or goes on the column, the column is derived again, the way a
+  // narrowing window derives it: out to the authored layout the engine cached
+  // on the way in, which holds the newcomer's desktop cells too, and back down
+  // to one column.
+  //
+  // In a microtask, because the wrapper removes a panel in one, and because a
+  // relayout inside the engine's own event would run in the middle of its add.
+  const restack = useCallback(() => {
+    queueMicrotask(() => {
+      const grid = gridHandle.current?.getGrid()
+      if (grid?.getColumn() !== 1) return
+      grid.column(GRID_COLUMNS)
+      grid.column(1)
+    })
+  }, [])
+
   // The wrapper takes a removed panel off the engine but leaves its element in
   // the grid, empty and still covering the panel's cells: any panel later moved
-  // there could no longer be clicked there. It keeps the element for a panel
-  // dragged between grids, which this page never does.
-  const onRemoved = useCallback((_event: Event, nodes: GridStackNode[]) => {
-    for (const node of nodes) node.el?.remove()
-  }, [])
+  // or restacked under it could no longer be clicked there. It keeps the element
+  // for a panel dragged between grids, which this page never does.
+  const onRemoved = useCallback(
+    (_event: Event, nodes: GridStackNode[]) => {
+      for (const node of nodes) node.el?.remove()
+      restack()
+    },
+    [restack],
+  )
+
+  // A panel put on the page can land anywhere in a column taller than the
+  // screen. A frame later, so the column has been derived again around it.
+  useEffect(() => {
+    if (!reveal) return
+    const frame = requestAnimationFrame(() => {
+      containerRef.current
+        ?.querySelector(`[gs-id="${CSS.escape(reveal)}"]`)
+        ?.scrollIntoView({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [reveal, containerRef])
 
   const beginMove = useMemo(() => beginGesture('move'), [beginGesture])
   const beginResize = useMemo(() => beginGesture('resize'), [beginGesture])
@@ -263,11 +303,12 @@ export function GridPage({
   return (
     <div
       ref={containerRef}
-      // Inline rather than `h-full`: the height feeds the row-height math, so
-      // it must hold anywhere the component renders — including the browser
-      // test project, which runs no Tailwind build.
-      style={{ height: '100%' }}
-      className={`min-h-0 ${narrow ? 'overflow-y-auto' : 'overflow-hidden'}`}
+      // Inline rather than Tailwind: the height feeds the row-height math, and
+      // the column scrolls a panel into view, so both must hold anywhere the
+      // component renders — including the browser test project, which runs no
+      // Tailwind build.
+      style={{ height: '100%', overflowX: 'hidden', overflowY: narrow ? 'auto' : 'hidden' }}
+      className="min-h-0"
     >
       {/* No page selection of its own: the editor around the grid provides it,
           so every following panel here and the edit bar's engine rotation
@@ -280,6 +321,7 @@ export function GridPage({
         onDragStop={draggable ? endGesture : undefined}
         onResizeStart={draggable ? beginResize : undefined}
         onResizeStop={draggable ? endGesture : undefined}
+        onAdded={restack}
         onRemoved={onRemoved}
       >
         {page.panels.map((panel) => (
@@ -287,6 +329,7 @@ export function GridPage({
             <GridPanel
               panel={panel}
               editing={Boolean(editing)}
+              movable={draggable}
               edits={chrome?.(panel.id)}
             />
           </GridStackItem>

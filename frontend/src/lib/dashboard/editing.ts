@@ -273,7 +273,8 @@ export interface RemovedPanel {
 
 /** What became of an Undo. */
 export type RestorePanelOutcome =
-  | { status: 'restored'; panels: DashboardPanel[] }
+  /** `panelId` is the id it came back under, which is its own unless that was taken. */
+  | { status: 'restored'; panels: DashboardPanel[]; panelId: string }
   /** Nothing on the page could make way for the panel any more. */
   | { status: 'out-of-room' }
 
@@ -308,7 +309,7 @@ export function restorePanel(
 
   const next = [...panels]
   next.splice(Math.min(index, next.length), 0, restored)
-  return { status: 'restored', panels: next }
+  return { status: 'restored', panels: next, panelId: id }
 }
 
 /**

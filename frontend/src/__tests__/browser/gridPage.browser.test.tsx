@@ -8,7 +8,7 @@ import { GRID_MAX_ROWS, type PanelGeometry } from '@/lib/dashboard/grid'
 import { defaultDashboardDocument } from '@/lib/dashboard/preset'
 import { DEFAULT_TIME_WINDOW, type DashboardPage } from '@/lib/dashboard/schema'
 import type { PanelType } from '@/lib/dashboard/panels'
-import { panelGeometry } from '@/test/gridEngine'
+import { expectReadingOrderStack, panelGeometry } from '@/test/gridEngine'
 
 // The real grid engine, which only a real layout engine can drive: the #79
 // acceptance criteria that depend on measurement. Fit-to-viewport (row height
@@ -219,10 +219,8 @@ describe('a page opened at phone width', () => {
     }
 
     // The column overflows the viewport and scrolls instead of being clipped.
-    // Read the scrolling utility off the class: this project runs no Tailwind
-    // build (see the note at the top), so it has no computed style here.
     const scroller = container.querySelector<HTMLElement>('.grid-stack')!.parentElement!
-    expect(scroller).toHaveClass('overflow-y-auto')
+    expect(getComputedStyle(scroller).overflowY).toBe('auto')
     expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight)
   })
 })
@@ -320,43 +318,6 @@ const STORED_OUT_OF_ORDER = page([
   ['slo', 'engine-slo-goodput', { x: 6, y: 0, w: 6, h: 4 }],
   ['cpu', 'cpu-utilization', { x: 0, y: 0, w: 6, h: 3 }],
 ])
-
-/** Desktop reading order: by row, then by column, of the authored geometry. */
-function readingOrder(content: DashboardPage): string[] {
-  return [...content.panels]
-    .sort((a, b) => a.geometry.y - b.geometry.y || a.geometry.x - b.geometry.x)
-    .map((panel) => panel.id)
-}
-
-/**
- * The page is one full-width column, top to bottom in reading order, and no
- * row between two panels is empty.
- *
- * Width and order are read off where the panels are drawn rather than off the
- * engine's numbers, so a panel still on its way into the stack does not pass.
- */
-function expectReadingOrderStack(container: HTMLElement, content: DashboardPage): void {
-  const grid = container.querySelector('.grid-stack')!.getBoundingClientRect()
-  const drawn = [...container.querySelectorAll('.grid-stack-item')].map((el) => ({
-    id: el.getAttribute('gs-id')!,
-    box: el.getBoundingClientRect(),
-  }))
-  expect(drawn).toHaveLength(content.panels.length)
-  for (const { id, box } of drawn) {
-    expect(Math.round(box.width), `${id} spans the page`).toBe(Math.round(grid.width))
-  }
-
-  const stacked = drawn.sort((a, b) => a.box.top - b.box.top).map(({ id }) => id)
-  expect(stacked).toEqual(readingOrder(content))
-
-  // Each panel starts on the row the one above it ends on.
-  const cells = panelGeometry(container)
-  let row = 0
-  for (const id of stacked) {
-    expect(cells.get(id), id).toMatchObject({ x: 0, y: row, w: 1 })
-    row += cells.get(id)!.h
-  }
-}
 
 /**
  * Waits for the grid to have arrived at phone width: the row height the

@@ -317,13 +317,20 @@ describe('putting a removed panel back', () => {
     expect(restorePanel(full, { panel: removed, index: 0 })).toEqual({ status: 'out-of-room' })
   })
 
-  it('takes a fresh id when a panel added since holds its own', () => {
+  it('takes a fresh id when a panel added since holds its own, and says which', () => {
     const removed = panel('memory', at(0, 0, 6, 4))
     const added = panel('memory', at(6, 0, 6, 4))
 
-    const back = restored(restorePanel([added], { panel: removed, index: 1 }))
+    const outcome = restorePanel([added], { panel: removed, index: 1 })
 
-    expect(back.map((p) => p.id)).toEqual(['memory', 'memory-2'])
+    expect(restored(outcome).map((p) => p.id)).toEqual(['memory', 'memory-2'])
+    expect(outcome).toMatchObject({ panelId: 'memory-2' })
+  })
+
+  it('says it came back under its own id when that is still free', () => {
+    const removed = panel('memory', at(0, 0, 6, 4))
+
+    expect(restorePanel([], { panel: removed, index: 0 })).toMatchObject({ panelId: 'memory' })
   })
 })
 

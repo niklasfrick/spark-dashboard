@@ -3,10 +3,11 @@
  * operator authored.
  *
  * Its own module because two components have to mean exactly the same thing by
- * it: the grid, which goes static and drops its row cap when the column
- * collapses, and the edit bar above it, which withholds saving for as long as
- * that is true. Two answers to this question would leave a stacked grid
- * draggable and a phone layout saveable over a desktop one.
+ * it: the grid, which goes static, records no geometry and drops its row cap
+ * when the column collapses, and the edit bar above it, which tells the
+ * operator that moving and resizing wait for a wider screen for as long as that
+ * is true. Two answers to this question would leave a stacked grid draggable
+ * while the bar says it is not, or the other way round.
  */
 
 /**
