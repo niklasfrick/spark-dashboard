@@ -570,7 +570,9 @@ pushing it out of shape. The page in view is renamed and deleted from its
 **Page config**, beside *Edit layout*.
 
 The **+** opens **New page**: a name, and what the page starts from — the
-**Standard layout**, chosen already, or an empty page to fill from the palette.
+**Standard layout**, chosen already, or an empty page to fill from the palette. An
+empty page says it has no panels and offers **Add panels**, which starts an edit
+session with the palette open.
 Enter alone makes a Standard page and opens it. A name typed here also becomes
 the page's URL id, so `/pages/training` stays readable for good; a page named
 later keeps the id it was born with. The Standard layout is the fixed dashboard from before 0.14,
