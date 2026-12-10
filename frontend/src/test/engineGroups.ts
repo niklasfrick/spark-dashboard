@@ -6,10 +6,17 @@
 
 import { METRIC_GROUPS, type MetricGroup } from '@/types/metrics'
 
+/** The groups only some engines have a figure for: request slots, and where a
+ *  mixture of experts keeps its experts. */
+const ENGINE_SPECIFIC: MetricGroup[] = ['RequestSlots', 'ExpertPlacement']
+
 /** What an SGLang engine reports (#129): everything but TPOT, batch size and
  *  preemptions, which it has no counter for. */
 export const SGLANG_GROUPS: MetricGroup[] = METRIC_GROUPS.filter(
-  (group) => !['TpotMean', 'TpotPercentiles', 'BatchSize', 'Preemptions'].includes(group),
+  (group) =>
+    ![...ENGINE_SPECIFIC, 'TpotMean', 'TpotPercentiles', 'BatchSize', 'Preemptions'].includes(
+      group,
+    ),
 )
 
 /** What a llama.cpp server reports (#131): throughput, the requests in flight,
@@ -26,7 +33,10 @@ export const LLAMA_CPP_GROUPS: MetricGroup[] = [
  *  percentiles — its TPOT mean comes from decode counters, which have no
  *  distribution. Preemptions it does count. */
 export const INFERNIX_GROUPS: MetricGroup[] = METRIC_GROUPS.filter(
-  (group) => !['BatchSize', 'ItlMean', 'ItlPercentiles', 'TpotPercentiles'].includes(group),
+  (group) =>
+    ![...ENGINE_SPECIFIC, 'BatchSize', 'ItlMean', 'ItlPercentiles', 'TpotPercentiles'].includes(
+      group,
+    ),
 )
 
 /** What a Hibana server reports: throughput, the requests in flight and

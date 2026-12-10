@@ -41,6 +41,7 @@ describe('the panel type vocabulary', () => {
       'engine-requests',
       'engine-cache',
       'engine-spec-decode',
+      'engine-experts',
       'inference-timeline',
       'logs',
     ])
@@ -182,6 +183,7 @@ describe('panelMetricGroups', () => {
       'engine-requests': ['ActiveRequests', 'RequestTotal', 'Preemptions'],
       'engine-cache': ['KvCache', 'PrefixCache'],
       'engine-spec-decode': ['SpeculativeDecoding'],
+      'engine-experts': ['ExpertPlacement'],
     })
   })
 

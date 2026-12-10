@@ -139,6 +139,13 @@ export const METRIC_FIELD_GROUP = {
   tpot_percentiles: 'TpotPercentiles',
   tpot_buckets: 'TpotPercentiles',
   tpot_goodput_pct: 'TpotPercentiles',
+
+  request_slots: 'RequestSlots',
+
+  experts_total: 'ExpertPlacement',
+  experts_on_gpu: 'ExpertPlacement',
+  expert_gpu_cache_mib: 'ExpertPlacement',
+  expert_host_ram_mib: 'ExpertPlacement',
 } as const satisfies Record<keyof EngineMetrics, MetricGroup>
 
 /** The metric group an engine metric belongs to. */

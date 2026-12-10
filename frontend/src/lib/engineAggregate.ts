@@ -146,6 +146,16 @@ export interface AggregateSnapshot {
   total_prompt_tokens: number | null
   total_generation_tokens: number | null
   prefix_cache_queries_total: number | null
+  // The slots the active requests run in: null unless every engine counted in
+  // `active_requests` says how many it has, so the count never reads against
+  // another engine's slots.
+  request_slots: number | null
+  // Expert placement: each engine's own experts and allocations, summed —
+  // the GPU cache and the host-RAM copy each apart, never into one another.
+  experts_total: number | null
+  experts_on_gpu: number | null
+  expert_gpu_cache_mib: number | null
+  expert_host_ram_mib: number | null
 
   // Speculative decoding. Cumulative counters are summed; TAR and mean
   // acceptance length are recomputed from the summed counters (not averaged
@@ -257,6 +267,11 @@ function emptySnapshot(totalCount: number): AggregateSnapshot {
     total_prompt_tokens: null,
     total_generation_tokens: null,
     prefix_cache_queries_total: null,
+    request_slots: null,
+    experts_total: null,
+    experts_on_gpu: null,
+    expert_gpu_cache_mib: null,
+    expert_host_ram_mib: null,
     spec_decode_draft_tokens_total: null,
     spec_decode_accepted_tokens_total: null,
     spec_decode_drafts_total: null,
@@ -381,6 +396,19 @@ function byProvider(
   return { key: `org:${org}`, label: org, logo: modelAvatar(model) }
 }
 
+/**
+ * The request slots of the engines the active-request count sums, or null
+ * when one of them does not report its slots: vLLM's 13 requests are not to be
+ * read against Basalt's 8 slots.
+ */
+function requestSlots(running: readonly EngineSnapshot[]): number | null {
+  const counted = running.filter((e) => includedIn(e, 'ActiveRequests'))
+  const slots = counted.map((e) =>
+    includedIn(e, 'RequestSlots') ? (e.metrics?.request_slots ?? null) : null,
+  )
+  return slots.length > 0 && slots.every((n) => n !== null) ? sumOrNull(slots) : null
+}
+
 export function aggregateEngines(engines: readonly EngineSnapshot[]): AggregateSnapshot {
   const running = engines.filter((e) => e.status.type === 'Running')
   if (running.length === 0) {
@@ -470,6 +498,11 @@ export function aggregateEngines(engines: readonly EngineSnapshot[]): AggregateS
     total_prompt_tokens: sumOrNull(get('total_prompt_tokens')),
     total_generation_tokens: sumOrNull(get('total_generation_tokens')),
     prefix_cache_queries_total: sumOrNull(get('prefix_cache_queries_total')),
+    request_slots: requestSlots(running),
+    experts_total: sumOrNull(get('experts_total')),
+    experts_on_gpu: sumOrNull(get('experts_on_gpu')),
+    expert_gpu_cache_mib: sumOrNull(get('expert_gpu_cache_mib')),
+    expert_host_ram_mib: sumOrNull(get('expert_host_ram_mib')),
 
     // Speculative decoding — additive counters + sum-derived ratios.
     spec_decode_draft_tokens_total: specDraftTokens,
@@ -582,6 +615,11 @@ export function asEngineMetrics(aggregate: AggregateSnapshot): EngineMetrics | n
     spec_decode_acceptance_rate: aggregate.spec_decode_acceptance_rate,
     spec_decode_acceptance_rate_live: aggregate.spec_decode_acceptance_rate_live,
     spec_decode_mean_acceptance_length: aggregate.spec_decode_mean_acceptance_length,
+    request_slots: aggregate.request_slots,
+    experts_total: aggregate.experts_total,
+    experts_on_gpu: aggregate.experts_on_gpu,
+    expert_gpu_cache_mib: aggregate.expert_gpu_cache_mib,
+    expert_host_ram_mib: aggregate.expert_host_ram_mib,
   }
 }
 

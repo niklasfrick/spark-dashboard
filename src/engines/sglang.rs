@@ -214,6 +214,8 @@ impl EngineAdapter for SglangAdapter {
             MetricGroup::TpotPercentiles,
             MetricGroup::BatchSize,
             MetricGroup::Preemptions,
+            MetricGroup::RequestSlots,
+            MetricGroup::ExpertPlacement,
         ] {
             groups.remove(&group);
         }
@@ -522,6 +524,11 @@ fn engine_metrics(
         spec_decode_acceptance_rate,
         spec_decode_acceptance_rate_live: None,
         spec_decode_mean_acceptance_length,
+        request_slots: None,
+        experts_total: None,
+        experts_on_gpu: None,
+        expert_gpu_cache_mib: None,
+        expert_host_ram_mib: None,
         warming_up,
     }
 }

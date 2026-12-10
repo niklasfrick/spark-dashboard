@@ -903,6 +903,11 @@ fn engine_metrics(
         spec_decode_acceptance_rate_live: speculating.and(spec.live_rate).filter(|_| !warming_up),
         spec_decode_mean_acceptance_length: speculating
             .and_then(|c| spec_mean_acceptance_length(Some(c.accepted), Some(c.drafts))),
+        request_slots: None,
+        experts_total: None,
+        experts_on_gpu: None,
+        expert_gpu_cache_mib: None,
+        expert_host_ram_mib: None,
         warming_up,
     }
 }

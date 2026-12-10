@@ -11,7 +11,9 @@ import type { PanelContentProps } from '../panelRegistry'
 
 /**
  * What the engine has in flight, and what its model has served: active and
- * queued requests, and the requests retained since `retained_since`.
+ * queued requests, and the requests retained since `retained_since`. On an
+ * engine that says how many requests it runs at once, the active count reads
+ * against those slots.
  *
  * Swapped and preempted requests appear only once they have happened. They are
  * both signs of an engine under memory pressure, so a zero would be noise on a
@@ -29,6 +31,7 @@ export function EngineRequestsPanel({ panel }: PanelContentProps) {
   const { metric, series, reports } = resolution
   const active = reports('ActiveRequests')
   const total = reports('RequestTotal')
+  const slots = reports('RequestSlots') ? metric('request_slots') : null
   const preemptions = reports('Preemptions')
   const swapped = metric('swapped_requests')
   const preempted = metric('preemptions_total')
@@ -68,6 +71,7 @@ export function EngineRequestsPanel({ panel }: PanelContentProps) {
           <MetricTile
             label="Active"
             value={fmtInt(metric('active_requests'))}
+            subline={slots !== null ? `of ${fmtInt(slots)} slots` : undefined}
             notReported={!active}
           />
           <MetricTile

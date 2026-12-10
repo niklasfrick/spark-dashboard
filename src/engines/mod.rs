@@ -146,11 +146,19 @@ pub enum MetricGroup {
     /// TPOT p50/p95/p99 (`tpot_percentiles`), the histogram buckets
     /// (`tpot_buckets`) and the SLO goodput (`tpot_goodput_pct`).
     TpotPercentiles,
+    /// How many requests the engine can run at once (`request_slots`): the
+    /// capacity `active_requests` fills.
+    RequestSlots,
+    /// Where a mixture-of-experts model holds its routed experts: how many
+    /// there are (`experts_total`), how many the GPU expert cache holds
+    /// (`experts_on_gpu`), the MiB that cache takes (`expert_gpu_cache_mib`)
+    /// and the MiB of their copy in host RAM (`expert_host_ram_mib`).
+    ExpertPlacement,
 }
 
 impl MetricGroup {
     /// Every metric group, in wire order — the declaration order above.
-    pub const ALL: [MetricGroup; 18] = [
+    pub const ALL: [MetricGroup; 20] = [
         MetricGroup::Throughput,
         MetricGroup::BatchSize,
         MetricGroup::ActiveRequests,
@@ -169,6 +177,8 @@ impl MetricGroup {
         MetricGroup::ItlPercentiles,
         MetricGroup::TpotMean,
         MetricGroup::TpotPercentiles,
+        MetricGroup::RequestSlots,
+        MetricGroup::ExpertPlacement,
     ];
 
     /// The set of every group — what an engine reporting everything declares.
@@ -430,6 +440,21 @@ pub struct EngineMetrics {
     pub spec_decode_acceptance_rate_live: Option<f64>,
     /// Mean accepted tokens per draft attempt: accepted/drafts (acceptance length).
     pub spec_decode_mean_acceptance_length: Option<f64>,
+    // --- Capacity ---
+    /// Live: how many requests the engine runs at once at most — its request
+    /// slots, which `active_requests` fills.
+    pub request_slots: Option<u64>,
+    // --- Expert placement (mixture-of-experts models) ---
+    /// Live: the model's routed experts, one per (layer, expert) pair.
+    pub experts_total: Option<u64>,
+    /// Live: how many of them the GPU expert cache holds, every GPU's summed.
+    pub experts_on_gpu: Option<u64>,
+    /// Live: MiB of GPU memory the expert cache takes.
+    pub expert_gpu_cache_mib: Option<f64>,
+    /// Live: MiB of host RAM the experts' copy takes. A separate allocation
+    /// from the GPU cache, also where GPU and host share one memory pool
+    /// (GB10): the two are never summed.
+    pub expert_host_ram_mib: Option<f64>,
     /// True while the engine is still in warmup: its first requests since it
     /// started are not counted, so the first slow inference does not pollute
     /// steady-state metrics. The rates between two polls are `None`
@@ -520,6 +545,11 @@ impl EngineMetrics {
             tpot_percentiles: self.tpot_percentiles.filter(|_| keep(TpotPercentiles)),
             tpot_buckets: self.tpot_buckets.filter(|_| keep(TpotPercentiles)),
             tpot_goodput_pct: self.tpot_goodput_pct.filter(|_| keep(TpotPercentiles)),
+            request_slots: self.request_slots.filter(|_| keep(RequestSlots)),
+            experts_total: self.experts_total.filter(|_| keep(ExpertPlacement)),
+            experts_on_gpu: self.experts_on_gpu.filter(|_| keep(ExpertPlacement)),
+            expert_gpu_cache_mib: self.expert_gpu_cache_mib.filter(|_| keep(ExpertPlacement)),
+            expert_host_ram_mib: self.expert_host_ram_mib.filter(|_| keep(ExpertPlacement)),
             warming_up: self.warming_up,
         }
     }
@@ -2265,6 +2295,8 @@ mod tests {
             MetricGroup::ItlPercentiles => "ItlPercentiles",
             MetricGroup::TpotMean => "TpotMean",
             MetricGroup::TpotPercentiles => "TpotPercentiles",
+            MetricGroup::RequestSlots => "RequestSlots",
+            MetricGroup::ExpertPlacement => "ExpertPlacement",
         }
     }
 
@@ -2276,7 +2308,7 @@ mod tests {
                 serde_json::json!(wire_name(group)),
             );
         }
-        // The eighteen, in the wire order `METRIC_GROUPS` mirrors.
+        // The twenty, in the wire order `METRIC_GROUPS` mirrors.
         assert_eq!(
             serde_json::to_value(MetricGroup::ALL).unwrap(),
             serde_json::json!([
@@ -2298,6 +2330,8 @@ mod tests {
                 "ItlPercentiles",
                 "TpotMean",
                 "TpotPercentiles",
+                "RequestSlots",
+                "ExpertPlacement",
             ]),
         );
         assert_eq!(
@@ -2374,6 +2408,13 @@ mod tests {
                 "tpot_buckets",
                 "tpot_goodput_pct",
             ],
+            MetricGroup::RequestSlots => &["request_slots"],
+            MetricGroup::ExpertPlacement => &[
+                "experts_total",
+                "experts_on_gpu",
+                "expert_gpu_cache_mib",
+                "expert_host_ram_mib",
+            ],
         }
     }
 
@@ -2436,6 +2477,11 @@ mod tests {
             spec_decode_acceptance_rate: Some(60.0),
             spec_decode_acceptance_rate_live: Some(55.0),
             spec_decode_mean_acceptance_length: Some(1.5),
+            request_slots: Some(8),
+            experts_total: Some(10_240),
+            experts_on_gpu: Some(8_192),
+            expert_gpu_cache_mib: Some(17_282.0),
+            expert_host_ram_mib: Some(17_969.0),
             warming_up: true,
         }
     }

@@ -27,6 +27,12 @@ export function formatGiB(bytes: number, decimals = 0): string {
   return `${(bytes / GIB).toFixed(decimals)} GB`
 }
 
+/** A MiB figure in binary GB, one decimal, under the same "GB" label as
+ *  `formatGiB`: 17282 MiB reads "16.9". */
+export function formatMibAsGb(mib: number): string {
+  return (mib / 1024).toFixed(1)
+}
+
 /** Format bytes/sec to human-readable rate string */
 export function formatRate(bytesPerSec: number): string {
   return `${formatBytes(bytesPerSec)}/s`
@@ -246,6 +252,8 @@ const METRIC_GROUP_NAMES: Record<MetricGroup, string> = {
   ItlPercentiles: 'ITL percentiles',
   TpotMean: 'TPOT mean',
   TpotPercentiles: 'TPOT percentiles',
+  RequestSlots: 'request slots',
+  ExpertPlacement: 'expert placement',
 }
 
 /** A metric group as it reads in running text: "latency percentiles". */
@@ -278,6 +286,8 @@ const PHRASE_FAMILY = {
   ItlPercentiles: 'latency percentiles',
   TpotMean: 'latency means',
   TpotPercentiles: 'latency percentiles',
+  RequestSlots: null,
+  ExpertPlacement: null,
 } as const satisfies Record<MetricGroup, PhraseFamily | null>
 
 /**

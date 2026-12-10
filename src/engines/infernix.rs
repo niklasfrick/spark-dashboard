@@ -704,6 +704,11 @@ fn engine_metrics(
         spec_decode_acceptance_rate: spec_acceptance_rate(spec_accepted, spec_draft),
         spec_decode_acceptance_rate_live: rates.spec_acceptance_rate_live.filter(|_| !warming_up),
         spec_decode_mean_acceptance_length: spec_mean_acceptance_length(spec_accepted, spec_drafts),
+        request_slots: None,
+        experts_total: None,
+        experts_on_gpu: None,
+        expert_gpu_cache_mib: None,
+        expert_host_ram_mib: None,
         warming_up,
     }
 }
@@ -1076,6 +1081,8 @@ mod tests {
             MetricGroup::ItlMean,
             MetricGroup::ItlPercentiles,
             MetricGroup::TpotPercentiles,
+            MetricGroup::RequestSlots,
+            MetricGroup::ExpertPlacement,
         ] {
             expected.remove(&group);
         }
