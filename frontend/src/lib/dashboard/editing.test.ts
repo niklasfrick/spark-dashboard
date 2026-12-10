@@ -9,6 +9,7 @@ import {
   renamePanel,
   repointPanel,
   requestedCells,
+  sessionIsDirty,
   setPanelWindow,
   withPagePanels,
 } from './editing'
@@ -320,5 +321,54 @@ describe('pointing a panel at a target', () => {
     const broken = [{ ...panel('a', at(0, 0, 6, 4)), binding: UNREADABLE }]
 
     expect(repointPanel(broken, 'a', FOLLOW)[0].binding).toEqual(FOLLOW)
+  })
+})
+
+describe('whether a session holds unsaved changes', () => {
+  const stored = [panel('a', at(0, 0, 6, 4)), panel('b', at(6, 0, 6, 4))]
+  const moveB = (geometry: PanelGeometry) => applyLayoutChanges(stored, [{ id: 'b', geometry }])
+
+  it('is clean when nothing was touched', () => {
+    expect(sessionIsDirty(stored, stored)).toBe(false)
+  })
+
+  it('is dirty after a move or a resize', () => {
+    expect(sessionIsDirty(stored, moveB(at(0, 4, 6, 4)))).toBe(true)
+    expect(sessionIsDirty(stored, moveB(at(6, 0, 6, 2)))).toBe(true)
+  })
+
+  it('is clean again when a move is reverted', () => {
+    const back = applyLayoutChanges(moveB(at(0, 4, 6, 4)), [{ id: 'b', geometry: at(6, 0, 6, 4) }])
+
+    expect(back).not.toBe(stored)
+    expect(sessionIsDirty(stored, back)).toBe(false)
+  })
+
+  it('is dirty after an add or a remove', () => {
+    const added = addPanel(stored, 'gpu-power')
+    if (added.status !== 'added') throw new Error('expected room for the panel')
+
+    expect(sessionIsDirty(stored, added.panels)).toBe(true)
+    expect(sessionIsDirty(stored, removePanel(stored, 'a'))).toBe(true)
+  })
+
+  it('is dirty when a panel is swapped for another, keeping the count', () => {
+    expect(sessionIsDirty(stored, [stored[0], { ...stored[1], id: 'c' }])).toBe(true)
+  })
+
+  it('is dirty after a rename, and clean once the rename is cleared', () => {
+    const renamed = renamePanel(stored, 'a', 'RAM')
+
+    expect(sessionIsDirty(stored, renamed)).toBe(true)
+    expect(sessionIsDirty(stored, renamePanel(renamed, 'a', '  '))).toBe(false)
+  })
+
+  it('is dirty after a repoint or a new window, and clean once put back', () => {
+    const pinned = repointPanel(stored, 'a', { kind: 'gpu', index: 1 })
+
+    expect(sessionIsDirty(stored, pinned)).toBe(true)
+    expect(sessionIsDirty(pinned, repointPanel(pinned, 'a', { kind: 'gpu', index: 2 }))).toBe(true)
+    expect(sessionIsDirty(stored, repointPanel(pinned, 'a', FOLLOW))).toBe(false)
+    expect(sessionIsDirty(stored, setPanelWindow(stored, 'a', '15m'))).toBe(true)
   })
 })

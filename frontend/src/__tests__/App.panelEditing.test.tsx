@@ -258,6 +258,7 @@ describe('the panel palette', () => {
 
     // Discarding is the undo: nothing was written, and the panel is gone.
     await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
 
     expect(configurationWrites(fetchMock)).toEqual([])
     expect(screen.queryByRole('region', { name: 'GPU Power' })).not.toBeInTheDocument()

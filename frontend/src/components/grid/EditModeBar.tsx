@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { GRID_MAX_ROWS } from '@/lib/dashboard/grid'
 import type { PanelType } from '@/lib/dashboard/panels'
+import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { BarButton } from './BarButton'
 import { PanelPalette } from './PanelPalette'
 
@@ -18,6 +19,8 @@ export interface Refusal {
 
 interface EditModeBarProps {
   editing: boolean
+  /** The session differs from the stored page, so discarding it loses work. */
+  dirty: boolean
   /** No save can succeed on this instance; the standing banner says why. */
   readOnly: boolean
   /** A save is in flight, so the session must not be written twice. */
@@ -61,6 +64,7 @@ interface EditModeBarProps {
  */
 export function EditModeBar({
   editing,
+  dirty,
   readOnly,
   saving,
   narrow,
@@ -87,9 +91,25 @@ export function EditModeBar({
                 and source — is not geometry, so its settings stay available at
                 any width. */}
             {!narrow && <PanelPalette onAdd={onAdd} />}
-            <BarButton onClick={onDiscard} disabled={saving}>
-              Discard
-            </BarButton>
+            {/* A session with nothing in it ends in one click. One that would
+                lose work asks first, in place, because the bar is where the
+                operator is already looking. */}
+            {dirty ? (
+              <ConfirmAction
+                variant="bar"
+                action="Discard"
+                confirm="Discard changes"
+                cancel="Keep editing"
+                question="Discard your unsaved changes to this page?"
+                label="Confirm discard"
+                disabled={saving}
+                onConfirm={onDiscard}
+              />
+            ) : (
+              <BarButton onClick={onDiscard} disabled={saving}>
+                Discard
+              </BarButton>
+            )}
             {/* Narrow suspends the session rather than ending it: the stacked
                 column is not the layout being edited, so there is nothing there
                 worth writing, and the work survives until the window is wide

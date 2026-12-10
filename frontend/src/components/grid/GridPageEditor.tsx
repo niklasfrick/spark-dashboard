@@ -11,6 +11,7 @@ import {
   removePanel,
   renamePanel,
   repointPanel,
+  sessionIsDirty,
   setPanelWindow,
 } from '@/lib/dashboard/editing'
 import type { PageSource } from '@/lib/dashboard/pageSource'
@@ -64,8 +65,9 @@ interface GridPageEditorProps {
  * The session is a working copy that lives only here: the grid moves panels
  * inside it, the palette adds to it and the settings row edits it, and the
  * stored configuration is untouched until the operator saves. That is what
- * makes discarding free, and it is the only thing standing between an
- * experimental layout and one every colleague on this instance loads.
+ * makes discarding safe, and it is the only thing standing between an
+ * experimental layout and one every colleague on this instance loads. Discard
+ * asks first only when the session holds changes, and so does a reload.
  *
  * There is no undo. Discarding the session is the substitute — an undo stack
  * over a grid that reflows on collision is far deeper than what it would buy.
@@ -99,6 +101,24 @@ export function GridPageEditor({
     // session that no longer exists, with no button left on screen to end it.
     return () => onEditingChange?.(false)
   }, [editing, onEditingChange])
+
+  const dirty = useMemo(
+    () => session !== null && sessionIsDirty(page.panels, session.panels),
+    [page.panels, session],
+  )
+  // A reload or a closed tab would drop a changed session without a word, so
+  // the browser asks for us. The back button still drops it: the router does
+  // not hold navigation for anyone.
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      // Older browsers only prompt when this is set as well.
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
 
   const onLayoutChange = useCallback<GridEditing['onLayoutChange']>((changes) => {
     setSession((current) =>
@@ -232,6 +252,7 @@ export function GridPageEditor({
         <LiveMotionContext.Provider value={session === null}>
           <EditModeBar
             editing={session !== null}
+            dirty={dirty}
             readOnly={readOnly}
             saving={saving}
             narrow={narrow}
