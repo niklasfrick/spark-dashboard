@@ -16,12 +16,13 @@ import { renderPanelContent } from './panelRegistry'
  * page or silently vanish, because the layout around it is something the
  * operator authored.
  *
- * In edit mode the frame says it is draggable, and its contents stop taking the
- * pointer — the drag would start either way, since the grid listens on the frame
- * and the event bubbles, but a chart that pops a tooltip under a panel in flight
- * is noise the operator did not ask for. The header keeps its pointer, because
- * that is where the panel's own settings and removal live; the grid library
- * declines to start a drag on a button, so the two do not fight.
+ * In edit mode its contents stop taking the pointer — a drag would start either
+ * way, since the grid listens on the frame and the event bubbles, but a chart
+ * that pops a tooltip under a panel in flight is noise the operator did not ask
+ * for. The frame says it is draggable only where it is: the stacked column on a
+ * phone is edited too, but nothing on it moves. The header keeps its pointer,
+ * because that is where the panel's own settings and removal live; the grid
+ * library declines to start a drag on a button, so the two do not fight.
  *
  * The gear opens the panel's settings in a dialog beside it, rendered into the
  * body and placed against the viewport like every popover here: the panel, its
@@ -32,10 +33,13 @@ import { renderPanelContent } from './panelRegistry'
 export function GridPanel({
   panel,
   editing = false,
+  movable = false,
   edits,
 }: {
   panel: DashboardPanel
   editing?: boolean
+  /** The grid will drag and resize this panel. */
+  movable?: boolean
   /** What the operator can change from the frame: the settings the gear opens,
    *  and the X. Absent, the frame offers neither. */
   edits?: PanelEdits
@@ -67,8 +71,8 @@ export function GridPanel({
     <section
       aria-label={title}
       className={`h-full min-h-0 flex flex-col rounded-md border bg-[#151519] px-2 py-1.5 overflow-hidden ${
-        editing ? 'cursor-move select-none' : ''
-      } ${editing ? (configuring ? 'border-[#76B900]' : 'border-[#76B900]/40') : 'border-white/[0.04]'}`}
+        editing ? 'select-none' : ''
+      } ${movable ? 'cursor-move' : ''} ${editing ? (configuring ? 'border-[#76B900]' : 'border-[#76B900]/40') : 'border-white/[0.04]'}`}
     >
       <div className="shrink-0 flex items-center gap-1">
         <h3 className="shrink-0 text-[11px] font-semibold text-zinc-200 truncate">{title}</h3>

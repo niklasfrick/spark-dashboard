@@ -399,7 +399,7 @@ describe('the SLO settings dialog in a real layout engine', () => {
       // the stacked column — the one place the grid scrolls by design.
       const offset = () => opened.getBoundingClientRect().top - cog().getBoundingClientRect().bottom
       const before = offset()
-      const column = cog().closest<HTMLElement>('.overflow-y-auto')!
+      const column = cog().closest<HTMLElement>('.grid-stack')!.parentElement!
       const from = column.scrollTop
       column.scrollTop = from >= 60 ? from - 60 : from + 60
       expect(column.scrollTop).not.toBe(from)

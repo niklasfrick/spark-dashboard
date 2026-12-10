@@ -5,8 +5,6 @@ interface EmptyPageHintProps {
   editing: boolean
   /** Nothing can be written on this instance; the standing banner says why. */
   readOnly: boolean
-  /** The page is stacked into one column, where panels cannot be placed. */
-  narrow: boolean
   /** Begin a session with the palette open. */
   onAddPanels: () => void
 }
@@ -22,15 +20,13 @@ interface EmptyPageHintProps {
  * It sits over the grid rather than replacing it, so the first panel added
  * lands on a grid that is already mounted.
  */
-export function EmptyPageHint({ editing, readOnly, narrow, onAddPanels }: EmptyPageHintProps) {
+export function EmptyPageHint({ editing, readOnly, onAddPanels }: EmptyPageHintProps) {
   return (
     // The overlay lets everything through; only the button takes the pointer.
     <div className="absolute inset-0 flex items-center justify-center text-center pointer-events-none">
       <div className="flex flex-col items-center gap-3 px-4">
         <p className="text-sm text-zinc-300">This page has no panels.</p>
-        {narrow ? (
-          <p className="text-xs text-zinc-500">Adding panels needs a wider window.</p>
-        ) : editing ? (
+        {editing ? (
           <p className="text-xs text-zinc-500">Choose “Add panel” above to place the first one.</p>
         ) : readOnly ? (
           <p className="text-xs text-zinc-500">

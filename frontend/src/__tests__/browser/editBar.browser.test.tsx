@@ -96,24 +96,32 @@ function offscreen(): string[] {
 }
 
 describe('the edit bar on a 390 px screen', () => {
-  // Read mode on a phone is the stacked column, where only Page config shows.
-  // Editing there is a session begun on a wider window and then narrowed. The
-  // last case is every control the bar has at once, the widest it can get.
+  // A phone edits like a desktop, short of moving and resizing. Reading, it
+  // offers Page config and Edit layout; editing, with a removal to undo, it
+  // has every control the bar has at once, the widest it can get.
   it.each<[string, Parameters<typeof Bar>[0]]>([
     ['reading', {}],
+    ['editing', { editing: true }],
     ['editing, with a removal to undo', { editing: true, dirty: true, removed: 'GPU utilisation' }],
     [
-      'editing, with a refused drop',
-      { editing: true, dirty: true, refused: { kind: 'drop', title: 'Memory' } },
-    ],
-    [
-      'every control at once',
-      { editing: true, dirty: true, narrow: false, removed: 'GPU utilisation' },
+      'editing, with a refused addition',
+      { editing: true, dirty: true, refused: { kind: 'add', title: 'Memory' } },
     ],
   ])('keeps everything on screen: %s', async (_, props) => {
     render(<Bar {...props} />)
 
     expect(offscreen()).toEqual([])
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
+  })
+
+  it('keeps the palette on screen, though its button is mid-row', async () => {
+    render(<Bar editing dirty removed="GPU utilisation" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add panel' }))
+    const palette = screen.getByRole('region', { name: 'Panel palette' }).getBoundingClientRect()
+
+    expect(palette.left).toBeGreaterThanOrEqual(0)
+    expect(palette.right).toBeLessThanOrEqual(window.innerWidth)
+    expect(palette.bottom).toBeLessThanOrEqual(window.innerHeight)
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
   })
 

@@ -174,7 +174,7 @@ describe('a removed panel', () => {
 })
 
 describe('a session open when the window narrows', () => {
-  it('is suspended rather than ended: nothing drags, nothing saves, the work survives', async () => {
+  it('goes on with nothing to drag, and can still be saved', async () => {
     const content = page([
       ['top', 'cpu-utilization', { x: 0, y: 0, w: 6, h: 4 }],
       ['bottom', 'memory', { x: 6, y: 0, w: 6, h: 4 }],
@@ -197,27 +197,10 @@ describe('a session open when the window narrows', () => {
       expect(container.querySelector('.grid-stack')?.classList.contains('grid-stack-static')).toBe(
         true,
       )
-      // …and it cannot be written either, while the session itself is still open.
-      expect(getByRole('button', { name: 'Save layout' })).toBeDisabled()
     })
+    // …while the session goes on editing the desktop one, which is what a save
+    // from here writes.
+    expect(getByRole('button', { name: 'Save layout' })).toBeEnabled()
     expect(getByRole('button', { name: 'Discard' })).toBeTruthy()
-  })
-})
-
-describe('a page narrow enough to have stacked', () => {
-  it('is not offered for rearranging, because the stack is not what anyone authored', async () => {
-    // Below the breakpoint the engine derives a single column from the desktop
-    // layout. Dragging there would author cells in a grid one column wide, and
-    // saving them would overwrite the arrangement being displayed.
-    const content = page([
-      ['top', 'cpu-utilization', { x: 0, y: 0, w: 6, h: 4 }],
-      ['bottom', 'memory', { x: 6, y: 0, w: 6, h: 4 }],
-    ])
-    const { getByText, queryByRole } = render(<Harness content={content} width={360} />)
-
-    await waitFor(() => {
-      expect(getByText(/Rearranging needs a wider window/)).toBeTruthy()
-    })
-    expect(queryByRole('button', { name: 'Edit layout' })).toBeNull()
   })
 })

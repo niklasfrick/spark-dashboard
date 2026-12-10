@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { defaultPanelTitle, panelTypesByGroup, type PanelType } from '@/lib/dashboard/panels'
 import { BarButton } from './BarButton'
@@ -18,6 +19,10 @@ import { BarButton } from './BarButton'
  * notably worse on touch. The list closes on the way out for the same reason:
  * the operator's next move is on the panel that just landed, and a list over
  * the page is in the way of it.
+ *
+ * It is placed against the viewport rather than below its button by CSS: on a
+ * phone the button sits mid-row, and a list hung from its right edge would
+ * open off the left of the screen.
  */
 export function PanelPalette({
   onAdd,
@@ -27,20 +32,34 @@ export function PanelPalette({
   /** Open on mount, for a session begun to add panels rather than to arrange them. */
   initiallyOpen?: boolean
 }) {
-  const { open, setOpen, toggle, containerRef } =
-    useDismissablePopover<HTMLDivElement>(initiallyOpen)
+  const { open, setOpen, toggle, containerRef, popoverRef } = useDismissablePopover<
+    HTMLDivElement,
+    HTMLElement
+  >(initiallyOpen)
+  useAnchoredPosition(open, containerRef, popoverRef)
   const headingPrefix = useId()
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef}>
       <BarButton expanded={open} onClick={toggle}>
         Add panel
       </BarButton>
 
       {open && (
         <section
+          ref={popoverRef}
           aria-label="Panel palette"
-          className="absolute right-0 top-full z-20 mt-1 w-56 max-h-[60vh] overflow-y-auto rounded-md border border-white/[0.08] bg-[#0d0d10] p-1 shadow-xl"
+          // Inline: the placement is computed from this box, and whether it
+          // fits a phone, over the panels, is measured in the browser test
+          // project, which runs no Tailwind build.
+          style={{
+            position: 'fixed',
+            zIndex: 20,
+            width: '14rem',
+            maxHeight: '60vh',
+            overflowY: 'auto',
+          }}
+          className="rounded-md border border-white/[0.08] bg-[#0d0d10] p-1 shadow-xl"
         >
           {/* Groups come from the registry, in its order, so a type sits
               under the heading it declares and related panels stay together. */}

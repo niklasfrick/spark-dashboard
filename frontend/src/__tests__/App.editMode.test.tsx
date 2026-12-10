@@ -469,35 +469,6 @@ describe('a page with no panels', () => {
     expect(screen.queryByRole('button', { name: 'Add panels' })).not.toBeInTheDocument()
   })
 
-  it('says a wider window is needed when the page is stacked', async () => {
-    // jsdom measures nothing, so the grid's container is told it is narrow.
-    const original = globalThis.ResizeObserver
-    globalThis.ResizeObserver = class {
-      callback: ResizeObserverCallback
-      constructor(callback: ResizeObserverCallback) {
-        this.callback = callback
-      }
-      observe() {
-        this.callback(
-          [{ contentRect: { width: 500, height: 600 } } as ResizeObserverEntry],
-          this as unknown as ResizeObserver,
-        )
-      }
-      unobserve() {}
-      disconnect() {}
-    }
-    try {
-      const fetchMock = serveConfiguration({ document: storedDocument([]) })
-      await openPage(fetchMock)
-
-      expect(noPanelsSentence()).toBeInTheDocument()
-      expect(screen.getByText('Adding panels needs a wider window.')).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Add panels' })).not.toBeInTheDocument()
-    } finally {
-      globalThis.ResizeObserver = original
-    }
-  })
-
   it('shows nothing of the kind on a page that has panels', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await openPage(fetchMock)
