@@ -15,7 +15,8 @@ import {
   setPanelWindow,
   type RemovedPanel,
 } from '@/lib/dashboard/editing'
-import { defaultPanelTitle, type PanelType } from '@/lib/dashboard/panels'
+import { readGeometry } from '@/lib/dashboard/grid'
+import { defaultPanelSize, defaultPanelTitle, type PanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPage, type DashboardPanel } from '@/lib/dashboard/schema'
 import { EditModeBar, type Refusal } from './EditModeBar'
 import { EmptyPageHint } from './EmptyPageHint'
@@ -195,14 +196,10 @@ export function GridPageEditor({
       return {
         paletteOpen: false,
         panels: removePanel(current.panels, panelId),
-        // A refusal about the removed panel is no longer about anything; one
-        // about a different panel, or a refused addition, still is. One about
-        // the last Undo is about a panel this removal replaces.
-        refused:
-          (current.refused?.kind === 'drop' && current.refused.panelId === panelId) ||
-          current.refused?.kind === 'restore'
-            ? null
-            : current.refused,
+        // A refusal answers the latest attempt, and this removal is a later
+        // one that worked. Kept, it would also outrank the Undo line, hiding
+        // the one way to take this removal back.
+        refused: null,
         // One step: this removal is the one Undo puts back now.
         removed: { panel: current.panels[index], index },
         arrived: null,
@@ -258,10 +255,18 @@ export function GridPageEditor({
   const refused = useMemo((): Refusal | null => {
     const request = session?.refused
     if (!request) return null
-    if (request.kind === 'add') return { kind: 'add', title: defaultPanelTitle(request.type) }
+    if (request.kind === 'add') {
+      return {
+        kind: 'add',
+        title: defaultPanelTitle(request.type),
+        size: defaultPanelSize(request.type),
+      }
+    }
     if (request.kind === 'restore') {
       const removed = session?.removed
-      return removed ? { kind: 'restore', title: panelTitle(removed.panel) } : null
+      if (!removed) return null
+      const { w, h } = readGeometry(removed.panel.geometry)
+      return { kind: 'restore', title: panelTitle(removed.panel), size: { w, h } }
     }
 
     const title = refusedPanelTitle(shown.panels, request.panelId)

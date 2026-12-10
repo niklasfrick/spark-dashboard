@@ -105,7 +105,7 @@ describe('the edit bar on a 390 px screen', () => {
     ['editing, with a removal to undo', { editing: true, dirty: true, removed: 'GPU utilisation' }],
     [
       'editing, with a refused addition',
-      { editing: true, dirty: true, refused: { kind: 'add', title: 'Memory' } },
+      { editing: true, dirty: true, refused: { kind: 'add', title: 'Memory', size: { w: 3, h: 3 } } },
     ],
   ])('keeps everything on screen: %s', async (_, props) => {
     render(<Bar {...props} />)

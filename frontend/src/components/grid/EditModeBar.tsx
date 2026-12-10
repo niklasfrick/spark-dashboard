@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { GRID_MAX_ROWS } from '@/lib/dashboard/grid'
+import { GRID_MAX_ROWS, type PanelSize } from '@/lib/dashboard/grid'
 import type { PanelType } from '@/lib/dashboard/panels'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { BarButton } from './BarButton'
@@ -12,11 +12,15 @@ import { PanelPalette } from './PanelPalette'
  * drag has somewhere else to go, while a panel that will not fit anywhere needs
  * room made for it first. A refused Undo needs room too, but made without
  * removing anything, since another removal would replace the one being undone.
+ *
+ * An addition or an Undo carries the size it was looking for, because that is
+ * the half the operator cannot see: a space freed by a smaller panel is not
+ * room for a bigger one, and without the size a refusal right after a removal
+ * reads as the page not noticing the removal.
  */
-export interface Refusal {
-  kind: 'drop' | 'add' | 'restore'
-  title: string
-}
+export type Refusal =
+  | { kind: 'drop'; title: string }
+  | { kind: 'add' | 'restore'; title: string; size: PanelSize }
 
 interface EditModeBarProps {
   editing: boolean
@@ -169,13 +173,36 @@ function Status({
             grid refuses a drop it cannot fit under the row cap *and* one the
             panels around it cannot make way for, and this side cannot tell
             which — so the wording covers both. */}
-        No room for “{refused.title}”{refused.kind === 'drop' ? ' there' : ' on this page'}. The
-        page is {GRID_MAX_ROWS} rows tall{' '}
-        {refused.kind === 'drop'
-          ? 'and the panels around it cannot make way — try somewhere else, or make one of them smaller.'
-          : refused.kind === 'add'
-            ? 'and has no free space that size — remove a panel, or make one smaller, and add it again.'
-            : 'and has no free space that size — make a panel smaller, and undo again.'}
+        {refused.kind === 'drop' ? (
+          <>
+            No room for “{refused.title}” there. The page is {GRID_MAX_ROWS} rows tall and the
+            panels around it cannot make way — try somewhere else, or make one of them smaller.
+          </>
+        ) : (
+          <>
+            No room for “{refused.title}” on this page. It needs an empty area{' '}
+            {cells(refused.size.w, 'column')} wide and {cells(refused.size.h, 'row')} tall, and
+            there is none that size —{' '}
+            {refused.kind === 'add'
+              ? 'remove a panel, or make one smaller, and add it again.'
+              : 'make a panel smaller, and undo again.'}
+          </>
+        )}
+        {/* The refusal takes the Undo line's place, so a removal it would
+            otherwise hide keeps its way back here. Not beside a refused Undo,
+            which is that same removal failing to come back. */}
+        {removed && refused.kind !== 'restore' && (
+          <>
+            {' '}
+            <button
+              type="button"
+              onClick={onUndoRemove}
+              className="text-zinc-200 underline underline-offset-2 hover:text-white"
+            >
+              Undo removing “{removed}”
+            </button>
+          </>
+        )}
       </p>
     )
   }
@@ -254,4 +281,9 @@ const UNDO_LINE: React.CSSProperties = {
   alignItems: 'baseline',
   gap: '0.25em',
   minWidth: 0,
+}
+
+/** A count of grid cells in words: “1 row”, “3 columns”. */
+function cells(count: number, unit: 'column' | 'row'): string {
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
 }

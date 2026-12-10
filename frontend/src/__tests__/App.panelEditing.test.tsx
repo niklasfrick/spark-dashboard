@@ -500,6 +500,9 @@ describe('undoing a removal', () => {
     await userEvent.click(undo())
 
     expect(screen.getByRole('alert')).toHaveTextContent('No room for “CPU” on this page')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'It needs an empty area 6 columns wide and 3 rows tall',
+    )
     expect(screen.queryByRole('region', { name: 'CPU' })).not.toBeInTheDocument()
   })
 
@@ -524,6 +527,94 @@ describe('undoing a removal', () => {
 
     expect(removedLine()).not.toBeInTheDocument()
     screen.getByRole('region', { name: 'CPU' })
+  })
+})
+
+describe('a refusal', () => {
+  const alert = () => screen.queryByRole('alert')
+
+  /**
+   * A full page whose bottom rows are a 3×3 Memory panel beside a 9×3 CPU one:
+   * removing Memory frees room for a GPU Power panel (3×3) and none for Logs
+   * (6×4).
+   */
+  function fullWithSmallGap(): unknown[] {
+    return [
+      { id: 'disk', type: 'disk-io', geometry: { x: 0, y: 0, w: 12, h: 5 } },
+      { id: 'memory', type: 'memory', geometry: { x: 0, y: 5, w: 3, h: 3 } },
+      { id: 'cpu', type: 'cpu-utilization', geometry: { x: 3, y: 5, w: 9, h: 3 } },
+    ]
+  }
+
+  it('names the size the panel needs', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(fullPage()) })
+    await editPage(fetchMock)
+    await addPanelOfType('Logs')
+
+    expect(alert()).toHaveTextContent(
+      'No room for “Logs” on this page. It needs an empty area 6 columns wide and 4 rows tall, ' +
+        'and there is none that size — remove a panel, or make one smaller, and add it again.',
+    )
+  })
+
+  it('gives way to the Undo line once a panel is removed', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(fullPage()) })
+    await editPage(fetchMock)
+    await addPanelOfType('GPU Power')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+
+    expect(alert()).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Removed “CPU”. Undo')
+  })
+
+  it('is cleared by an addition that fits', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(fullWithSmallGap()) })
+    await editPage(fetchMock)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Memory' }))
+    await addPanelOfType('Logs')
+
+    // The space Memory left is 3×3, too small for Logs and no smaller than the
+    // page needs for GPU Power.
+    expect(alert()).toHaveTextContent('No room for “Logs”')
+
+    await addPanelOfType('GPU Power')
+
+    expect(alert()).not.toBeInTheDocument()
+    expect(gridSubstitute.geometry().get('gpu-power')).toEqual({ x: 0, y: 5, w: 3, h: 3 })
+  })
+
+  it('is cleared by an Undo that puts the panel back', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(fullWithSmallGap()) })
+    await editPage(fetchMock)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Memory' }))
+    await addPanelOfType('Logs')
+    // The refusal stands in the Undo line's place, so it carries the way back.
+    expect(alert()).toHaveTextContent('No room for “Logs”')
+
+    await userEvent.click(within(alert()!).getByRole('button', { name: 'Undo removing “Memory”' }))
+
+    expect(alert()).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    screen.getByRole('region', { name: 'Memory' })
+  })
+
+  it('is not given when the space a removal freed is big enough', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'disk', type: 'disk-io', geometry: { x: 0, y: 0, w: 12, h: 4 } },
+        { id: 'memory', type: 'memory', geometry: { x: 0, y: 4, w: 6, h: 4 } },
+        { id: 'cpu', type: 'cpu-utilization', geometry: { x: 6, y: 4, w: 6, h: 4 } },
+      ]),
+    })
+    await editPage(fetchMock)
+    await addPanelOfType('Logs')
+    expect(alert()).toHaveTextContent('No room for “Logs”')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Memory' }))
+    await addPanelOfType('Logs')
+
+    expect(alert()).not.toBeInTheDocument()
+    expect(gridSubstitute.geometry().get('logs')).toEqual({ x: 0, y: 4, w: 6, h: 4 })
   })
 })
 
