@@ -1041,7 +1041,7 @@ impl ApiKeyResolver {
             .iter()
             .zip(engine_api_keys.iter())
             .filter(|(_, k)| !k.is_empty())
-            .map(|(url, key)| (url.clone(), key.clone()))
+            .map(|(url, key)| (endpoint_identity(url), key.clone()))
             .collect();
         Self {
             per_endpoint,
@@ -1049,12 +1049,31 @@ impl ApiKeyResolver {
         }
     }
 
-    /// The key to use for `endpoint`, if any.
+    /// The key to use for `endpoint`, if any: the one given for its URL, a
+    /// loopback host by any of its names (`endpoint_identity`), else the global.
     pub fn resolve(&self, endpoint: &str) -> Option<String> {
         self.per_endpoint
-            .get(endpoint)
+            .get(&endpoint_identity(endpoint))
             .cloned()
             .or_else(|| self.global.clone())
+    }
+}
+
+/// Which server an endpoint URL names: the URL as given, except that a
+/// loopback host — `localhost`, `127.0.0.1` or `[::1]` — reads as
+/// `localhost`. Detection names a server on this host
+/// `http://localhost:<port>`, so a key or a manual override given for
+/// `http://127.0.0.1:<port>` is that server's too. Scheme and port still
+/// tell endpoints apart.
+fn endpoint_identity(url: &str) -> String {
+    let Ok(mut parsed) = reqwest::Url::parse(url) else {
+        return url.to_string();
+    };
+    let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if loopback && parsed.set_host(Some("localhost")).is_ok() {
+        parsed.to_string()
+    } else {
+        url.to_string()
     }
 }
 
@@ -1131,8 +1150,11 @@ fn adopt_container(state: &mut EngineState, container_id: Option<&str>) -> bool 
 }
 
 /// The engine-map key a detected engine is tracked under: its own type and
-/// endpoint — the engine's identity — unless the map already tracks its
-/// container under another of the endpoints it was probed on. A container
+/// endpoint — the engine's identity — unless the map already tracks it
+/// under another name for that endpoint (`endpoint_identity`: a manual
+/// override at `http://127.0.0.1:<port>` is the server detection finds at
+/// `http://localhost:<port>`, and keeps the URL it was configured with), or
+/// tracks its container under another of the endpoints it was probed on. A container
 /// on several networks answers on each of its addresses there, and one
 /// round its first may miss a probe while another answers: it is still the
 /// engine the map knows, not a second one beside it. Matched on the
@@ -1146,6 +1168,12 @@ fn engine_key(
     let key = (detected.engine_type.clone(), detected.endpoint.clone());
     if engine_map.contains_key(&key) {
         return key;
+    }
+    let identity = endpoint_identity(&detected.endpoint);
+    if let Some(known) = engine_map.keys().find(|(engine_type, endpoint)| {
+        *engine_type == detected.engine_type && endpoint_identity(endpoint) == identity
+    }) {
+        return known.clone();
     }
     let Some(container_id) = detected.container_id.as_deref() else {
         return key;
@@ -2051,6 +2079,33 @@ mod tests {
         assert_eq!(r.resolve("http://a:8000"), None);
     }
 
+    /// Detection names a server on this host `http://localhost:<port>`: a
+    /// key given for it by another loopback name is its key all the same.
+    /// The scheme and port still tell endpoints apart, and another host is
+    /// not this one.
+    #[test]
+    fn a_key_for_a_loopback_endpoint_holds_for_every_loopback_name() {
+        let r = ApiKeyResolver::from_pairs(
+            &["http://127.0.0.1:8000".into(), "https://[::1]:9000/".into()],
+            &["key-a".into(), "key-b".into()],
+            None,
+        );
+        for endpoint in [
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "http://[::1]:8000",
+            "http://LOCALHOST:8000/",
+        ] {
+            assert_eq!(r.resolve(endpoint), Some("key-a".into()), "{endpoint}");
+        }
+        assert_eq!(r.resolve("https://localhost:9000"), Some("key-b".into()));
+        assert_eq!(r.resolve("http://localhost:8001"), None, "another port");
+        assert_eq!(r.resolve("https://localhost:8000"), None, "another scheme");
+        assert_eq!(r.resolve("http://localhost:9000"), None, "another scheme");
+        assert_eq!(r.resolve("http://spark:8000"), None, "another host");
+        assert_eq!(r.resolve("http://127.0.0.2:8000"), None, "another address");
+    }
+
     #[test]
     fn empty_keys_are_ignored() {
         let r =
@@ -2197,6 +2252,63 @@ mod tests {
                 map[&(EngineType::Vllm, a.to_string())].pids.is_empty(),
                 "{why}: the first engine was not seen this round"
             );
+        }
+    }
+
+    /// The Spark's setup: Basalt pinned at `http://127.0.0.1:<port>` with its
+    /// key, and detection finding the same server at
+    /// `http://localhost:<port>`. It is one engine, shown at the URL it was
+    /// configured with, and every request it makes carries the key. Another
+    /// port, or a host that is not this one, is another engine.
+    #[tokio::test]
+    async fn an_override_and_its_detection_by_another_loopback_name_are_one_engine() {
+        let server = test_server::TestServer::start(|r| match r.path.as_str() {
+            "/health" => (200, include_str!("fixtures/basalt_health.json").into()),
+            _ => (404, String::new()),
+        })
+        .await;
+        let port: u16 = server.url.rsplit(':').next().unwrap().parse().unwrap();
+        let keys =
+            ApiKeyResolver::from_pairs(std::slice::from_ref(&server.url), &["k".into()], None);
+        let overrides = [EngineOverride {
+            engine_type: EngineType::Basalt,
+            endpoint: server.url.clone(),
+            api_key: keys.resolve(&server.url),
+        }];
+        let retention = Retention::in_memory();
+        let seeded = || seed_engines(&overrides, &reqwest::Client::new(), None, &retention).0;
+        let basalt_at = |endpoint: &str| detector::DetectedEngine {
+            engine_type: EngineType::Basalt,
+            deployment_mode: DeploymentMode::Native,
+            ..detected(endpoint, &[], None)
+        };
+
+        let mut map = seeded();
+        let found = basalt_at(&format!("http://localhost:{port}"));
+        apply_detections(&mut map, &[found], |_| panic!("tracked as a second engine"));
+        let snapshots = poll_engines(&mut map).await;
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0].endpoint, server.url);
+        assert_eq!(
+            map[&(EngineType::Basalt, server.url.clone())].pids,
+            vec![42]
+        );
+        let requests = server.requests();
+        assert!(!requests.is_empty());
+        assert!(requests
+            .iter()
+            .all(|r| r.authorization.as_deref() == Some("Bearer k")));
+
+        for (endpoint, why) in [
+            (
+                format!("http://localhost:{}", port.wrapping_add(1)),
+                "another port",
+            ),
+            (format!("http://192.168.1.20:{port}"), "another host"),
+        ] {
+            let mut map = seeded();
+            apply_detections(&mut map, &[basalt_at(&endpoint)], |_| state());
+            assert_eq!(map.len(), 2, "{why}");
         }
     }
 
