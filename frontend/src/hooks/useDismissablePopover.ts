@@ -22,14 +22,17 @@ export interface DismissablePopover<T extends HTMLElement, P extends HTMLElement
  * either wrong strands the operator behind a panel they cannot dismiss — so the
  * dashboard has one implementation rather than one per popover.
  *
+ * It starts closed unless told otherwise, for a control that mounts because the
+ * operator just asked for what it opens.
+ *
  * Nothing is listened for while it is closed: a page of closed popovers costs
  * no document-level handlers at all.
  */
 export function useDismissablePopover<
   T extends HTMLElement,
   P extends HTMLElement = HTMLDivElement,
->(): DismissablePopover<T, P> {
-  const [open, setOpen] = useState(false)
+>(initiallyOpen = false): DismissablePopover<T, P> {
+  const [open, setOpen] = useState(initiallyOpen)
   const containerRef = useRef<T | null>(null)
   const popoverRef = useRef<P | null>(null)
 

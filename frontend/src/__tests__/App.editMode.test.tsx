@@ -397,3 +397,115 @@ describe('a page being edited holds still', () => {
     expect(cpuReads()).toBe('88')
   })
 })
+
+describe('a page with no panels', () => {
+  const noPanelsSentence = () => screen.queryByText('This page has no panels.')
+  const addPanels = () => screen.getByRole('button', { name: 'Add panels' })
+  const palette = () => screen.getByRole('region', { name: 'Panel palette' })
+
+  it('says so and offers to add panels, instead of showing a black screen', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument([]) })
+    await openPage(fetchMock)
+
+    expect(noPanelsSentence()).toBeInTheDocument()
+    expect(addPanels()).toBeEnabled()
+  })
+
+  it('begins a session with the palette open, and a panel is two clicks away', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument([]) })
+    await openPage(fetchMock)
+
+    await userEvent.click(addPanels())
+
+    expect(saveLayout()).toBeInTheDocument()
+    expect(gridSubstitute.acceptsLayoutChanges()).toBe(true)
+    await userEvent.click(within(palette()).getByRole('button', { name: 'GPU Power' }))
+
+    screen.getByRole('region', { name: 'GPU Power' })
+    expect(noPanelsSentence()).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Panel palette' })).not.toBeInTheDocument()
+  })
+
+  it('points at the palette rather than offering to begin, once a session is open', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument([]) })
+    await openPage(fetchMock)
+    await userEvent.click(editLayout())
+
+    expect(noPanelsSentence()).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add panels' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Choose “Add panel” above/)).toBeInTheDocument()
+    // The palette is the bar's own button, closed until it is asked for.
+    expect(screen.queryByRole('region', { name: 'Panel palette' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add panel' })).toBeInTheDocument()
+  })
+
+  it('shows the same pointer when removing the last panel, and Undo takes it away again', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'cpu', type: 'cpu-utilization', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+    await openPage(fetchMock)
+    await userEvent.click(editLayout())
+    expect(noPanelsSentence()).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    expect(noPanelsSentence()).toBeInTheDocument()
+    expect(screen.getByText(/Choose “Add panel” above/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(noPanelsSentence()).not.toBeInTheDocument()
+    screen.getByRole('region', { name: 'CPU' })
+  })
+
+  it('gives the reason instead of a dead button on a read-only instance', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument([]), readOnly: true })
+    await openPage(fetchMock)
+
+    expect(noPanelsSentence()).toBeInTheDocument()
+    expect(
+      screen.getByText(/This dashboard is read-only, so panels cannot be added/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add panels' })).not.toBeInTheDocument()
+  })
+
+  it('says a wider window is needed when the page is stacked', async () => {
+    // jsdom measures nothing, so the grid's container is told it is narrow.
+    const original = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      callback: ResizeObserverCallback
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+      }
+      observe() {
+        this.callback(
+          [{ contentRect: { width: 500, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        )
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    try {
+      const fetchMock = serveConfiguration({ document: storedDocument([]) })
+      await openPage(fetchMock)
+
+      expect(noPanelsSentence()).toBeInTheDocument()
+      expect(screen.getByText('Adding panels needs a wider window.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Add panels' })).not.toBeInTheDocument()
+    } finally {
+      globalThis.ResizeObserver = original
+    }
+  })
+
+  it('shows nothing of the kind on a page that has panels', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
+    await openPage(fetchMock)
+
+    expect(noPanelsSentence()).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add panels' })).not.toBeInTheDocument()
+
+    await userEvent.click(editLayout())
+    expect(noPanelsSentence()).not.toBeInTheDocument()
+  })
+})

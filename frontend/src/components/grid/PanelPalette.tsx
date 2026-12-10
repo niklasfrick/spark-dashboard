@@ -18,8 +18,16 @@ import { BarButton } from './BarButton'
  * the operator's next move is on the panel that just landed, and a list over
  * the page is in the way of it.
  */
-export function PanelPalette({ onAdd }: { onAdd: (type: PanelType) => void }) {
-  const { open, setOpen, toggle, containerRef } = useDismissablePopover<HTMLDivElement>()
+export function PanelPalette({
+  onAdd,
+  initiallyOpen = false,
+}: {
+  onAdd: (type: PanelType) => void
+  /** Open on mount, for a session begun to add panels rather than to arrange them. */
+  initiallyOpen?: boolean
+}) {
+  const { open, setOpen, toggle, containerRef } =
+    useDismissablePopover<HTMLDivElement>(initiallyOpen)
 
   return (
     <div ref={containerRef} className="relative">
