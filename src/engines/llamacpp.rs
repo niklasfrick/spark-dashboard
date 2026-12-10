@@ -18,8 +18,8 @@
 //! anyway (verified live on v0.7.0 / b11669).
 
 use super::common::{
-    spec_acceptance_rate, spec_live_acceptance_rate, spec_mean_acceptance_length, CounterRate,
-    EngineHttp,
+    live_count, spec_acceptance_rate, spec_live_acceptance_rate, spec_mean_acceptance_length,
+    CounterRate, EngineHttp,
 };
 use super::histogram::mean_ms;
 use super::model_info::{classify_models_error_status, format_param_size, hf_org_of};
@@ -118,7 +118,7 @@ pub struct LlamaCppAdapter {
     prompt_rate: Mutex<CounterRate>,
     warmup: WarmupTracker,
     /// The generated-token count last fed to `gen_rate`, which the next one
-    /// may not fall below (`live_generated`).
+    /// may not fall below (`live_count`).
     generated: Mutex<Option<f64>>,
     /// The `(accepted, draft)` token counters of the last scrape, for the
     /// live acceptance rate.
@@ -377,7 +377,7 @@ impl EngineAdapter for LlamaCppAdapter {
         }
         let generated = {
             let mut prev = lock(&self.generated);
-            let now = live_generated(
+            let now = live_count(
                 raw.counters.get("llamacpp_tokens_predicted_total").copied(),
                 slots.map(|s| s.decoded_in_flight),
                 *prev,
@@ -757,16 +757,6 @@ fn parse_slots(body: &str) -> Option<Slots> {
 /// from sleeping — and `/props` said the route is served.
 fn should_read_slots(requests_processing: Option<f64>, slots_endpoint: Option<bool>) -> bool {
     requests_processing.is_some_and(|n| n > 0.0) && slots_endpoint == Some(true)
-}
-
-/// The generated-token count the generation rate is taken from: the counter,
-/// plus what the requests in flight have decoded when `/slots` was read. It
-/// never falls below `prev`: a request that finishes between the scrape and
-/// `/slots` is briefly in neither, and a rate must not go negative for it.
-/// `None` when the scrape has no counter.
-fn live_generated(counted: Option<f64>, in_flight: Option<u64>, prev: Option<f64>) -> Option<f64> {
-    let now = counted? + in_flight.unwrap_or(0) as f64;
-    Some(prev.map_or(now, |prev| now.max(prev)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1569,22 +1559,6 @@ mod tests {
         assert!(!should_read_slots(None, Some(true)));
         assert!(!should_read_slots(Some(2.0), Some(false)));
         assert!(!should_read_slots(Some(2.0), None));
-    }
-
-    #[test]
-    fn the_generated_count_adds_the_requests_in_flight_and_never_goes_back() {
-        assert_eq!(live_generated(Some(0.0), Some(443), None), Some(443.0));
-        assert_eq!(
-            live_generated(Some(1803.0), None, Some(1700.0)),
-            Some(1803.0)
-        );
-        // A request finished between the scrape and `/slots`: in neither,
-        // for one tick.
-        assert_eq!(
-            live_generated(Some(100.0), Some(0), Some(300.0)),
-            Some(300.0)
-        );
-        assert_eq!(live_generated(None, Some(443), Some(300.0)), None);
     }
 
     // --- the mapping ------------------------------------------------------

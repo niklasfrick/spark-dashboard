@@ -113,6 +113,21 @@ impl CounterRate {
     }
 }
 
+/// The count a token rate is taken from, for an engine whose counter moves
+/// only when a request finishes: the counter, plus what the requests in
+/// flight have counted so far (llama-server's and Basalt's `/slots`). It
+/// never falls below `prev`: a request that finishes between the scrape and
+/// the slots read is briefly in neither, and a rate must not go negative for
+/// it. `None` when the scrape has no counter.
+pub(crate) fn live_count(
+    counted: Option<f64>,
+    in_flight: Option<u64>,
+    prev: Option<f64>,
+) -> Option<f64> {
+    let now = counted? + in_flight.unwrap_or(0) as f64;
+    Some(prev.map_or(now, |prev| now.max(prev)))
+}
+
 /// Token acceptance rate (TAR) as a percentage: `accepted / draft * 100`.
 ///
 /// Returns `None` unless both counts are present, `draft > 0`, and `accepted`
@@ -159,6 +174,16 @@ pub(crate) fn spec_live_acceptance_rate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_live_count_adds_the_requests_in_flight_and_never_goes_back() {
+        assert_eq!(live_count(Some(0.0), Some(443), None), Some(443.0));
+        assert_eq!(live_count(Some(1803.0), None, Some(1700.0)), Some(1803.0));
+        // A request finished between the scrape and `/slots`: in neither,
+        // for one tick.
+        assert_eq!(live_count(Some(100.0), Some(0), Some(300.0)), Some(300.0));
+        assert_eq!(live_count(None, Some(443), Some(300.0)), None);
+    }
 
     #[test]
     fn spec_acceptance_rate_computes_percentage_and_guards_zero() {
