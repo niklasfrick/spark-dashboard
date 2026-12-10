@@ -54,6 +54,11 @@ function metrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
     spec_decode_acceptance_rate: null,
     spec_decode_acceptance_rate_live: null,
     spec_decode_mean_acceptance_length: null,
+    request_slots: null,
+    experts_total: null,
+    experts_on_gpu: null,
+    expert_gpu_cache_mib: null,
+    expert_host_ram_mib: null,
     ...overrides,
   }
 }
@@ -152,14 +157,14 @@ describe('reportedMetricGroups', () => {
     // That backend filled every panel; an upgraded frontend in front of it
     // must not turn them all into placeholders.
     expect([...reportedMetricGroups({})]).toEqual([...METRIC_GROUPS])
-    expect(reportedMetricGroups({}).size).toBe(18)
+    expect(reportedMetricGroups({}).size).toBe(20)
   })
 })
 
 describe('METRIC_GROUPS', () => {
   it('names the groups exactly as the backend serializes them', () => {
     // The mirror of `MetricGroup` in `src/engines/mod.rs`, whose wire-name
-    // spec pins the same eighteen strings in the same order.
+    // spec pins the same twenty strings in the same order.
     expect(METRIC_GROUPS).toEqual([
       'Throughput',
       'BatchSize',
@@ -179,6 +184,8 @@ describe('METRIC_GROUPS', () => {
       'ItlPercentiles',
       'TpotMean',
       'TpotPercentiles',
+      'RequestSlots',
+      'ExpertPlacement',
     ])
   })
 })

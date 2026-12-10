@@ -120,6 +120,8 @@ export const METRIC_GROUPS = [
   'ItlPercentiles',
   'TpotMean',
   'TpotPercentiles',
+  'RequestSlots',
+  'ExpertPlacement',
 ] as const
 
 export type MetricGroup = (typeof METRIC_GROUPS)[number]
@@ -291,6 +293,20 @@ export interface EngineMetrics {
   /** Mean accepted tokens per draft attempt: accepted/drafts, of the retained
    *  counters where the engine has them. */
   spec_decode_mean_acceptance_length: number | null
+  /** Live: how many requests the engine runs at once at most — its request
+   *  slots, which `active_requests` fills. */
+  request_slots: number | null
+  // --- Expert placement (mixture-of-experts models) ---
+  /** Live: the model's routed experts, one per (layer, expert) pair. */
+  experts_total: number | null
+  /** Live: how many of them the GPU expert cache holds, every GPU's summed. */
+  experts_on_gpu: number | null
+  /** Live: MiB of GPU memory the expert cache takes. */
+  expert_gpu_cache_mib: number | null
+  /** Live: MiB of host RAM the experts' copy takes. A separate allocation
+   *  from the GPU cache, also where GPU and host share one memory pool
+   *  (GB10): the two are never summed. */
+  expert_host_ram_mib: number | null
 }
 
 export interface EngineSnapshot {

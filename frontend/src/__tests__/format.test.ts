@@ -12,6 +12,7 @@ import {
   engineIconPath,
   engineModelLabel,
   formatLoadedModelSize,
+  formatMibAsGb,
   formatRetainedSince,
   formatRetainedSinceFull,
   formatUnloadTime,
@@ -40,6 +41,14 @@ describe('formatBytes', () => {
 
   it('falls back to KB below 1 MiB', () => {
     expect(formatBytes(2048)).toBe('2.0 KB')
+  })
+})
+
+describe('formatMibAsGb', () => {
+  it('reads MiB as binary GB with one decimal', () => {
+    expect(formatMibAsGb(17_282)).toBe('16.9')
+    expect(formatMibAsGb(1024)).toBe('1.0')
+    expect(formatMibAsGb(0)).toBe('0.0')
   })
 })
 
@@ -370,6 +379,8 @@ describe('metricGroupName', () => {
       'ITL percentiles',
       'TPOT mean',
       'TPOT percentiles',
+      'request slots',
+      'expert placement',
     ])
   })
 })

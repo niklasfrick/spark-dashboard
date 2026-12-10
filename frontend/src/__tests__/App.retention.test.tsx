@@ -77,6 +77,11 @@ function engineMetrics(): EngineMetrics {
     spec_decode_acceptance_rate: null,
     spec_decode_acceptance_rate_live: null,
     spec_decode_mean_acceptance_length: null,
+    request_slots: null,
+    experts_total: null,
+    experts_on_gpu: null,
+    expert_gpu_cache_mib: null,
+    expert_host_ram_mib: null,
   }
 }
 

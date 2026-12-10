@@ -19,6 +19,7 @@ import { CpuCoresPanel } from './panels/CpuCoresPanel'
 import { CpuUtilizationPanel } from './panels/CpuUtilizationPanel'
 import { DiskIoPanel } from './panels/DiskIoPanel'
 import { EngineCachePanel } from './panels/EngineCachePanel'
+import { EngineExpertsPanel } from './panels/EngineExpertsPanel'
 import { EngineLatencyPanel } from './panels/EngineLatencyPanel'
 import { EngineRequestsPanel } from './panels/EngineRequestsPanel'
 import { EngineSloGoodputPanel } from './panels/EngineSloGoodputPanel'
@@ -69,6 +70,7 @@ const PANEL_CONTENT: Partial<Record<PanelType, ComponentType<PanelContentProps>>
   'engine-slo-goodput': EngineSloGoodputPanel,
   'engine-cache': EngineCachePanel,
   'engine-spec-decode': EngineSpecDecodePanel,
+  'engine-experts': EngineExpertsPanel,
   'engine-status': EngineStatusPanel,
   'engines-overview': EnginesOverviewPanel,
   'inference-timeline': InferenceTimelinePanel,

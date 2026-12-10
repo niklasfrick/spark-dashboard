@@ -62,6 +62,19 @@ impl VllmAdapter {
     }
 }
 
+/// vLLM reports every serving metric group. Speculative decoding included:
+/// the group says the engine *can* report it, and the `spec_decode_*`
+/// counters — present only when a draft model is configured — say whether
+/// this one does, which the panel already tells apart ("not using
+/// speculative decoding"). It has no series for its request-slot capacity
+/// or for where a mixture-of-experts model's experts live.
+pub(crate) fn vllm_groups() -> BTreeSet<MetricGroup> {
+    let mut groups = MetricGroup::all();
+    groups.remove(&MetricGroup::RequestSlots);
+    groups.remove(&MetricGroup::ExpertPlacement);
+    groups
+}
+
 #[async_trait]
 impl EngineAdapter for VllmAdapter {
     fn engine_type(&self) -> EngineType {
@@ -72,13 +85,8 @@ impl EngineAdapter for VllmAdapter {
         self.http.endpoint()
     }
 
-    /// vLLM reports every one of the eighteen metric groups. Speculative
-    /// decoding included: the group says the engine *can* report it, and the
-    /// `spec_decode_*` counters — present only when a draft model is
-    /// configured — say whether this one does, which the panel already tells
-    /// apart ("not using speculative decoding").
     fn metric_groups(&self) -> BTreeSet<MetricGroup> {
-        MetricGroup::all()
+        vllm_groups()
     }
 
     async fn health_check(&self) -> EngineStatus {
@@ -386,6 +394,11 @@ impl EngineAdapter for VllmAdapter {
             spec_decode_acceptance_rate_live: spec_decode_acceptance_rate_live
                 .filter(|_| !warming_up),
             spec_decode_mean_acceptance_length,
+            request_slots: None,
+            experts_total: None,
+            experts_on_gpu: None,
+            expert_gpu_cache_mib: None,
+            expert_host_ram_mib: None,
             warming_up,
         })
     }
@@ -396,18 +409,21 @@ mod tests {
     use super::super::histogram::percentile;
     use super::*;
 
-    /// vLLM fills every engine panel, so it declares every one of the
-    /// eighteen groups — an operator running it sees no "not reported" tile
-    /// or placeholder anywhere.
+    /// vLLM fills every serving metric group, so an operator running it sees
+    /// no "not reported" tile there; it has no slot capacity or expert
+    /// placement series.
     #[test]
-    fn vllm_reports_every_metric_group() {
+    fn vllm_reports_every_metric_group_but_slots_and_expert_placement() {
         let adapter = VllmAdapter::new(
             reqwest::Client::new(),
             "http://localhost:8000".into(),
             None,
             None,
         );
-        assert_eq!(adapter.metric_groups(), MetricGroup::all());
+        let mut expected = MetricGroup::all();
+        expected.remove(&MetricGroup::RequestSlots);
+        expected.remove(&MetricGroup::ExpertPlacement);
+        assert_eq!(adapter.metric_groups(), expected);
     }
 
     /// Sanity check: percentiles flow from the parser through the adapter.

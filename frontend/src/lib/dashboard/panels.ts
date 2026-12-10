@@ -168,6 +168,14 @@ export const PANEL_TYPES = {
     title: 'Speculative Decoding',
     metricGroups: ['SpeculativeDecoding'],
   },
+  // A mixture-of-experts model's experts: how many sit in the GPU cache, and
+  // the GPU memory and host RAM they take.
+  'engine-experts': {
+    group: 'engine',
+    binds: 'engine',
+    title: 'Experts',
+    metricGroups: ['ExpertPlacement'],
+  },
   // Windowed for the same reason as `gpu-events`, and it needs the window
   // twice over: the requests are filtered by it, and the timeline draws each
   // one against it as the axis it is positioned on.

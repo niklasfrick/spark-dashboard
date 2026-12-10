@@ -60,6 +60,11 @@ function fullMetrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
     spec_decode_acceptance_rate: null,
     spec_decode_acceptance_rate_live: null,
     spec_decode_mean_acceptance_length: null,
+    request_slots: null,
+    experts_total: null,
+    experts_on_gpu: null,
+    expert_gpu_cache_mib: null,
+    expert_host_ram_mib: null,
     ...overrides,
   }
 }
@@ -112,6 +117,58 @@ describe('aggregateEngines', () => {
     const snap = aggregateEngines(engines)
     expect(snap.running_count).toBe(1)
     expect(snap.total_count).toBe(3)
+  })
+
+  it('sums the experts of the engines that report them, the GPU cache and the host-RAM copy apart', () => {
+    const experts = fullMetrics({
+      experts_total: 10_240,
+      experts_on_gpu: 8_192,
+      expert_gpu_cache_mib: 17_282,
+      expert_host_ram_mib: 17_969,
+    })
+    const snap = aggregateEngines([
+      reporting(experts, ['ActiveRequests', 'ExpertPlacement']),
+      reporting({ ...experts, expert_gpu_cache_mib: 1_000 }, ['ExpertPlacement']),
+      // Declares no expert placement: its figures stay out, never summed in as zeros.
+      reporting(fullMetrics({ expert_host_ram_mib: 99 }), ['ActiveRequests']),
+    ])
+    expect(snap.experts_total).toBe(20_480)
+    expect(snap.experts_on_gpu).toBe(16_384)
+    expect(snap.expert_gpu_cache_mib).toBe(18_282)
+    expect(snap.expert_host_ram_mib).toBe(35_938)
+  })
+
+  describe('request slots', () => {
+    /** What vLLM declares: every group but request slots and expert placement. */
+    const VLLM = METRIC_GROUPS.filter((g) => g !== 'RequestSlots' && g !== 'ExpertPlacement')
+    const slotted = (active: number, slots: number, endpoint: string) =>
+      engine('Running', fullMetrics({ active_requests: active, request_slots: slots }), endpoint, {
+        metric_groups: ['ActiveRequests', 'RequestSlots'],
+      })
+
+    it('sums the slots of every engine the active requests are counted on', () => {
+      const snap = aggregateEngines([
+        slotted(2, 8, 'http://localhost:8000'),
+        slotted(1, 4, 'http://localhost:8001'),
+        // Slots without active requests: nothing in the count runs in them.
+        engine('Running', fullMetrics({ request_slots: 99 }), 'http://localhost:8002', {
+          metric_groups: ['RequestSlots'],
+        }),
+      ])
+      expect(snap.active_requests).toBe(3)
+      expect(snap.request_slots).toBe(12)
+    })
+
+    it('has none on a vLLM beside a Basalt: 21 requests are not read against 8 slots', () => {
+      const snap = aggregateEngines([
+        engine('Running', fullMetrics({ active_requests: 13 }), 'http://localhost:8000', {
+          metric_groups: VLLM,
+        }),
+        slotted(8, 8, 'http://localhost:8001'),
+      ])
+      expect(snap.active_requests).toBe(21)
+      expect(snap.request_slots).toBeNull()
+    })
   })
 
   it('sums additive fields across running engines only', () => {

@@ -84,6 +84,13 @@ const E2E: &str = "basalt_request_duration_seconds";
 /// Time per output token, per request: its decode time over its output
 /// tokens (`decode_ms / output_tokens`).
 const TPOT: &str = "basalt_time_per_output_token_seconds";
+/// The model's routed experts, one per (layer, expert) pair: a mixture of
+/// experts only.
+const EXPERTS: &str = "basalt_experts";
+/// The routed experts each GPU's expert cache holds, one series per GPU.
+const GPU_EXPERT_SLOTS: &str = "basalt_gpu_expert_slots";
+/// The model's state, one series per state: 1 for the one it is in.
+const MODEL_STATE: &str = "basalt_model_state";
 
 /// Whether a `/health` body is Basalt's: a JSON object whose `service` is
 /// `basalt`, which Basalt's answers carry while it starts (503) and once it
@@ -146,6 +153,52 @@ fn read_rate(stats: &Value) -> Option<f64> {
     stats
         .pointer("/live/prefill_tok_s_mean")
         .and_then(Value::as_f64)
+}
+
+/// Whether the scrape's model is a mixture of experts: one with routed
+/// experts (`EXPERTS`). `None` unless the model serves — idle, reading or
+/// generating — since one that is loading, asleep or unloaded may not have
+/// told the server yet.
+fn mixture_of_experts(parsed: &ParsedMetrics) -> Option<bool> {
+    let serving = parsed.gauges.get(MODEL_STATE)?.iter().any(|series| {
+        series.value > 0.0
+            && matches!(
+                series.labels.get("state").map(String::as_str),
+                Some("idle" | "reading" | "generating")
+            )
+    });
+    serving.then(|| parsed.gauges.contains_key(EXPERTS))
+}
+
+/// What the stats document says that the scrape does not: how many request
+/// slots the engine has (`live.slots.total`); the MiB its GPU expert cache
+/// takes (`engine.expert_cache_mib`), which the scrape has only for a GPU
+/// that reports its memory use, and a GB10 does not; and the MiB the
+/// experts' host-RAM copy takes (`engine.ram_experts_mib`), which the
+/// scrape's `basalt_ram_part_bytes` reads as 0 when the engine never said.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct StatsFacts {
+    request_slots: Option<u64>,
+    expert_gpu_cache_mib: Option<f64>,
+    expert_host_ram_mib: Option<f64>,
+}
+
+fn stats_facts(stats: &Value) -> StatsFacts {
+    // The engine's facts come from its `key=value` lines: a number, or a
+    // number in a string.
+    let number = |pointer: &str| {
+        let value = stats.pointer(pointer)?;
+        value
+            .as_f64()
+            .or_else(|| value.as_str()?.trim().parse().ok())
+    };
+    StatsFacts {
+        request_slots: number("/live/slots/total")
+            .filter(|n| *n >= 0.0)
+            .map(|n| n as u64),
+        expert_gpu_cache_mib: number("/engine/expert_cache_mib"),
+        expert_host_ram_mib: number("/engine/ram_experts_mib"),
+    }
 }
 
 /// The path of the Prometheus text of `model`, the one the server shows;
@@ -274,11 +327,17 @@ impl LiveRates {
     }
 }
 
-/// Map one Basalt scrape onto the engine snapshot. `parsed` is the scrape
-/// with the counters and histograms the model has retained in place of the
-/// engine's own; `warmup` blanks the per-poll rates, and the figures read off
-/// what the model retained while it has retained nothing yet.
-fn engine_metrics(parsed: &ParsedMetrics, rates: RateInputs, warmup: Warmup) -> EngineMetrics {
+/// Map one Basalt scrape, and what only its stats document says (`facts`),
+/// onto the engine snapshot. `parsed` is the scrape with the counters and
+/// histograms the model has retained in place of the engine's own; `warmup`
+/// blanks the per-poll rates, and the figures read off what the model
+/// retained while it has retained nothing yet.
+fn engine_metrics(
+    parsed: &ParsedMetrics,
+    facts: StatsFacts,
+    rates: RateInputs,
+    warmup: Warmup,
+) -> EngineMetrics {
     let counter = |name: &str| parsed.counters.get(name).copied();
     let count = |value: f64| value.max(0.0) as u64;
     let gauge = |name: &str| parsed.gauge_sum(name).map(count);
@@ -358,18 +417,24 @@ fn engine_metrics(parsed: &ParsedMetrics, rates: RateInputs, warmup: Warmup) -> 
         tpot_percentiles: percentiles_ms(parsed, TPOT).filter(|_| !blank),
         tpot_buckets: wire_buckets(parsed, TPOT).filter(|_| !blank),
         tpot_goodput_pct: retained(goodput_pct(parsed, TPOT, TPOT_SLO_MS)),
+        request_slots: facts.request_slots,
+        experts_total: gauge(EXPERTS),
+        experts_on_gpu: gauge(GPU_EXPERT_SLOTS),
+        expert_gpu_cache_mib: facts.expert_gpu_cache_mib,
+        expert_host_ram_mib: facts.expert_host_ram_mib,
         warming_up,
         ..EngineMetrics::default()
     }
 }
 
-/// What the scrape fills. Not reported: batch size (Basalt counts no tokens
-/// per engine step), preemptions and swapped requests (the stats document
-/// has them only once a request has run, and only for some models), queue
-/// time (its TTFT includes the queue, which it does not time apart), KV
-/// cache use, and inter-token latency.
-fn basalt_groups() -> BTreeSet<MetricGroup> {
-    BTreeSet::from([
+/// What a poll fills; expert placement only for a mixture of experts, the
+/// models with routed experts. Not reported: batch size (Basalt counts no
+/// tokens per engine step), preemptions and swapped requests (the stats
+/// document has them only once a request has run, and only for some
+/// models), queue time (its TTFT includes the queue, which it does not time
+/// apart), KV cache use, and inter-token latency.
+fn basalt_groups(mixture_of_experts: bool) -> BTreeSet<MetricGroup> {
+    let mut groups = BTreeSet::from([
         MetricGroup::Throughput,
         MetricGroup::ActiveRequests,
         MetricGroup::RequestTotal,
@@ -382,7 +447,12 @@ fn basalt_groups() -> BTreeSet<MetricGroup> {
         MetricGroup::E2ePercentiles,
         MetricGroup::TpotMean,
         MetricGroup::TpotPercentiles,
-    ])
+        MetricGroup::RequestSlots,
+    ]);
+    if mixture_of_experts {
+        groups.insert(MetricGroup::ExpertPlacement);
+    }
+    groups
 }
 
 /// Warmup skipping the first `skip` requests, counted on every route
@@ -415,6 +485,10 @@ pub struct BasaltAdapter {
     /// dashboard's key (401/403), false when it answered. Any other answer,
     /// and a server that could not be reached, leaves it alone.
     metrics_refused: AtomicBool,
+    /// Whether the model is a mixture of experts, as the last scrape of a
+    /// serving model said (`mixture_of_experts`); not assumed until one has,
+    /// so a dense model never shows experts it does not have as missing.
+    mixture_of_experts: AtomicBool,
 }
 
 impl BasaltAdapter {
@@ -430,6 +504,7 @@ impl BasaltAdapter {
             rates: Mutex::default(),
             warmup: warmup(warmup_skip_from_env()),
             metrics_refused: AtomicBool::new(false),
+            mixture_of_experts: AtomicBool::new(false),
         }
     }
 
@@ -478,7 +553,7 @@ impl EngineAdapter for BasaltAdapter {
     }
 
     fn metric_groups(&self) -> BTreeSet<MetricGroup> {
-        basalt_groups()
+        basalt_groups(self.mixture_of_experts.load(Ordering::Relaxed))
     }
 
     fn metrics_error(&self) -> Option<MetricsError> {
@@ -559,6 +634,9 @@ impl EngineAdapter for BasaltAdapter {
         }
         let mut raw = parse_basalt(&response.text().await.ok()?)?;
         fold_request_total(&mut raw, &stats);
+        if let Some(moe) = mixture_of_experts(&raw) {
+            self.mixture_of_experts.store(moe, Ordering::Relaxed);
+        }
 
         let folded = retained.observe(&raw, &self.warmup);
         if folded.just_transitioned {
@@ -585,6 +663,7 @@ impl EngineAdapter for BasaltAdapter {
 
         Some(engine_metrics(
             &folded.adjusted,
+            stats_facts(&stats),
             RateInputs {
                 tokens_per_sec,
                 avg_tokens_per_sec,
@@ -624,6 +703,7 @@ mod tests {
     fn metrics_of(body: &str) -> EngineMetrics {
         engine_metrics(
             &parse_basalt(body).expect("a Basalt scrape"),
+            StatsFacts::default(),
             RateInputs::default(),
             Warmup::Over,
         )
@@ -738,6 +818,7 @@ mod tests {
 
     #[test]
     fn basalt_declares_the_groups_its_scrape_fills() {
+        // Expert placement only once a scrape says the model has experts.
         assert_eq!(
             adapter("http://127.0.0.1:1", None).metric_groups(),
             BTreeSet::from([
@@ -753,12 +834,14 @@ mod tests {
                 MetricGroup::E2ePercentiles,
                 MetricGroup::TpotMean,
                 MetricGroup::TpotPercentiles,
+                MetricGroup::RequestSlots,
             ]),
         );
         // What the declared groups keep of a full poll is all of it.
         let rate = Some(1.0);
         let m = engine_metrics(
             &parse_basalt(GENERATING).unwrap(),
+            stats_facts(&serde_json::from_str(STATS_GENERATING).unwrap()),
             RateInputs {
                 tokens_per_sec: rate,
                 avg_tokens_per_sec: rate,
@@ -769,9 +852,123 @@ mod tests {
             Warmup::Over,
         );
         assert_eq!(
-            serde_json::to_value(m.clone().reported_only(&basalt_groups())).unwrap(),
+            serde_json::to_value(m.clone().reported_only(&basalt_groups(true))).unwrap(),
             serde_json::to_value(&m).unwrap(),
         );
+    }
+
+    /// The captured model holds every one of its 10,240 routed experts in
+    /// the GB10's expert cache, 17,282 MiB of it, and keeps a 17,969 MiB
+    /// copy of them in host RAM: two allocations, side by side, not summed.
+    /// It runs two of its eight request slots.
+    #[test]
+    fn a_poll_says_where_the_experts_live_and_how_many_slots_there_are() {
+        let stats = serde_json::from_str(STATS_GENERATING).unwrap();
+        let m = engine_metrics(
+            &parse_basalt(GENERATING).unwrap(),
+            stats_facts(&stats),
+            RateInputs::default(),
+            Warmup::Over,
+        );
+        assert_eq!(m.experts_total, Some(10_240));
+        assert_eq!(m.experts_on_gpu, Some(10_240));
+        assert_eq!(m.expert_gpu_cache_mib, Some(17_282.0));
+        assert_eq!(m.expert_host_ram_mib, Some(17_969.0));
+        assert_eq!(m.request_slots, Some(8));
+        assert_eq!(m.active_requests, Some(2));
+    }
+
+    #[test]
+    fn the_stats_facts_read_numbers_and_numbers_in_strings() {
+        let facts = |json: &str| stats_facts(&serde_json::from_str(json).unwrap());
+        assert_eq!(
+            facts(
+                r#"{"engine":{"expert_cache_mib":"512","ram_experts_mib":0},
+                    "live":{"slots":{"total":4}}}"#
+            ),
+            StatsFacts {
+                request_slots: Some(4),
+                expert_gpu_cache_mib: Some(512.0),
+                expert_host_ram_mib: Some(0.0),
+            }
+        );
+        assert_eq!(
+            facts(r#"{"engine":{"expert_cache_mib":null},"live":{}}"#),
+            StatsFacts::default()
+        );
+    }
+
+    /// The captured scrape without its expert count: a dense model's.
+    fn dense(scrape: &str) -> String {
+        scrape
+            .lines()
+            .filter(|line| !line.contains("basalt_experts"))
+            .map(|line| format!("{line}\n"))
+            .collect()
+    }
+
+    /// The captured scrape of a model loading.
+    fn loading(scrape: &str) -> String {
+        scrape
+            .replace(r#"state="idle"} 1"#, r#"state="idle"} 0"#)
+            .replace(r#"state="generating"} 1"#, r#"state="generating"} 0"#)
+            .replace(r#"state="loading"} 0"#, r#"state="loading"} 1"#)
+    }
+
+    #[test]
+    fn a_serving_model_with_routed_experts_is_a_mixture_of_experts() {
+        assert_eq!(
+            mixture_of_experts(&parse_basalt(GENERATING).unwrap()),
+            Some(true)
+        );
+        assert_eq!(mixture_of_experts(&parse_basalt(IDLE).unwrap()), Some(true));
+        assert_eq!(
+            mixture_of_experts(&parse_basalt(&dense(GENERATING)).unwrap()),
+            Some(false)
+        );
+        // A model loading has not said.
+        assert_eq!(
+            mixture_of_experts(&parse_basalt(&loading(&dense(GENERATING))).unwrap()),
+            None
+        );
+    }
+
+    /// Expert placement is declared once a scrape of the model serving says
+    /// it has routed experts, and dropped once one says it has none; a
+    /// scrape of it loading, which may not name its experts yet, leaves
+    /// that be. Before any scrape has said, nothing is declared: a dense
+    /// model never shows experts it does not have as missing.
+    #[tokio::test]
+    async fn only_a_mixture_of_experts_declares_expert_placement() {
+        let scrapes = [IDLE.to_string(), loading(&dense(IDLE)), dense(IDLE)];
+        let poll = Arc::new(AtomicUsize::new(0));
+        let step = poll.clone();
+        let server = TestServer::start(move |r| match r.path.as_str() {
+            "/metrics" => (200, STATS_IDLE.to_string()),
+            SCRAPE => (200, scrapes[step.fetch_add(1, Ordering::SeqCst)].clone()),
+            _ => (404, String::new()),
+        })
+        .await;
+        let adapter = adapter(&server.url, None);
+        let retained = RetentionScope::detached();
+        let declared = || {
+            adapter
+                .metric_groups()
+                .contains(&MetricGroup::ExpertPlacement)
+        };
+        assert!(!declared());
+
+        // A mixture of experts, serving.
+        adapter.get_metrics(&retained).await.expect("metrics");
+        assert!(declared());
+        assert!(adapter.metric_groups().contains(&MetricGroup::RequestSlots));
+        // Another model loading has not said.
+        adapter.get_metrics(&retained).await.expect("metrics");
+        assert!(declared());
+        // A dense model, serving.
+        adapter.get_metrics(&retained).await.expect("metrics");
+        assert!(!declared());
+        assert_eq!(poll.load(Ordering::SeqCst), 3);
     }
 
     #[test]
@@ -785,7 +982,7 @@ mod tests {
             avg_prompt_tokens_per_sec: rate,
             spec_acceptance_rate_live: rate,
         };
-        let again = engine_metrics(&parsed, rates, Warmup::Again);
+        let again = engine_metrics(&parsed, StatsFacts::default(), rates, Warmup::Again);
         assert!(again.warming_up);
         assert_eq!(again.tokens_per_sec, None);
         assert_eq!(again.prompt_tokens_per_sec, None);
@@ -793,7 +990,7 @@ mod tests {
         assert_eq!(again.avg_tokens_per_sec, rate);
         assert!(again.ttft_ms.is_some() && again.ttft_percentiles.is_some());
 
-        let first = engine_metrics(&parsed, rates, Warmup::First);
+        let first = engine_metrics(&parsed, StatsFacts::default(), rates, Warmup::First);
         assert_eq!(first.avg_tokens_per_sec, None);
         assert_eq!(first.ttft_ms, None);
         assert!(first.ttft_percentiles.is_none() && first.tpot_buckets.is_none());

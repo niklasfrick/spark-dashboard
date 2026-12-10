@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
+import { UNIFIED_EXPERTS_NOTE } from '../components/grid/panels/EngineExpertsPanel'
 import {
   configurationResponse,
   serveConfiguration,
@@ -124,6 +125,11 @@ function engineMetrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
     spec_decode_acceptance_rate: null,
     spec_decode_acceptance_rate_live: null,
     spec_decode_mean_acceptance_length: null,
+    request_slots: null,
+    experts_total: null,
+    experts_on_gpu: null,
+    expert_gpu_cache_mib: null,
+    expert_host_ram_mib: null,
     ...overrides,
   }
 }
@@ -855,6 +861,7 @@ describe('an engine that does not report a panel’s metric group', () => {
     'engine-requests': 'vLLM localhost:8000 does not report requests or preemptions.',
     'engine-cache': 'vLLM localhost:8000 does not report KV cache or prefix cache.',
     'engine-spec-decode': 'vLLM localhost:8000 does not report speculative decoding.',
+    'engine-experts': 'vLLM localhost:8000 does not report expert placement.',
   }
 
   beforeEach(() => gridSubstitute.reset())
@@ -2067,6 +2074,69 @@ describe('an engine whose metrics endpoint refuses the dashboard’s API key', (
   })
 })
 
+describe('a mixture of experts and its request slots', () => {
+  beforeEach(() => gridSubstitute.reset())
+
+  /** A Basalt serving a mixture of experts: 8,192 of its 10,240 experts in
+   *  the GPU cache, and two of its eight request slots in use. */
+  const EXPERTS: Partial<EngineMetrics> = {
+    experts_total: 10_240,
+    experts_on_gpu: 8_192,
+    expert_gpu_cache_mib: 17_282,
+    expert_host_ram_mib: 17_969,
+    request_slots: 8,
+    active_requests: 2,
+  }
+
+  async function show(snapshot: MetricsSnapshot) {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'experts', type: 'engine-experts', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+        { id: 'requests', type: 'engine-requests', geometry: { x: 6, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(snapshot)
+  }
+
+  it('shows the GPU cache and the host-RAM copy apart, and says why on unified memory', async () => {
+    await show(makeSnapshot(1000, [makeEngine(ALPHA, {}, EXPERTS)]))
+
+    const experts = region('Experts')
+    expect(within(tile(experts, 'On GPU')).getByText('8192')).toBeInTheDocument()
+    expect(within(tile(experts, 'On GPU')).getByText('of 10240 experts')).toBeInTheDocument()
+    expect(within(tile(experts, 'GPU Cache')).getByText('16.9')).toBeInTheDocument()
+    expect(within(tile(experts, 'Host RAM')).getByText('17.5')).toBeInTheDocument()
+    expect(within(experts).getByText(UNIFIED_EXPERTS_NOTE)).toBeInTheDocument()
+    // Never the two added up.
+    expect(within(experts).queryByText('34.4')).not.toBeInTheDocument()
+  })
+
+  it('leaves the unified-memory note out where the GPU has memory of its own', async () => {
+    const snapshot = makeSnapshot(1000, [makeEngine(ALPHA, {}, EXPERTS)])
+    await show({ ...snapshot, memory: { ...snapshot.memory, is_unified: false } })
+
+    expect(within(region('Experts')).queryByText(UNIFIED_EXPERTS_NOTE)).not.toBeInTheDocument()
+  })
+
+  it('reads the active requests against the request slots, where the engine has them', async () => {
+    await show(makeSnapshot(1000, [makeEngine(ALPHA, {}, EXPERTS)]))
+
+    const active = tile(region('Requests'), 'Active')
+    expect(within(active).getByText('2')).toBeInTheDocument()
+    expect(within(active).getByText('of 8 slots')).toBeInTheDocument()
+  })
+
+  it('reads the active requests alone on an engine without request slots', async () => {
+    await show(makeSnapshot(1000, [declaring(ALPHA, SGLANG_GROUPS, EXPERTS)]))
+
+    const active = tile(region('Requests'), 'Active')
+    expect(within(active).getByText('2')).toBeInTheDocument()
+    expect(within(active).queryByText(/slots/)).not.toBeInTheDocument()
+  })
+})
+
 describe('speculative decoding on an engine that reports gauges instead of counters', () => {
   it('shows the acceptance figures an SGLang drafter reports — no counters exist there', async () => {
     const fetchMock = serveConfiguration({
@@ -2491,6 +2561,7 @@ describe('metric panels bound to an Ollama engine', () => {
     'engine-requests': 'Ollama localhost:11434 does not report requests or preemptions.',
     'engine-cache': 'Ollama localhost:11434 does not report KV cache or prefix cache.',
     'engine-spec-decode': 'Ollama localhost:11434 does not report speculative decoding.',
+    'engine-experts': 'Ollama localhost:11434 does not report expert placement.',
   }
 
   const NOTHING_LOADED: LoadedModel[] = []
@@ -2642,6 +2713,7 @@ describe('a llama.cpp router', () => {
     'engine-requests': 'llama.cpp localhost:8000 does not report requests or preemptions.',
     'engine-cache': 'llama.cpp localhost:8000 does not report KV cache or prefix cache.',
     'engine-spec-decode': 'llama.cpp localhost:8000 does not report speculative decoding.',
+    'engine-experts': 'llama.cpp localhost:8000 does not report expert placement.',
   }
 
   it('says every metric panel is not reported, not that metrics are off', async () => {

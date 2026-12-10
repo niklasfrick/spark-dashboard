@@ -106,11 +106,11 @@ impl EngineAdapter for DemoAdapter {
         &self.endpoint
     }
 
-    /// What the real adapter of the type declares: every group for vLLM,
-    /// none for Ollama.
+    /// What the real adapter of the type declares: vLLM's groups, none for
+    /// Ollama.
     fn metric_groups(&self) -> BTreeSet<MetricGroup> {
         match self.kind {
-            Kind::Vllm => MetricGroup::all(),
+            Kind::Vllm => super::vllm::vllm_groups(),
             Kind::Ollama => BTreeSet::new(),
         }
     }
@@ -317,6 +317,11 @@ pub(crate) fn vllm_metrics(elapsed_ms: u64) -> EngineMetrics {
             Some(accepted),
             Some(drafts),
         ),
+        request_slots: None,
+        experts_total: None,
+        experts_on_gpu: None,
+        expert_gpu_cache_mib: None,
+        expert_host_ram_mib: None,
         warming_up: false,
     }
 }
@@ -373,8 +378,7 @@ mod tests {
     fn the_vllm_fills_every_metric() {
         let json = serde_json::to_value(vllm_metrics(60_000)).unwrap();
         for (key, value) in json.as_object().unwrap() {
-            // vLLM V1 never emits `num_requests_swapped`.
-            if key == "swapped_requests" {
+            if NOT_VLLM.contains(&key.as_str()) {
                 continue;
             }
             assert!(!value.is_null(), "{key} is null");
@@ -382,6 +386,18 @@ mod tests {
         assert_eq!(json["warming_up"], false);
         assert_eq!(json["kv_cache_is_estimated"], false);
     }
+
+    /// What a vLLM leaves null: `num_requests_swapped`, which V1 never
+    /// emits, and the groups it does not report — its request slots and
+    /// where a mixture of experts' experts live.
+    const NOT_VLLM: [&str; 6] = [
+        "swapped_requests",
+        "request_slots",
+        "experts_total",
+        "experts_on_gpu",
+        "expert_gpu_cache_mib",
+        "expert_host_ram_mib",
+    ];
 
     fn ordered(p: &Option<LatencyPercentiles>) -> bool {
         let p = p.as_ref().unwrap();
@@ -525,15 +541,14 @@ mod tests {
             match snapshot.engine_type {
                 EngineType::Vllm => {
                     let metrics = serde_json::to_value(snapshot.metrics.unwrap()).unwrap();
-                    let nulls: Vec<_> = metrics
+                    let nulls: BTreeSet<_> = metrics
                         .as_object()
                         .unwrap()
                         .iter()
                         .filter(|(_, v)| v.is_null())
                         .map(|(k, _)| k.as_str())
                         .collect();
-                    // vLLM V1 never emits `num_requests_swapped`.
-                    assert_eq!(nulls, ["swapped_requests"]);
+                    assert_eq!(nulls, BTreeSet::from(NOT_VLLM));
                     assert_eq!(snapshot.model.unwrap().hf_org.as_deref(), Some("Qwen"));
                     assert!(snapshot.loaded_models.is_none());
                 }
