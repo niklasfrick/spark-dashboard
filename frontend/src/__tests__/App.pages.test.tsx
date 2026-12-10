@@ -12,7 +12,7 @@ import {
 import { gridSubstitute } from '../test/gridSubstitute'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
 import { DASHBOARD_SCHEMA_VERSION, type DashboardPage } from '../lib/dashboard/schema'
-import { LEGACY_LAYOUT } from '../lib/dashboard/startingLayouts'
+import { STANDARD_LAYOUT } from '../lib/dashboard/startingLayouts'
 
 // Multiple pages through the application seam (#85): real routing and history,
 // real configuration loading, saving and resetting over the fetch stub, and the
@@ -226,9 +226,9 @@ describe('creating a page', () => {
   })
 })
 
-describe('starting a page from the Legacy layout', () => {
-  /** Every panel title of the Legacy layout, in its reading order. */
-  const legacyTitles = [
+describe('starting a page from the Standard layout', () => {
+  /** Every panel title of the Standard layout, in its reading order. */
+  const standardTitles = [
     'Engine',
     'Prefill Throughput',
     'Decode Throughput',
@@ -253,16 +253,16 @@ describe('starting a page from the Legacy layout', () => {
     await openPage(fetchMock)
 
     await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Legacy layout' }))
+    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
 
-    await waitFor(() => expect(window.location.pathname).toBe('/pages/legacy'))
-    expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Legacy'])
+    await waitFor(() => expect(window.location.pathname).toBe('/pages/standard'))
+    expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Standard'])
     expect(savedPages(fetchMock)[2]).toEqual({
-      id: 'legacy',
-      name: 'Legacy',
-      panels: LEGACY_LAYOUT.panels(),
+      id: 'standard',
+      name: 'Standard',
+      panels: STANDARD_LAYOUT.panels(),
     })
-    for (const title of legacyTitles) {
+    for (const title of standardTitles) {
       expect(within(screen.getByRole('main')).getByRole('region', { name: title })).toBeVisible()
     }
   })
@@ -272,8 +272,8 @@ describe('starting a page from the Legacy layout', () => {
     await openPage(fetchMock)
 
     await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Legacy layout' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/pages/legacy'))
+    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/pages/standard'))
 
     const [watch, wall] = savedPages(fetchMock)
     expect(watch).toMatchObject(pageOf('watch', 'Watch', 'cpu-utilization'))
@@ -285,23 +285,42 @@ describe('starting a page from the Legacy layout', () => {
     await openPage(fetchMock)
 
     await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Legacy layout' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/pages/legacy'))
+    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/pages/standard'))
 
-    expect(within(menu()).getByLabelText('Page name')).toHaveValue('Legacy')
+    expect(within(menu()).getByLabelText('Page name')).toHaveValue('Standard')
   })
 
-  it('numbers a second one, rather than making two “Legacy” tabs', async () => {
+  it('numbers a second one, rather than making two “Standard” tabs', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument(pageOf('standard', 'Standard', 'cpu-utilization')),
+    })
+    await openPage(fetchMock, '/pages/standard')
+
+    await openMenu()
+    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
+
+    await waitFor(() => expect(window.location.pathname).toBe('/pages/standard-2'))
+    expect(tabNames()).toEqual(['Standard', 'Standard 2'])
+  })
+
+  it('offers the Standard layout before an empty page, and keeps pages stored as “Legacy” as they were', async () => {
+    // Pages made when this layout was called Legacy keep that name, id and URL:
+    // the document stores no reference back to the layout, so the rename is
+    // only a label and needs no migration.
     const fetchMock = serveConfiguration({
       document: storedDocument(pageOf('legacy', 'Legacy', 'cpu-utilization')),
     })
     await openPage(fetchMock, '/pages/legacy')
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Legacy layout' }))
+    expect(tabNames()).toEqual(['Legacy'])
+    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
 
-    await waitFor(() => expect(window.location.pathname).toBe('/pages/legacy-2'))
-    expect(tabNames()).toEqual(['Legacy', 'Legacy 2'])
+    await openMenu()
+    const choices = within(
+      within(menu()).getByRole('group', { name: 'New page' }),
+    ).getAllByRole('button')
+    expect(choices.map((choice) => choice.textContent)).toEqual(['Standard layout', 'Empty page'])
   })
 
   it('survives a reload as a page like any other', async () => {
@@ -309,11 +328,11 @@ describe('starting a page from the Legacy layout', () => {
     await openPage(fetchMock)
 
     await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Legacy layout' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/pages/legacy'))
+    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/pages/standard'))
 
-    await reload(fetchMock, '/pages/legacy')
-    expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Legacy'])
+    await reload(fetchMock, '/pages/standard')
+    expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Standard'])
     expect(screen.getByRole('region', { name: 'CPU Cores' })).toBeInTheDocument()
   })
 
@@ -322,7 +341,7 @@ describe('starting a page from the Legacy layout', () => {
     await openPage(fetchMock)
 
     await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Legacy layout' }))
+    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
 
     await waitFor(() =>
       expect(screen.getByText('Saving the dashboard configuration failed.')).toBeInTheDocument(),
@@ -479,7 +498,7 @@ describe('a dashboard that cannot be written', () => {
       within(menu()).getByText('This dashboard is read-only, so its pages cannot be changed.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Empty page' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Legacy layout' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Standard layout' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Delete “Watch”' })).toBeDisabled()
     expect(within(menu()).getByRole('button', { name: 'Reset everything' })).toBeDisabled()
   })
@@ -510,7 +529,7 @@ describe('a layout being edited', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Empty page' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Legacy layout' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Standard layout' })).toBeDisabled()
   })
 
   it('gives the page list back the moment the edit is discarded', async () => {

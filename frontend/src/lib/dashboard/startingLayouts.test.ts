@@ -8,7 +8,7 @@ import {
   type DashboardDocument,
   type DashboardPanel,
 } from './schema'
-import { LEGACY_LAYOUT, STARTING_LAYOUTS } from './startingLayouts'
+import { STANDARD_LAYOUT, STARTING_LAYOUTS } from './startingLayouts'
 
 /**
  * The panels the way the eye crosses them — and the way a phone stacks them,
@@ -19,8 +19,8 @@ function readingOrder(panels: readonly DashboardPanel[]): DashboardPanel[] {
 }
 
 describe('the starting layouts', () => {
-  it('offer Legacy, and only Legacy so far', () => {
-    expect(STARTING_LAYOUTS.map((layout) => layout.name)).toEqual(['Legacy'])
+  it('offer Standard, and only Standard so far', () => {
+    expect(STARTING_LAYOUTS.map((layout) => layout.name)).toEqual(['Standard'])
   })
 
   for (const layout of STARTING_LAYOUTS) {
@@ -104,12 +104,12 @@ describe('the starting layouts', () => {
   }
 })
 
-describe('the Legacy layout', () => {
+describe('the Standard layout', () => {
   it('reads in the old fixed dashboard’s order', () => {
     // Engine identity across the top; the engine cards left to right, with
     // cache and speculative decoding in the one card's position they shared;
     // the GPU row; the host row, with the old CPU card's core heatmap beside it.
-    expect(readingOrder(LEGACY_LAYOUT.panels()).map((panel) => panel.type)).toEqual([
+    expect(readingOrder(STANDARD_LAYOUT.panels()).map((panel) => panel.type)).toEqual([
       'engine-status',
       'engine-prefill-throughput',
       'engine-decode-throughput',
@@ -131,14 +131,14 @@ describe('the Legacy layout', () => {
   })
 
   it('puts the engine’s identity across the whole width, above everything it describes', () => {
-    const [first] = readingOrder(LEGACY_LAYOUT.panels())
+    const [first] = readingOrder(STANDARD_LAYOUT.panels())
 
     expect(first.type).toBe('engine-status')
     expect(first.geometry).toEqual({ x: 0, y: 0, w: GRID_COLUMNS, h: 1 })
   })
 
   it('stacks cache and speculative decoding in one column, where their shared card was', () => {
-    const panels = LEGACY_LAYOUT.panels()
+    const panels = STANDARD_LAYOUT.panels()
     const cache = panels.find((panel) => panel.type === 'engine-cache')
     const specDecode = panels.find((panel) => panel.type === 'engine-spec-decode')
 

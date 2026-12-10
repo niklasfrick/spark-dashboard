@@ -48,8 +48,8 @@ export interface StartingLayout {
  * preset deliberately is *not* this arrangement (see `preset.ts`), which is why
  * it is something an operator asks for rather than something they are given.
  */
-export const LEGACY_LAYOUT: StartingLayout = {
-  name: 'Legacy',
+export const STANDARD_LAYOUT: StartingLayout = {
+  name: 'Standard',
   panels: () => [
     // ── Which engine this is ──────────────────────────────────────────────
     // The old dashboard's engine header, now its own panel. One row is all
@@ -90,7 +90,7 @@ export const LEGACY_LAYOUT: StartingLayout = {
 }
 
 /** Every starting layout, in the order New page offers them. */
-export const STARTING_LAYOUTS: readonly StartingLayout[] = [LEGACY_LAYOUT]
+export const STARTING_LAYOUTS: readonly StartingLayout[] = [STANDARD_LAYOUT]
 
 /**
  * One panel of a starting layout. No title, as in the preset: the panel type's

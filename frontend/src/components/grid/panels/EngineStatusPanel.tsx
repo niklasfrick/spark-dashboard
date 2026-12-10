@@ -74,7 +74,7 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
 
   return (
     // One wrapping row rather than a column: in a panel as wide as the page
-    // and one row tall — the Legacy layout's header — the chips sit beside the
+    // and one row tall — the Standard layout's header — the chips sit beside the
     // headline instead of being pushed below the panel's edge, and in a
     // narrower panel they wrap under it as they always did.
     <div className="h-full min-h-0 flex flex-wrap items-center content-start gap-x-4 gap-y-2 overflow-y-auto">
