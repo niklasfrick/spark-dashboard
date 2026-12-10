@@ -31,7 +31,7 @@ interface EditModeBarProps {
   refused: Refusal | null
   /**
    * The page-level configuration control, shown beside “Edit layout”. Withheld
-   * while a session is open: a source change writes the document immediately,
+   * while a session is open: everything in it writes the document immediately,
    * and mid-session the document under the unsaved panels must hold still.
    */
   pageConfig?: ReactNode

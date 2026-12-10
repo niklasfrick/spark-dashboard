@@ -122,6 +122,7 @@ async function openPage(fetchMock: FetchMock) {
 
 const pageConfigButton = () => screen.getByRole('button', { name: 'Page config' })
 const configuration = () => screen.getByRole('region', { name: 'Page configuration' })
+const modelShown = () => within(configuration()).getByRole('group', { name: 'Model shown' })
 const followPanel = () => screen.getByRole('region', { name: 'Decode Throughput' })
 const pinnedPanel = () => screen.getByRole('region', { name: 'Pinned to Alpha' })
 
@@ -131,6 +132,21 @@ beforeEach(() => {
 })
 
 describe('the page configuration control', () => {
+  it('holds the page’s name, what it shows, deleting it and resetting the dashboard', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(watchPage()) })
+    await openPage(fetchMock)
+    receive(snapshot())
+
+    expect(pageConfigButton()).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(pageConfigButton())
+    expect(pageConfigButton()).toHaveAttribute('aria-expanded', 'true')
+
+    expect(within(configuration()).getByLabelText('Page name')).toHaveValue('Watch')
+    expect(modelShown()).toBeInTheDocument()
+    expect(within(configuration()).getByRole('button', { name: 'Delete “Watch”' })).toBeInTheDocument()
+    expect(within(configuration()).getByRole('button', { name: 'Reset dashboard' })).toBeInTheDocument()
+  })
+
   it('offers automatic, all models, and each model on the host', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(watchPage()) })
     await openPage(fetchMock)
@@ -138,7 +154,7 @@ describe('the page configuration control', () => {
 
     await userEvent.click(pageConfigButton())
 
-    const options = within(configuration()).getAllByRole('button')
+    const options = within(modelShown()).getAllByRole('button')
     expect(options.map((option) => option.textContent)).toEqual([
       'Automatic — first serving model',
       'All models — combined',

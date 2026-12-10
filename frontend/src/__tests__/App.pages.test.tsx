@@ -58,10 +58,22 @@ const tabNames = () =>
     .getAllByRole('link')
     .map((tab) => tab.textContent)
 
-const menu = () => screen.getByRole('region', { name: 'Page settings' })
+const menu = () => screen.getByRole('region', { name: 'New page' })
 
 async function openMenu() {
-  await userEvent.click(screen.getByRole('button', { name: 'Pages' }))
+  await userEvent.click(screen.getByRole('button', { name: 'New page' }))
+}
+
+const config = () => screen.getByRole('region', { name: 'Page configuration' })
+
+async function openConfig() {
+  await userEvent.click(screen.getByRole('button', { name: 'Page config' }))
+}
+
+async function renameTo(name: string) {
+  await userEvent.clear(within(config()).getByLabelText('Page name'))
+  await userEvent.type(within(config()).getByLabelText('Page name'), name)
+  await userEvent.click(within(config()).getByRole('button', { name: 'Rename' }))
 }
 
 /** The pages of the single write the spec expects, as the server stored them. */
@@ -231,21 +243,18 @@ describe('creating a page', () => {
     expect(within(screen.getByRole('main')).queryAllByRole('region')).toEqual([])
   })
 
-  it('stays open on the new page’s name, so creating and naming it is one job', async () => {
+  it('closes once the page is made, which is then named from its page config', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock)
 
     await openMenu()
     await userEvent.click(screen.getByRole('button', { name: 'Empty page' }))
     await waitFor(() => expect(window.location.pathname).toBe('/pages/page-3'))
+    expect(screen.queryByRole('region', { name: 'New page' })).not.toBeInTheDocument()
 
-    // The menu did not close, and the field now names the page just made.
-    const name = within(menu()).getByLabelText('Page name')
-    expect(name).toHaveValue('Page 3')
-
-    await userEvent.clear(name)
-    await userEvent.type(name, 'Training View')
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Rename' }))
+    await openConfig()
+    expect(within(config()).getByLabelText('Page name')).toHaveValue('Page 3')
+    await renameTo('Training View')
 
     await waitFor(() => expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Training View']))
     // The id was fixed at creation, so naming it afterwards left the URL alone.
@@ -334,7 +343,7 @@ describe('starting a page from the Standard layout', () => {
     expect(wall).toMatchObject(pageOf('wall', 'Wall Display', 'memory'))
   })
 
-  it('stays open on the new page’s name, so it can be called something else straight away', async () => {
+  it('names the new page after the layout, ready to be called something else', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock)
 
@@ -342,7 +351,8 @@ describe('starting a page from the Standard layout', () => {
     await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
     await waitFor(() => expect(window.location.pathname).toBe('/pages/standard'))
 
-    expect(within(menu()).getByLabelText('Page name')).toHaveValue('Standard')
+    await openConfig()
+    expect(within(config()).getByLabelText('Page name')).toHaveValue('Standard')
   })
 
   it('numbers a second one, rather than making two “Standard” tabs', async () => {
@@ -371,9 +381,7 @@ describe('starting a page from the Standard layout', () => {
     expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
 
     await openMenu()
-    const choices = within(
-      within(menu()).getByRole('group', { name: 'New page' }),
-    ).getAllByRole('button')
+    const choices = within(menu()).getAllByRole('button')
     expect(choices.map((choice) => choice.textContent)).toEqual(['Standard layout', 'Empty page'])
   })
 
@@ -406,18 +414,18 @@ describe('starting a page from the Standard layout', () => {
 })
 
 describe('renaming a page', () => {
-  it('renames the tab and keeps the panels where they were', async () => {
+  it('renames the tab from the page config and keeps the panels where they were', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock)
 
-    await openMenu()
-    await userEvent.clear(within(menu()).getByLabelText('Page name'))
-    await userEvent.type(within(menu()).getByLabelText('Page name'), 'Training View')
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Rename' }))
+    await openConfig()
+    await renameTo('Training View')
 
     await waitFor(() => expect(tabNames()).toEqual(['Training View', 'Wall Display']))
     expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
     expect(savedPages(fetchMock)[0]).toMatchObject({ id: 'watch', name: 'Training View' })
+    // The write landed, so the popover's job is done.
+    expect(screen.queryByRole('region', { name: 'Page configuration' })).not.toBeInTheDocument()
   })
 
   it('keeps the page’s URL working, which is what a kiosk display is pointed at', async () => {
@@ -425,10 +433,8 @@ describe('renaming a page', () => {
     // The kiosk was configured with the slug the page had before the rename.
     await openPage(fetchMock, '/pages/watch/watch')
 
-    await openMenu()
-    await userEvent.clear(within(menu()).getByLabelText('Page name'))
-    await userEvent.type(within(menu()).getByLabelText('Page name'), 'Training View')
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Rename' }))
+    await openConfig()
+    await renameTo('Training View')
     await waitFor(() => expect(tabNames()).toEqual(['Training View', 'Wall Display']))
 
     // The address bar reads as the page does now…
@@ -442,21 +448,36 @@ describe('renaming a page', () => {
   it('does not offer to rename a page to nothing', async () => {
     await openPage(serveConfiguration({ document: twoPages() }))
 
-    await openMenu()
-    await userEvent.clear(within(menu()).getByLabelText('Page name'))
+    await openConfig()
+    await userEvent.clear(within(config()).getByLabelText('Page name'))
 
-    expect(within(menu()).getByRole('button', { name: 'Rename' })).toBeDisabled()
+    expect(within(config()).getByRole('button', { name: 'Rename' })).toBeDisabled()
+  })
+
+  it('keeps the name, the address and the popover when the server refuses the write', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages(), putStatus: 500 })
+    await openPage(fetchMock)
+
+    await openConfig()
+    await renameTo('Training View')
+
+    await waitFor(() =>
+      expect(screen.getByText('Saving the dashboard configuration failed.')).toBeInTheDocument(),
+    )
+    expect(tabNames()).toEqual(['Watch', 'Wall Display'])
+    expect(window.location.pathname).toBe('/pages/watch')
+    expect(within(config()).getByLabelText('Page name')).toHaveValue('Training View')
   })
 })
 
 describe('deleting a page', () => {
-  const confirmDelete = () => within(menu()).getByRole('group', { name: 'Confirm delete' })
+  const confirmDelete = () => within(config()).getByRole('group', { name: 'Confirm delete' })
 
   it('asks first, naming the page and what goes with it, and writes nothing yet', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock, '/pages/wall')
 
-    await openMenu()
+    await openConfig()
     await userEvent.click(screen.getByRole('button', { name: 'Delete “Wall Display”' }))
 
     expect(confirmDelete()).toHaveTextContent(
@@ -471,7 +492,7 @@ describe('deleting a page', () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock, '/pages/wall')
 
-    await openMenu()
+    await openConfig()
     await userEvent.click(screen.getByRole('button', { name: 'Delete “Wall Display”' }))
     await userEvent.click(within(confirmDelete()).getByRole('button', { name: 'Cancel' }))
 
@@ -485,7 +506,7 @@ describe('deleting a page', () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock, '/pages/wall')
 
-    await openMenu()
+    await openConfig()
     await userEvent.click(screen.getByRole('button', { name: 'Delete “Wall Display”' }))
     await userEvent.click(within(confirmDelete()).getByRole('button', { name: 'Delete page' }))
 
@@ -498,7 +519,7 @@ describe('deleting a page', () => {
     const fetchMock = serveConfiguration({ document: twoPages(), putStatus: 500 })
     await openPage(fetchMock, '/pages/wall')
 
-    await openMenu()
+    await openConfig()
     await userEvent.click(screen.getByRole('button', { name: 'Delete “Wall Display”' }))
     await userEvent.click(within(confirmDelete()).getByRole('button', { name: 'Delete page' }))
 
@@ -514,7 +535,7 @@ describe('deleting a page', () => {
       document: storedDocument(pageOf('watch', 'Watch', 'cpu-utilization')),
     })
     await openPage(fetchMock)
-    await openMenu()
+    await openConfig()
 
     expect(screen.getByRole('button', { name: 'Delete “Watch”' })).toBeDisabled()
     expect(screen.getByText('The dashboard always has at least one page.')).toBeInTheDocument()
@@ -522,15 +543,15 @@ describe('deleting a page', () => {
   })
 })
 
-describe('resetting everything', () => {
+describe('resetting the dashboard', () => {
   it('asks before it takes every page', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock)
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Reset everything' }))
+    await openConfig()
+    await userEvent.click(within(config()).getByRole('button', { name: 'Reset dashboard' }))
 
-    expect(within(menu()).getByRole('group', { name: 'Confirm reset' })).toHaveTextContent(
+    expect(within(config()).getByRole('group', { name: 'Confirm reset' })).toHaveTextContent(
       /cannot be undone/i,
     )
     expect(configurationResets(fetchMock)).toBe(0)
@@ -540,11 +561,11 @@ describe('resetting everything', () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock)
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Reset everything' }))
+    await openConfig()
+    await userEvent.click(within(config()).getByRole('button', { name: 'Reset dashboard' }))
     await userEvent.click(
       within(screen.getByRole('group', { name: 'Confirm reset' })).getByRole('button', {
-        name: 'Reset everything',
+        name: 'Reset dashboard',
       }),
     )
 
@@ -563,9 +584,9 @@ describe('resetting everything', () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock)
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Reset everything' }))
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Cancel' }))
+    await openConfig()
+    await userEvent.click(within(config()).getByRole('button', { name: 'Reset dashboard' }))
+    await userEvent.click(within(config()).getByRole('button', { name: 'Cancel' }))
 
     expect(configurationResets(fetchMock)).toBe(0)
     expect(tabNames()).toEqual(['Watch', 'Wall Display'])
@@ -575,11 +596,11 @@ describe('resetting everything', () => {
     const fetchMock = serveConfiguration({ document: twoPages(), deleteStatus: 500 })
     await openPage(fetchMock)
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Reset everything' }))
+    await openConfig()
+    await userEvent.click(within(config()).getByRole('button', { name: 'Reset dashboard' }))
     await userEvent.click(
       within(screen.getByRole('group', { name: 'Confirm reset' })).getByRole('button', {
-        name: 'Reset everything',
+        name: 'Reset dashboard',
       }),
     )
 
@@ -591,17 +612,28 @@ describe('resetting everything', () => {
 })
 
 describe('a dashboard that cannot be written', () => {
-  it('withholds every page edit and says why', async () => {
+  it('withholds adding a page and says why', async () => {
     await openPage(serveConfiguration({ document: twoPages(), readOnly: true }))
     await openMenu()
 
     expect(
-      within(menu()).getByText('This dashboard is read-only, so its pages cannot be changed.'),
+      within(menu()).getByText('This dashboard is read-only, so pages cannot be added.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Empty page' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Standard layout' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Delete “Watch”' })).toBeDisabled()
-    expect(within(menu()).getByRole('button', { name: 'Reset everything' })).toBeDisabled()
+  })
+
+  it('withholds every edit of the page in view and says why', async () => {
+    await openPage(serveConfiguration({ document: twoPages(), readOnly: true }))
+    await openConfig()
+
+    expect(
+      within(config()).getByText('This dashboard is read-only, so the page cannot be reconfigured.'),
+    ).toBeInTheDocument()
+    expect(within(config()).getByLabelText('Page name')).toBeDisabled()
+    expect(within(config()).getByRole('button', { name: 'Rename' })).toBeDisabled()
+    expect(within(config()).getByRole('button', { name: 'Delete “Watch”' })).toBeDisabled()
+    expect(within(config()).getByRole('button', { name: 'Reset dashboard' })).toBeDisabled()
   })
 
   it('still switches pages, because reading them was never a write', async () => {
@@ -625,12 +657,12 @@ describe('a layout being edited', () => {
 
     await openMenu()
     expect(
-      within(menu()).getByText(
-        'Save or discard your layout changes to add, rename or delete pages.',
-      ),
+      within(menu()).getByText('Save or discard your layout changes to add a page.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Empty page' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Standard layout' })).toBeDisabled()
+    // Renaming and deleting live in the page config, which a session withholds.
+    expect(screen.queryByRole('button', { name: 'Page config' })).not.toBeInTheDocument()
   })
 
   it('gives the page list back the moment the edit is discarded', async () => {
@@ -641,5 +673,15 @@ describe('a layout being edited', () => {
     await userEvent.click(within(tabs()).getByRole('link', { name: 'Wall Display' }))
 
     expect(screen.getByRole('region', { name: 'Memory' })).toBeInTheDocument()
+  })
+})
+
+describe('an address with no page', () => {
+  it('still offers a new page, since adding one needs no page to act on', async () => {
+    await openPage(serveConfiguration({ document: twoPages() }), '/pages/deleted')
+
+    expect(screen.getByText('No page at this address')).toBeInTheDocument()
+    await openMenu()
+    expect(within(menu()).getByRole('button', { name: 'Empty page' })).toBeEnabled()
   })
 })

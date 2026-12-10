@@ -563,9 +563,10 @@ what is and is not counted.
 
 A configuration holds any number of named **pages** — separate arrangements of
 panels, kept side by side rather than one being chosen permanently. They are
-created, renamed and deleted from the **Pages** menu in the header, and switched
-between from the tabs beside it; tabs that do not fit the header move into an
-overflow menu rather than pushing it out of shape.
+added from **New page** in the header and switched between from the tabs beside
+it; tabs that do not fit the header move into an overflow menu rather than
+pushing it out of shape. The page in view is renamed and deleted from its
+**Page config**, beside *Edit layout*.
 
 **New page** offers the **Standard layout** first, then an empty page to fill
 from the palette. The Standard layout is the fixed dashboard from before 0.14,
@@ -603,8 +604,8 @@ always wins over the remembered page, so a kiosk pointed at one shows that page
 whatever else the browser opened.
 
 Resetting is two-tiered, and both tiers ask for confirmation in place first:
-deleting a single page from the Pages menu takes that page only, while
-**Reset everything** removes the stored document outright — which is the same `DELETE /api/dashboard` above, and
+deleting a single page from its Page config takes that page only, while
+**Reset dashboard**, at the bottom of the same Page config, removes the stored document outright — which is the same `DELETE /api/dashboard` above, and
 leaves the dashboard rendering its default preset. The dashboard always keeps at
 least one page, so the last one cannot be deleted; resetting is the way to start
 over.
