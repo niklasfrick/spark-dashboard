@@ -1,5 +1,6 @@
+import { useId } from 'react'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
-import { PANEL_TYPE_IDS, defaultPanelTitle, type PanelType } from '@/lib/dashboard/panels'
+import { defaultPanelTitle, panelTypesByGroup, type PanelType } from '@/lib/dashboard/panels'
 import { BarButton } from './BarButton'
 
 /**
@@ -28,6 +29,7 @@ export function PanelPalette({
 }) {
   const { open, setOpen, toggle, containerRef } =
     useDismissablePopover<HTMLDivElement>(initiallyOpen)
+  const headingPrefix = useId()
 
   return (
     <div ref={containerRef} className="relative">
@@ -40,20 +42,30 @@ export function PanelPalette({
           aria-label="Panel palette"
           className="absolute right-0 top-full z-20 mt-1 w-56 max-h-[60vh] overflow-y-auto rounded-md border border-white/[0.08] bg-[#0d0d10] p-1 shadow-xl"
         >
-          {/* Declaration order is palette order, so related panels sit
-              together where an operator goes looking for them. */}
-          {PANEL_TYPE_IDS.map((type) => (
-            <button
-              key={type}
-              type="button"
-              onClick={() => {
-                setOpen(false)
-                onAdd(type)
-              }}
-              className="w-full text-left px-2 py-1.5 rounded text-xs text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100 transition-colors"
-            >
-              {defaultPanelTitle(type)}
-            </button>
+          {/* Groups come from the registry, in its order, so a type sits
+              under the heading it declares and related panels stay together. */}
+          {panelTypesByGroup().map(({ id, label, types }) => (
+            <div key={id} role="group" aria-labelledby={`${headingPrefix}-${id}`}>
+              <h3
+                id={`${headingPrefix}-${id}`}
+                className="px-2 pt-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500"
+              >
+                {label}
+              </h3>
+              {types.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => {
+                    setOpen(false)
+                    onAdd(type)
+                  }}
+                  className="w-full text-left px-2 py-1.5 rounded text-xs text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100 transition-colors"
+                >
+                  {defaultPanelTitle(type)}
+                </button>
+              ))}
+            </div>
           ))}
         </section>
       )}

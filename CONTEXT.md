@@ -225,8 +225,10 @@ and never move; inside it live motion freezes.
 _Avoid_: design mode, unlocked, edit state
 
 **Palette**:
-The list of every panel type an operator can add, opened in edit mode.
-Click-to-add places the panel in the first free slot, in reading order.
+The list of every panel type an operator can add, opened in edit mode, under
+three headings in this order: GPU, Host, Engine. Each panel type declares its
+heading in `panels.ts`. Click-to-add places the panel in the first free slot, in
+reading order.
 _Avoid_: panel picker, library, add menu
 
 **Out of room**:

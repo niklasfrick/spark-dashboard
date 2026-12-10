@@ -25,8 +25,24 @@ export type PanelBindingKind =
   /** Nothing — the panel covers the whole host, or every engine at once. */
   | 'none'
 
+/**
+ * Where a panel type is listed in the palette: the GPU it reads, the host as a
+ * whole, or an inference engine. The same three things a panel can be about,
+ * which is why the headings need no further explaining.
+ */
+export type PanelGroup = 'gpu' | 'host' | 'engine'
+
+/** The palette's groups, in the order they are listed. */
+export const PANEL_GROUPS: readonly { id: PanelGroup; label: string }[] = [
+  { id: 'gpu', label: 'GPU' },
+  { id: 'host', label: 'Host' },
+  { id: 'engine', label: 'Engine' },
+]
+
 /** What the dashboard knows about a panel type before any document is read. */
 export interface PanelTypeSpec {
+  /** The palette heading the type is listed under. */
+  group: PanelGroup
   /** What has to be bound for the panel to render data. */
   binds: PanelBindingKind
   /** Title shown when the operator has not renamed the panel. */
@@ -64,40 +80,42 @@ export const DEFAULT_PANEL_SIZE: PanelSize = { w: 3, h: 3 }
  */
 export const PANEL_TYPES = {
   // ── Per-GPU hardware ────────────────────────────────────────────────────
-  'gpu-utilization': { binds: 'gpu', title: 'GPU Utilization' },
-  'gpu-temperature': { binds: 'gpu', title: 'GPU Temp' },
-  'gpu-power': { binds: 'gpu', title: 'GPU Power' },
-  'gpu-clock': { binds: 'gpu', title: 'GPU Clock' },
-  'gpu-memory': { binds: 'gpu', title: 'GPU Memory' },
-  'gpu-fan': { binds: 'gpu', title: 'GPU Fan' },
+  'gpu-utilization': { group: 'gpu', binds: 'gpu', title: 'GPU Utilization' },
+  'gpu-temperature': { group: 'gpu', binds: 'gpu', title: 'GPU Temp' },
+  'gpu-power': { group: 'gpu', binds: 'gpu', title: 'GPU Power' },
+  'gpu-clock': { group: 'gpu', binds: 'gpu', title: 'GPU Clock' },
+  'gpu-memory': { group: 'gpu', binds: 'gpu', title: 'GPU Memory' },
+  'gpu-fan': { group: 'gpu', binds: 'gpu', title: 'GPU Fan' },
   // Bus traffic per card: the disk/network I/O shape, bound to a GPU. Absent
   // on the unified-memory SoCs, where there is no link to report.
-  'gpu-pcie': { binds: 'gpu', title: 'GPU PCIe' },
+  'gpu-pcie': { group: 'gpu', binds: 'gpu', title: 'GPU PCIe' },
   // A discrete list rather than a series — but still windowed, unlike `logs`
   // below: the history store keeps a bounded ring of events and filters it by
   // the window, so choosing 15m over 5m genuinely shows the operator more.
-  'gpu-events': { binds: 'gpu', title: 'GPU Events' },
+  'gpu-events': { group: 'gpu', binds: 'gpu', title: 'GPU Events' },
 
   // ── Host-wide hardware ──────────────────────────────────────────────────
-  'cpu-utilization': { binds: 'none', title: 'CPU' },
-  'cpu-cores': { binds: 'none', title: 'CPU Cores' },
+  'cpu-utilization': { group: 'host', binds: 'none', title: 'CPU' },
+  'cpu-cores': { group: 'host', binds: 'none', title: 'CPU Cores' },
   // Unified-memory hosts report one pool shared with the GPU, so this is a
   // host-wide panel rather than a per-GPU one.
-  memory: { binds: 'none', title: 'Memory' },
-  'disk-io': { binds: 'none', title: 'Disk I/O' },
-  'network-io': { binds: 'none', title: 'Network' },
+  memory: { group: 'host', binds: 'none', title: 'Memory' },
+  'disk-io': { group: 'host', binds: 'none', title: 'Disk I/O' },
+  'network-io': { group: 'host', binds: 'none', title: 'Network' },
 
   // ── Engines ─────────────────────────────────────────────────────────────
   // The only engine panel that binds to nothing: it is about the host, not
   // about one target.
-  'engines-overview': { binds: 'none', title: 'All Engines' },
-  'engine-status': { binds: 'engine', title: 'Engine' },
+  'engines-overview': { group: 'engine', binds: 'none', title: 'All Engines' },
+  'engine-status': { group: 'engine', binds: 'engine', title: 'Engine' },
   'engine-prefill-throughput': {
+    group: 'engine',
     binds: 'engine',
     title: 'Prefill Throughput',
     metricGroups: ['Throughput', 'TtftMean'],
   },
   'engine-decode-throughput': {
+    group: 'engine',
     binds: 'engine',
     title: 'Decode Throughput',
     metricGroups: ['Throughput', 'TpotMean'],
@@ -106,6 +124,7 @@ export const PANEL_TYPES = {
   // per engine step is not a latency, so an engine reporting no latency group
   // gets the placeholder, batch size or not.
   'engine-latency': {
+    group: 'engine',
     binds: 'engine',
     title: 'Latency',
     metricGroups: [
@@ -126,17 +145,25 @@ export const PANEL_TYPES = {
   // histogram is its tail group's, which an engine reporting only a p50 and a
   // p95 lacks.
   'engine-slo-goodput': {
+    group: 'engine',
     binds: 'engine',
     title: 'SLO Goodput',
     metricGroups: ['TtftTail', 'E2ePercentiles', 'ItlPercentiles', 'TpotPercentiles'],
   },
   'engine-requests': {
+    group: 'engine',
     binds: 'engine',
     title: 'Requests',
     metricGroups: ['ActiveRequests', 'RequestTotal', 'Preemptions'],
   },
-  'engine-cache': { binds: 'engine', title: 'Cache', metricGroups: ['KvCache', 'PrefixCache'] },
+  'engine-cache': {
+    group: 'engine',
+    binds: 'engine',
+    title: 'Cache',
+    metricGroups: ['KvCache', 'PrefixCache'],
+  },
   'engine-spec-decode': {
+    group: 'engine',
     binds: 'engine',
     title: 'Speculative Decoding',
     metricGroups: ['SpeculativeDecoding'],
@@ -144,11 +171,17 @@ export const PANEL_TYPES = {
   // Windowed for the same reason as `gpu-events`, and it needs the window
   // twice over: the requests are filtered by it, and the timeline draws each
   // one against it as the axis it is positioned on.
-  'inference-timeline': { binds: 'engine', title: 'Inference Requests' },
+  'inference-timeline': { group: 'engine', binds: 'engine', title: 'Inference Requests' },
   // The log socket addresses an engine by endpoint, so logs bind like any
   // other engine panel instead of being a fixed drawer. A line of container
   // output is long, and a tail has no window to cover.
-  logs: { binds: 'engine', title: 'Logs', size: { w: 6, h: 4 }, windowed: false },
+  logs: {
+    group: 'engine',
+    binds: 'engine',
+    title: 'Logs',
+    size: { w: 6, h: 4 },
+    windowed: false,
+  },
 } as const satisfies Record<string, PanelTypeSpec>
 
 /** A panel type this build implements. */
@@ -156,6 +189,19 @@ export type PanelType = keyof typeof PANEL_TYPES
 
 /** Every panel type, in palette order. */
 export const PANEL_TYPE_IDS = Object.keys(PANEL_TYPES) as PanelType[]
+
+/**
+ * The palette's content: each group with the types declared under it, in
+ * declaration order. Derived from the registry, so a type is listed under the
+ * heading it names and nowhere else.
+ */
+export function panelTypesByGroup(): { id: PanelGroup; label: string; types: PanelType[] }[] {
+  return PANEL_GROUPS.map(({ id, label }) => ({
+    id,
+    label,
+    types: PANEL_TYPE_IDS.filter((type) => PANEL_TYPES[type].group === id),
+  }))
+}
 
 /**
  * Whether this build implements the panel type.

@@ -189,6 +189,41 @@ describe('the panel palette', () => {
     within(palette()).getByRole('button', { name: 'Logs' })
   })
 
+  it('groups the types under GPU, Host and Engine headings, each type once', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
+    await editPage(fetchMock)
+    await openPalette()
+
+    const groups = within(palette()).getAllByRole('group')
+    expect(groups.map((g) => g.getAttribute('aria-labelledby'))).not.toContain(null)
+    expect(groups.map((g) => within(g).getByRole('heading').textContent)).toEqual([
+      'GPU',
+      'Host',
+      'Engine',
+    ])
+    // The same 24 entries as the flat list had, none dropped or repeated.
+    const entries = groups.flatMap((g) => within(g).getAllByRole('button'))
+    expect(entries.map((b) => b.textContent)).toEqual(PANEL_TYPE_IDS.map(defaultPanelTitle))
+    expect(within(palette()).getAllByRole('button')).toHaveLength(PANEL_TYPE_IDS.length)
+    // Each group is named by its own heading.
+    within(palette()).getByRole('group', { name: 'Host' })
+  })
+
+  it('adds a panel from within a group', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
+    await editPage(fetchMock)
+    await openPalette()
+
+    await userEvent.click(
+      within(within(palette()).getByRole('group', { name: 'Engine' })).getByRole('button', {
+        name: 'Latency',
+      }),
+    )
+
+    expect(screen.queryByRole('region', { name: 'Panel palette' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Configure Latency' })).toBeInTheDocument()
+  })
+
   it('is not offered while the page is only being read', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await openPage(fetchMock)
