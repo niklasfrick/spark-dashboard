@@ -29,7 +29,7 @@ _Avoid_: server, model, backend (the backend is the Rust process)
 
 **Engine type**:
 Which inference server software an engine is (vLLM, SGLang, llama.cpp, infernix, Hibana,
-Ollama).
+Basalt, Ollama).
 Decides how the engine is detected and which metrics it can report.
 _Avoid_: engine kind, runtime, flavor, provider (a provider publishes models)
 
@@ -47,14 +47,29 @@ A set of engine metrics an engine reports together or not at all. The groups
 are cut where the panels cut tiles, so that each is all-or-nothing on every
 engine type: throughput, batch size, active requests, request total,
 preemptions, queue time, KV cache, prefix cache, speculative decoding, each
-latency (TTFT, E2E, ITL, TPOT) as a mean and as percentiles, and TTFT's tail —
-its p99, histogram buckets and SLO goodput — apart from its p50 and p95. An engine
+latency (TTFT, E2E, ITL, TPOT) as a mean and as percentiles, TTFT's tail —
+its p99, histogram buckets and SLO goodput — apart from its p50 and p95, request
+slots and expert placement. An engine
 **reports** a group or does not, and says which on the metrics contract. A panel
 none of whose groups is reported says so and keeps its grid slot; a tile whose
 group is not reported keeps its slot too and reads "not reported". Neither shows
 a zero or a dash. See
 [ADR-0004](./docs/adr/0004-engines-declare-what-they-report.md).
 _Avoid_: capability, feature, supported metric
+
+**Request slots**:
+How many requests an engine runs at once at most; **active requests** fill
+them. A metric group of its own, shown on the Requests panel as "of N slots"
+under the active count where an engine reports it.
+_Avoid_: batch size (tokens per engine step), concurrency limit, capacity
+
+**Expert placement**:
+Where a mixture-of-experts model keeps its routed experts: how many of them its
+GPU expert cache holds, the GPU memory that cache takes, and the host RAM their
+copy takes. The cache and the copy are separate allocations, shown side by side
+and never summed — on a unified-memory host they come out of the same pool. A
+metric group declared only while the served model has routed experts.
+_Avoid_: expert offload, VRAM experts, expert memory (as one sum)
 
 **Metrics off**:
 A running engine whose engine type can report metrics but whose metrics endpoint

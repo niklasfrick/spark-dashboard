@@ -195,7 +195,7 @@ All are optional; defaults match the binary. Set them in `.env`.
 | `SPARK_DASHBOARD_PROVIDER_API_KEY`  | _(unset)_   | Fallback API key for auth-gated engines.             |
 | `SPARK_DASHBOARD_ENGINE`            | _(unset)_   | Manual engine type(s), comma-separated, paired by position with `_ENGINE_URL`. |
 | `SPARK_DASHBOARD_ENGINE_URL`        | _(unset)_   | Manual engine endpoint URL(s), comma-separated.      |
-| `SPARK_DASHBOARD_ENGINE_API_KEY`    | _(unset)_   | Per-endpoint API key(s), paired by position with `_ENGINE_URL`; works without `_ENGINE` (e.g. an infernix server with a key). |
+| `SPARK_DASHBOARD_ENGINE_API_KEY`    | _(unset)_   | Per-endpoint API key(s), paired by position with `_ENGINE_URL`; works without `_ENGINE` (e.g. an infernix or Basalt server with a key). |
 | `RUST_LOG`                          | `info`      | Log filter (`error`/`warn`/`info`/`debug`/`trace`).  |
 
 The three engine variables are passed to the container only when set; leave

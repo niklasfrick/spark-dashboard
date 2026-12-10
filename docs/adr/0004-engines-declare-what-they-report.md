@@ -5,7 +5,9 @@ tile](#amendment-the-grain-is-the-tile-142); amended (2026-10, #151): see [The
 inter-token latency is weighted by
 tokens](#amendment-the-inter-token-latency-is-weighted-by-tokens-151); amended
 (2026-12, with Hibana support): see [TTFT's tail is a group of its
-own](#amendment-ttfts-tail-is-a-group-of-its-own)
+own](#amendment-ttfts-tail-is-a-group-of-its-own); amended (2026-12, with
+Basalt support): see [Request slots and expert
+placement](#amendment-request-slots-and-expert-placement)
 
 Engine types other than vLLM report different subsets of what the engine panels
 show: SGLang nearly everything, llama.cpp throughput and means but no
@@ -215,3 +217,44 @@ engine reports part of them; splitting one of them later is the same change.
   reports a p50 without a p95, and it would have split every latency, not one.
 - **Fill the p99 from the p95.** Rejected: a field holds only the quantity it
   names.
+
+## Amendment: request slots and expert placement
+
+Basalt (v0.7.2) reports two things no group held: how many requests it runs at
+once, and, for a mixture-of-experts model, where the routed experts live. Each
+is a group of its own, appended to the wire order, so there are twenty:
+- `RequestSlots` is `request_slots`. It is not part of `ActiveRequests`: every
+  engine that counts its running requests would then have to know its slots,
+  and none of the others says.
+- `ExpertPlacement` is `experts_total`, `experts_on_gpu`,
+  `expert_gpu_cache_mib` and `expert_host_ram_mib`. The GPU expert cache and
+  the host-RAM copy of the experts are two fields, never one. On a GB10 both
+  come out of the one unified pool, and their sum is not a size the model has.
+
+### Consequences
+
+- **A group can follow the model.** Basalt declares `ExpertPlacement` only
+  while the model it serves has routed experts, as a scrape of that model
+  serving says; a dense model's Experts panel says "not reported". It is the
+  llama.cpp router's rule applied to one group: what the engine declares
+  follows what it is running.
+- **vLLM no longer declares every group.** It reports every serving group,
+  and neither of these.
+- **Request slots are a line, not a panel.** The Requests panel's Active tile
+  reads "of N slots" under the count. Expert placement has a panel of its own,
+  Experts.
+- **All models sums both groups, slots only against their own requests.**
+  Experts and MiB add up across the engines that report them; the GPU cache
+  and the host-RAM copy each sum apart. The active requests read against slots
+  only when every engine counted in them reports its slots: a vLLM's requests
+  do not run in a Basalt's slots, and "21 of 8 slots" would say they did.
+- **Basalt's per-request prefill throughput is its own, not vLLM's formula.**
+  vLLM's `per_request_prompt_tps` is prompt tokens over TTFT seconds. Basalt's
+  is the prompt tokens it read, those from the prefix cache left out, over the
+  seconds it spent reading them, three counters of one population
+  (`basalt_prompt_tokens_total`, `basalt_prefix_cache_hit_tokens_total`,
+  `basalt_prompt_seconds_total`). Its TTFT includes the queue, and its
+  histograms miss the raw completions its token counters hold, so prompt
+  tokens over TTFT would mix two populations and count queueing and cached
+  prefixes as reading: on the captured instance 20.9k tok/s, against the
+  7.3k it read at.
