@@ -20,6 +20,7 @@ import { defaultPanelTitle, type PanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPage, type DashboardPanel } from '@/lib/dashboard/schema'
 import type { TimeWindow } from '@/types/events'
 import { EditModeBar, type Refusal } from './EditModeBar'
+import { EmptyPageHint } from './EmptyPageHint'
 import { EngineRotationControl } from './EngineRotationControl'
 import { PanelSettings } from './PanelSettings'
 import { isNarrow } from './breakpoint'
@@ -36,6 +37,8 @@ type RefusedRequest =
  *  last refused them, which panel's settings are open, and the last panel
  *  removed, which Undo puts back. */
 interface EditSession {
+  /** The session was begun to add panels, so the palette opens with it. */
+  paletteOpen: boolean
   panels: DashboardPanel[]
   refused: RefusedRequest | null
   configuringId: string | null
@@ -147,13 +150,25 @@ export function GridPageEditor({
     [onLayoutChange, onGestureStart, onOutOfRoom],
   )
 
+  const begin = useCallback(
+    (paletteOpen: boolean) =>
+      setSession({
+        paletteOpen,
+        panels: page.panels,
+        refused: null,
+        configuringId: null,
+        removed: null,
+      }),
+    [page.panels],
+  )
+
   const add = useCallback((type: PanelType) => {
     setSession((current) => {
       if (!current) return current
       const outcome = addPanel(current.panels, type)
 
       return outcome.status === 'added'
-        ? { ...current, panels: outcome.panels, refused: null }
+        ? { ...current, paletteOpen: false, panels: outcome.panels, refused: null }
         : { ...current, refused: { kind: 'add', type } }
     })
   }, [])
@@ -176,6 +191,7 @@ export function GridPageEditor({
       if (!current || index < 0) return current
 
       return {
+        paletteOpen: false,
         panels: removePanel(current.panels, panelId),
         // The settings close with their panel — there is nothing left to
         // configure — while another panel's stay open.
@@ -287,9 +303,8 @@ export function GridPageEditor({
             removed={removedTitle}
             rotation={<EngineRotationControl />}
             pageConfig={pageConfig}
-            onBegin={() =>
-              setSession({ panels: page.panels, refused: null, configuringId: null, removed: null })
-            }
+            paletteOpen={session?.paletteOpen ?? false}
+            onBegin={() => begin(false)}
             onAdd={add}
             onUndoRemove={undoRemove}
             onSave={() => void save()}
@@ -316,12 +331,20 @@ export function GridPageEditor({
             />
           )}
 
-          <div style={{ flex: 1, minHeight: 0 }}>
+          <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
             <GridPage
               page={shown}
               editing={session ? editingApi : undefined}
               chrome={session ? chrome : undefined}
             />
+            {shown.panels.length === 0 && (
+              <EmptyPageHint
+                editing={editing}
+                readOnly={readOnly}
+                narrow={narrow}
+                onAddPanels={() => begin(true)}
+              />
+            )}
           </div>
         </LiveMotionContext.Provider>
       </PageSelectionProvider>

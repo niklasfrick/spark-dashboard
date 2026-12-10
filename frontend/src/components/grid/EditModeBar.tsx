@@ -48,6 +48,8 @@ interface EditModeBarProps {
    * withholds itself while one is open rather than being withheld here.
    */
   rotation?: ReactNode
+  /** The session was begun to add panels, so the palette opens with it. */
+  paletteOpen: boolean
   onBegin: () => void
   onAdd: (type: PanelType) => void
   onUndoRemove: () => void
@@ -76,6 +78,7 @@ export function EditModeBar({
   removed,
   pageConfig,
   rotation,
+  paletteOpen,
   onBegin,
   onAdd,
   onUndoRemove,
@@ -103,7 +106,7 @@ export function EditModeBar({
                 layout they cannot see. What a panel *is* — its title, window
                 and source — is not geometry, so its settings stay available at
                 any width. */}
-            {!narrow && <PanelPalette onAdd={onAdd} />}
+            {!narrow && <PanelPalette onAdd={onAdd} initiallyOpen={paletteOpen} />}
             {/* A session with nothing in it ends in one click. One that would
                 lose work asks first, in place, because the bar is where the
                 operator is already looking. */}
