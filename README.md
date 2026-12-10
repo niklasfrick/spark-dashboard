@@ -596,6 +596,12 @@ the slug and leaves the id alone, so a kiosk browser or a bookmark pointed at
 the old URL still lands on the same page. Pointing a wall display at one page's
 URL is what makes it come back to that page after a reboot with no interaction.
 
+The root URL `/` pins no page. It opens on the page this browser last viewed,
+remembered in the browser's local storage, or on the first page when there is
+none or it has since been deleted. The address bar stays at `/`. A `/pages/` URL
+always wins over the remembered page, so a kiosk pointed at one shows that page
+whatever else the browser opened.
+
 Resetting is two-tiered, and both tiers ask for confirmation in place first:
 deleting a single page from the Pages menu takes that page only, while
 **Reset everything** removes the stored document outright — which is the same `DELETE /api/dashboard` above, and
