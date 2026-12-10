@@ -309,9 +309,22 @@ impl RetentionScope {
     }
 
     /// Whether a scrape of this poll showed the engine restarted: a counter
-    /// fell. The model it serves may no longer be the one this scope names.
+    /// fell, or the engine said it serves another model (`note_restart`).
+    /// The model it serves may no longer be the one this scope names.
     pub(crate) fn engine_restarted(&self) -> bool {
         self.restarted.load(Ordering::Relaxed)
+    }
+
+    /// The model this scope names, as far as its name is known.
+    pub(crate) fn model(&self) -> Option<&str> {
+        self.model.as_deref()
+    }
+
+    /// Mark the engine restarted without a scrape to show it: one that says
+    /// it serves another model than this scope names has swapped models,
+    /// and the model is resolved again, as after a restart.
+    pub(crate) fn note_restart(&self) {
+        self.restarted.store(true, Ordering::Relaxed);
     }
 
     /// When the model's retention began, in seconds since the Unix epoch.

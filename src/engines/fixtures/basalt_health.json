@@ -1,0 +1,12 @@
+{
+ "status": "ok",
+ "max_context": 524288,
+ "model": "qwen4-35b-a3b",
+ "images": true,
+ "api_key": true,
+ "loaded": true,
+ "loading": false,
+ "service": "basalt",
+ "percent": null,
+ "swap": null
+}

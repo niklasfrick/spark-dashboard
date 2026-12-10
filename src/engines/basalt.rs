@@ -1,0 +1,1201 @@
+//! Basalt (github.com/jesdga95/basalt): a C++/CUDA inference engine behind
+//! a Python HTTP server. `basalt serve` execs `python -m serve.server
+//! --engine-bin <path>/basalt`; that Python process owns the port (8080
+//! unless `--port` says otherwise) and runs the engine binary as its child
+//! (`basalt --serve`), which opens no port of its own.
+//!
+//! What v0.7.2 answers, from its `serve/handler.py`: `GET /health` is public
+//! and says `{"status":"ok","service":"basalt",...}` (200), or 503 with
+//! `status: "starting"` while the server registers its models. Every other
+//! route takes the key the server was started with (`--api-key-file`), as a
+//! bearer token or `x-api-key`, and refuses a request without it 401
+//! `{"error":{"type":"authentication_error",...}}`. `/metrics` is
+//! content-negotiated: JSON by default — the stats document Basalt's own
+//! dashboard reads — and Prometheus text with `?format=prometheus`, whose
+//! `basalt_*` series are labelled with the model and include TTFT,
+//! end-to-end and TPOT histograms. Its TTFT runs from the request's arrival,
+//! so it includes the time the request queued.
+//!
+//! Each poll reads the stats document for the model the server shows, then
+//! that model's Prometheus text (`?model=`), and — only while a request
+//! runs — `/slots`: Basalt adds a request's tokens to its counters when the
+//! request finishes, so the generation rate of a running request comes from
+//! the slots' own counts, as on llama.cpp. The prompt rate is Basalt's own
+//! read rate (`read_rate`). The adapter never reads `/api/state/stream` (it
+//! takes one of eight server-wide stream slots), nor `/api/monitor`,
+//! `/status` or the logs, which carry prompts and answers.
+
+use super::common::{
+    live_count, spec_acceptance_rate, spec_live_acceptance_rate, spec_mean_acceptance_length,
+    warmup_skip_from_env, CounterRate, EngineHttp,
+};
+use super::histogram::{goodput_pct, mean_ms, percentiles_ms, wire_buckets};
+use super::model_info::ModelResolver;
+use super::prometheus::{parse_prometheus_text, ParsedMetrics};
+use super::retention::RetentionScope;
+use super::warmup::{Warmup, WarmupTracker};
+use super::{
+    EngineAdapter, EngineMetrics, EngineStatus, EngineType, MetricGroup, MetricsError, ModelInfo,
+    ModelResolution, E2E_SLO_MS, TPOT_SLO_MS, TTFT_SLO_MS,
+};
+use async_trait::async_trait;
+use serde_json::Value;
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+use tokio::sync::Mutex;
+
+/// The port `basalt serve` listens on without `--port` (`serve/config.py`).
+pub const DEFAULT_PORT: u16 = 8080;
+
+/// Finished requests, by finish reason: the request total, and the requests
+/// the latency histograms hold. Raw completions (`/v1/completions` and
+/// Kobold's routes) reach neither; `REQUESTS` counts them.
+const FINISHED: &str = "basalt_requests_finished_total";
+/// Requests finished on every route, raw completions included: the stats
+/// document's `totals.requests`, folded into the scrape's counters under
+/// this name as `DRAFT_ROUNDS` is. Warmup progress is measured on it.
+const REQUESTS: &str = "basalt:requests_total";
+/// Prompt tokens of finished requests, those read from the prefix cache
+/// included.
+const PROMPT_TOKENS: &str = "basalt_prompt_tokens_total";
+/// The seconds Basalt spent reading the prompts of finished requests.
+const PROMPT_SECONDS: &str = "basalt_prompt_seconds_total";
+/// Output tokens of finished requests.
+const GENERATION_TOKENS: &str = "basalt_generation_tokens_total";
+const PREFIX_HIT_TOKENS: &str = "basalt_prefix_cache_hit_tokens_total";
+const PREFIX_QUERY_TOKENS: &str = "basalt_prefix_cache_query_tokens_total";
+/// Draft tokens proposed and accepted at each draft position, since the
+/// engine started; present once the engine has drafted.
+const DRAFT_OFFERED: &str = "basalt_draft_position_offered_total";
+const DRAFT_ACCEPTED: &str = "basalt_draft_position_accepted_total";
+/// Draft rounds: the tokens offered at position 1, one per round that
+/// drafted at all. Not a series Basalt exposes, but folded into the scrape's
+/// counters under this name, as infernix's decode request-seconds are, so
+/// that it is retained beside the token counters it is the denominator of.
+const DRAFT_ROUNDS: &str = "basalt:draft_rounds_total";
+/// Requests holding a slot, and requests waiting for one.
+const RUNNING: &str = "basalt_requests_running";
+const WAITING: &str = "basalt_requests_waiting";
+/// Time to first token, from the request's arrival.
+const TTFT: &str = "basalt_time_to_first_token_seconds";
+/// A request's duration, arrival to its last token.
+const E2E: &str = "basalt_request_duration_seconds";
+/// Time per output token, per request: its decode time over its output
+/// tokens (`decode_ms / output_tokens`).
+const TPOT: &str = "basalt_time_per_output_token_seconds";
+
+/// Whether a `/health` body is Basalt's: a JSON object whose `service` is
+/// `basalt`, which Basalt's answers carry while it starts (503) and once it
+/// serves (200), and no other engine's do.
+pub(crate) fn is_basalt_health(body: &str) -> bool {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .is_some_and(|v| v.get("service").and_then(Value::as_str) == Some("basalt"))
+}
+
+/// Whether the server behind `http` is Basalt, by its public `/health`
+/// (`is_basalt_health`), which needs no key.
+pub(crate) async fn identify(http: &EngineHttp) -> bool {
+    match http.get("/health").send().await {
+        Ok(r) if r.status().is_success() || r.status().as_u16() == 503 => {
+            r.text().await.is_ok_and(|body| is_basalt_health(&body))
+        }
+        _ => false,
+    }
+}
+
+/// A Prometheus scrape of Basalt, with its draft rounds folded in
+/// (`DRAFT_ROUNDS`). `None` for a body that is not Prometheus text or
+/// carries no `basalt_` series — a proxy's or another engine's.
+fn parse_basalt(body: &str) -> Option<ParsedMetrics> {
+    let mut parsed = parse_prometheus_text(body)?;
+    let basalt = parsed
+        .gauges
+        .keys()
+        .chain(parsed.counters.keys())
+        .any(|name| name.starts_with("basalt_"));
+    if !basalt {
+        return None;
+    }
+    if let Some(rounds) = parsed
+        .counter_by_label(DRAFT_OFFERED, "position")
+        .and_then(|offered| offered.get("1").copied())
+    {
+        parsed.counters.insert(DRAFT_ROUNDS.to_string(), rounds);
+    }
+    Some(parsed)
+}
+
+/// Fold the stats document's request total into the scrape (`REQUESTS`).
+fn fold_request_total(parsed: &mut ParsedMetrics, stats: &Value) {
+    if let Some(requests) = stats.pointer("/totals/requests").and_then(Value::as_f64) {
+        parsed.counters.insert(REQUESTS.to_string(), requests);
+    }
+}
+
+/// Basalt's own read rate (`live.prefill_tok_s_mean`): the tokens a read
+/// has read so far, those from the prefix cache left out, over its time so
+/// far, as the engine's `PP` and `PL` lines give them. The engine never
+/// resets it: it holds a finished read's figure while that request
+/// generates and into the next read, until that read reports. A read in one
+/// chunk, or beside decoding slots, reports only as it ends (measured on
+/// v0.7.2: `/slots` `prefill_done` stayed null through a 2 s read). `None`
+/// while nothing runs.
+fn read_rate(stats: &Value) -> Option<f64> {
+    stats
+        .pointer("/live/prefill_tok_s_mean")
+        .and_then(Value::as_f64)
+}
+
+/// The path of the Prometheus text of `model`, the one the server shows;
+/// every model's series when the stats document named none.
+fn prometheus_path(model: Option<&str>) -> String {
+    match model {
+        Some(model) => format!("/metrics?format=prometheus&model={}", query_value(model)),
+        None => "/metrics?format=prometheus".to_string(),
+    }
+}
+
+/// `value` percent-encoded for a query string: every byte but the unreserved
+/// characters.
+fn query_value(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// What the requests in flight have done so far, from `/slots`: the tokens
+/// they have generated, and whether one is still reading its prompt.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct InFlight {
+    generated: u64,
+    reading: bool,
+}
+
+/// The requests in flight of a `/slots` answer: the rows of slots holding a
+/// request (`is_processing`), a preempted one too. One in `prefill` has not
+/// finished reading its prompt.
+fn in_flight(body: &str) -> Option<InFlight> {
+    #[derive(serde::Deserialize)]
+    struct Slot {
+        #[serde(default)]
+        is_processing: bool,
+        #[serde(default)]
+        state: Option<String>,
+        #[serde(default)]
+        generated: Option<u64>,
+    }
+    let slots: Vec<Slot> = serde_json::from_str(body).ok()?;
+    Some(
+        slots
+            .iter()
+            .filter(|slot| slot.is_processing)
+            .fold(InFlight::default(), |sum, slot| InFlight {
+                generated: sum.generated + slot.generated.unwrap_or(0),
+                reading: sum.reading || slot.state.as_deref() == Some("prefill"),
+            }),
+    )
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct RateInputs {
+    tokens_per_sec: Option<f64>,
+    avg_tokens_per_sec: Option<f64>,
+    prompt_tokens_per_sec: Option<f64>,
+    avg_prompt_tokens_per_sec: Option<f64>,
+    spec_acceptance_rate_live: Option<f64>,
+}
+
+/// The per-poll rates and the readings they are taken between.
+#[derive(Debug, Default)]
+struct LiveRates {
+    generation: CounterRate,
+    /// The generated count last fed to the rate, which the next may not fall
+    /// below (`live_count`).
+    generated: Option<f64>,
+    /// Basalt's read rate as the last poll read it, `None` when it read none.
+    read_rate: Option<f64>,
+    /// The `(accepted, draft)` token counters of the last scrape.
+    spec: Option<(f64, f64)>,
+}
+
+impl LiveRates {
+    /// The rates since the last poll: of generation, from the scrape's
+    /// counter plus what the requests in flight have generated
+    /// (`in_flight`); of prompt reading, Basalt's own (`prompt_rate`); and
+    /// the acceptance rate of the drafts in between.
+    fn observe(
+        &mut self,
+        raw: &ParsedMetrics,
+        in_flight: Option<InFlight>,
+        read_rate: Option<f64>,
+        now: Instant,
+    ) -> (Option<f64>, Option<f64>, Option<f64>) {
+        let counter = |name: &str| raw.counters.get(name).copied();
+        let generated = live_count(
+            counter(GENERATION_TOKENS),
+            in_flight.map(|f| f.generated),
+            self.generated,
+        );
+        self.generated = generated.or(self.generated);
+        let tokens_per_sec = self.generation.observe(generated, now);
+        // Requests running without slots to say what they do may be reading.
+        let running = raw.gauge_sum(RUNNING).is_some_and(|n| n > 0.0);
+        let reading = in_flight.map_or(running, |f| f.reading);
+        let prompt_tokens_per_sec = self.prompt_rate(read_rate, reading);
+
+        let spec = counter(DRAFT_ACCEPTED).zip(counter(DRAFT_OFFERED));
+        let spec_live = spec_live_acceptance_rate(self.spec, spec);
+        self.spec = spec;
+        (tokens_per_sec, prompt_tokens_per_sec, spec_live)
+    }
+
+    /// This poll's prompt rate: Basalt's read rate where it moved between
+    /// the last poll and this one, both of which saw it — a read reported in
+    /// between, as it went or as it ended. A figure that has not moved, or
+    /// that the last poll did not see, may be the read before's: no rate
+    /// then while a read runs, and zero while none does. Basalt's prompt
+    /// counter is no rate to take: it moves when a request finishes, by its
+    /// whole prompt at once.
+    fn prompt_rate(&mut self, read_rate: Option<f64>, reading: bool) -> Option<f64> {
+        let last = std::mem::replace(&mut self.read_rate, read_rate);
+        match (read_rate, last) {
+            (Some(now), Some(last)) if now != last => Some(now),
+            _ if reading => None,
+            _ => Some(0.0),
+        }
+    }
+}
+
+/// Map one Basalt scrape onto the engine snapshot. `parsed` is the scrape
+/// with the counters and histograms the model has retained in place of the
+/// engine's own; `warmup` blanks the per-poll rates, and the figures read off
+/// what the model retained while it has retained nothing yet.
+fn engine_metrics(parsed: &ParsedMetrics, rates: RateInputs, warmup: Warmup) -> EngineMetrics {
+    let counter = |name: &str| parsed.counters.get(name).copied();
+    let count = |value: f64| value.max(0.0) as u64;
+    let gauge = |name: &str| parsed.gauge_sum(name).map(count);
+    let histogram_mean = |name: &str| {
+        mean_ms(
+            counter(&format!("{name}_sum")),
+            counter(&format!("{name}_count")),
+        )
+    };
+
+    let prompt_tokens = counter(PROMPT_TOKENS);
+    let prefix_queries = counter(PREFIX_QUERY_TOKENS);
+    // Prefix cache: prompt tokens read from cached prefixes over all prompt
+    // tokens, the token ratio vLLM reports.
+    let prefix_cache_hit_rate = match (counter(PREFIX_HIT_TOKENS), prefix_queries) {
+        (Some(hits), Some(queries)) if queries > 0.0 => Some(hits / queries * 100.0),
+        _ => None,
+    };
+    // Per-request prefill throughput, Basalt's own: the prompt tokens it
+    // read — those from the prefix cache left out — over the seconds it
+    // spent reading them, three counters of one population. Not vLLM's
+    // prompt tokens over TTFT seconds: Basalt's TTFT includes the queue and
+    // misses the raw completions its token counters hold.
+    let per_request_prompt_tps = match (
+        prompt_tokens,
+        counter(PREFIX_HIT_TOKENS),
+        counter(PROMPT_SECONDS),
+    ) {
+        (Some(tokens), Some(hits), Some(seconds)) if seconds > 0.0 => {
+            Some((tokens - hits).max(0.0) / seconds)
+        }
+        _ => None,
+    };
+    // Per-request decode speed: the inverse of the mean time per output token.
+    let tpot_ms = histogram_mean(TPOT);
+    let per_request_tps = tpot_ms.filter(|ms| *ms > 0.0).map(|ms| 1000.0 / ms);
+
+    // Speculative decoding, from the draft-position counters, which share
+    // one window: every draft token offered and accepted, and the rounds.
+    let spec_draft = counter(DRAFT_OFFERED);
+    let spec_accepted = counter(DRAFT_ACCEPTED);
+    let spec_drafts = counter(DRAFT_ROUNDS);
+
+    let warming_up = warmup.warming_up();
+    let blank = warmup.blanks_retained();
+    let live = |rate: Option<f64>| rate.filter(|_| !warming_up);
+    let retained = |value: Option<f64>| value.filter(|_| !blank);
+    EngineMetrics {
+        tokens_per_sec: live(rates.tokens_per_sec),
+        avg_tokens_per_sec: retained(rates.avg_tokens_per_sec),
+        prompt_tokens_per_sec: live(rates.prompt_tokens_per_sec),
+        avg_prompt_tokens_per_sec: retained(rates.avg_prompt_tokens_per_sec),
+        total_prompt_tokens: prompt_tokens.map(count),
+        total_generation_tokens: counter(GENERATION_TOKENS).map(count),
+        active_requests: gauge(RUNNING),
+        queued_requests: gauge(WAITING),
+        total_requests: counter(FINISHED).map(count),
+        prefix_cache_hit_rate,
+        prefix_cache_queries_total: prefix_queries.map(count),
+        spec_decode_draft_tokens_total: spec_draft.map(count),
+        spec_decode_accepted_tokens_total: spec_accepted.map(count),
+        spec_decode_drafts_total: spec_drafts.map(count),
+        spec_decode_acceptance_rate: spec_acceptance_rate(spec_accepted, spec_draft),
+        spec_decode_acceptance_rate_live: live(rates.spec_acceptance_rate_live),
+        spec_decode_mean_acceptance_length: spec_mean_acceptance_length(spec_accepted, spec_drafts),
+        ttft_ms: retained(histogram_mean(TTFT)),
+        per_request_prompt_tps: retained(per_request_prompt_tps),
+        ttft_percentiles: percentiles_ms(parsed, TTFT).filter(|_| !blank),
+        ttft_buckets: wire_buckets(parsed, TTFT).filter(|_| !blank),
+        ttft_goodput_pct: retained(goodput_pct(parsed, TTFT, TTFT_SLO_MS)),
+        e2e_latency_ms: retained(histogram_mean(E2E)),
+        e2e_percentiles: percentiles_ms(parsed, E2E).filter(|_| !blank),
+        e2e_buckets: wire_buckets(parsed, E2E).filter(|_| !blank),
+        e2e_goodput_pct: retained(goodput_pct(parsed, E2E, E2E_SLO_MS)),
+        tpot_ms: retained(tpot_ms),
+        per_request_tps: retained(per_request_tps),
+        tpot_percentiles: percentiles_ms(parsed, TPOT).filter(|_| !blank),
+        tpot_buckets: wire_buckets(parsed, TPOT).filter(|_| !blank),
+        tpot_goodput_pct: retained(goodput_pct(parsed, TPOT, TPOT_SLO_MS)),
+        warming_up,
+        ..EngineMetrics::default()
+    }
+}
+
+/// What the scrape fills. Not reported: batch size (Basalt counts no tokens
+/// per engine step), preemptions and swapped requests (the stats document
+/// has them only once a request has run, and only for some models), queue
+/// time (its TTFT includes the queue, which it does not time apart), KV
+/// cache use, and inter-token latency.
+fn basalt_groups() -> BTreeSet<MetricGroup> {
+    BTreeSet::from([
+        MetricGroup::Throughput,
+        MetricGroup::ActiveRequests,
+        MetricGroup::RequestTotal,
+        MetricGroup::PrefixCache,
+        MetricGroup::SpeculativeDecoding,
+        MetricGroup::TtftMean,
+        MetricGroup::TtftPercentiles,
+        MetricGroup::TtftTail,
+        MetricGroup::E2eMean,
+        MetricGroup::E2ePercentiles,
+        MetricGroup::TpotMean,
+        MetricGroup::TpotPercentiles,
+    ])
+}
+
+/// Warmup skipping the first `skip` requests, counted on every route
+/// (`REQUESTS`).
+fn warmup(skip: u64) -> WarmupTracker {
+    WarmupTracker::new(skip, REQUESTS)
+}
+
+/// What one answered keyed request says about the dashboard's key: 2xx
+/// accepted it (`Some(false)`), 401/403 refused it (`Some(true)`), and any
+/// other answer says nothing (`None`).
+fn refusal_signal(status: u16) -> Option<bool> {
+    match status {
+        200..=299 => Some(false),
+        401 | 403 => Some(true),
+        _ => None,
+    }
+}
+
+pub struct BasaltAdapter {
+    /// The endpoint, and the key of a server started with `--api-key-file`,
+    /// which gates every route but `/health`.
+    http: EngineHttp,
+    /// Model identity when `/health` names none: `/v1/models`, else the
+    /// command line's `--alias`.
+    model: ModelResolver,
+    rates: Mutex<LiveRates>,
+    warmup: WarmupTracker,
+    /// Latched by each answered stats request: true when it refused the
+    /// dashboard's key (401/403), false when it answered. Any other answer,
+    /// and a server that could not be reached, leaves it alone.
+    metrics_refused: AtomicBool,
+}
+
+impl BasaltAdapter {
+    pub fn new(
+        client: reqwest::Client,
+        endpoint: String,
+        served_model: Option<String>,
+        api_key: Option<String>,
+    ) -> Self {
+        Self {
+            http: EngineHttp::new(client, endpoint, api_key),
+            model: ModelResolver::new(served_model),
+            rates: Mutex::default(),
+            warmup: warmup(warmup_skip_from_env()),
+            metrics_refused: AtomicBool::new(false),
+        }
+    }
+
+    /// Record what an answered request says about the dashboard's key.
+    fn latch(&self, status: u16) {
+        let Some(refused) = refusal_signal(status) else {
+            return;
+        };
+        let was = self.metrics_refused.swap(refused, Ordering::Relaxed);
+        if refused && !was {
+            tracing::warn!(
+                endpoint = %self.http.endpoint(),
+                "/metrics refused the dashboard's API key — \
+                 configure a provider API key to read its metrics",
+            );
+        }
+    }
+
+    /// `/health` as JSON, when it answers 2xx with JSON.
+    async fn health(&self) -> Option<Value> {
+        let response = self.http.get("/health").send().await.ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        serde_json::from_str(&response.text().await.ok()?).ok()
+    }
+
+    /// What the requests in flight have counted, from `/slots`.
+    async fn read_slots(&self) -> Option<InFlight> {
+        let response = self.http.get("/slots").send().await.ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        in_flight(&response.text().await.ok()?)
+    }
+}
+
+#[async_trait]
+impl EngineAdapter for BasaltAdapter {
+    fn engine_type(&self) -> EngineType {
+        EngineType::Basalt
+    }
+
+    fn endpoint(&self) -> &str {
+        self.http.endpoint()
+    }
+
+    fn metric_groups(&self) -> BTreeSet<MetricGroup> {
+        basalt_groups()
+    }
+
+    fn metrics_error(&self) -> Option<MetricsError> {
+        self.metrics_refused
+            .load(Ordering::Relaxed)
+            .then_some(MetricsError::AuthRequired)
+    }
+
+    /// `/health` is public: 200 is running, or loading while it says
+    /// `loading` (a model loading or waking); 503 is a server still
+    /// registering its models.
+    async fn health_check(&self) -> EngineStatus {
+        match self.http.get("/health").send().await {
+            Ok(r) if r.status().is_success() => {
+                let loading = r
+                    .text()
+                    .await
+                    .ok()
+                    .and_then(|body| serde_json::from_str::<Value>(&body).ok())
+                    .and_then(|health| health.get("loading")?.as_bool())
+                    .unwrap_or(false);
+                if loading {
+                    EngineStatus::Loading
+                } else {
+                    EngineStatus::Running
+                }
+            }
+            Ok(r) if r.status().as_u16() == 503 => EngineStatus::Loading,
+            Ok(r) => EngineStatus::Error(format!("HTTP {}", r.status())),
+            Err(e) => EngineStatus::Error(e.to_string()),
+        }
+    }
+
+    /// The model `/health` names — public, so it shows without a key — else
+    /// `/v1/models` or the command line's `--alias`.
+    async fn get_model_info(&self) -> ModelResolution {
+        let named = self.health().await.and_then(|health| {
+            let model = health.get("model")?.as_str()?.trim();
+            (!model.is_empty()).then(|| model.to_string())
+        });
+        match named {
+            Some(model) => ModelResolution {
+                model: Some(ModelInfo::named(model)),
+                metadata_error: None,
+            },
+            None => self.model.resolve(&self.http).await,
+        }
+    }
+
+    async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
+        // The stats document names the model the server shows; the scrape
+        // is asked for that model's series alone.
+        let response = self.http.get("/metrics").send().await.ok()?;
+        let status = response.status();
+        self.latch(status.as_u16());
+        if !status.is_success() {
+            return None;
+        }
+        let stats: Value = serde_json::from_str(&response.text().await.ok()?).ok()?;
+        let model = stats
+            .pointer("/engine/model")
+            .and_then(Value::as_str)
+            .filter(|model| !model.is_empty());
+        // Another model than the one this poll is for: the server swapped.
+        // Its counters are not this model's to retain, nor its slots this
+        // model's requests; the model is resolved again, as after a restart.
+        if model
+            .zip(retained.model())
+            .is_some_and(|(shown, scoped)| shown != scoped)
+        {
+            retained.note_restart();
+            *self.rates.lock().await = LiveRates::default();
+            return None;
+        }
+        let response = self.http.get(&prometheus_path(model)).send().await.ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let mut raw = parse_basalt(&response.text().await.ok()?)?;
+        fold_request_total(&mut raw, &stats);
+
+        let folded = retained.observe(&raw, &self.warmup);
+        if folded.just_transitioned {
+            *self.rates.lock().await = LiveRates::default();
+            tracing::info!(
+                endpoint = %self.http.endpoint(),
+                "warmup complete — steady-state metrics now reported"
+            );
+        }
+        // A running request's tokens are in no counter until it finishes:
+        // asked only now, with one in flight.
+        let in_flight = if raw.gauge_sum(RUNNING).is_some_and(|n| n > 0.0) {
+            self.read_slots().await
+        } else {
+            None
+        };
+        let (tokens_per_sec, prompt_tokens_per_sec, spec_live) =
+            self.rates
+                .lock()
+                .await
+                .observe(&raw, in_flight, read_rate(&stats), Instant::now());
+        let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) =
+            retained.mean_rates(tokens_per_sec, prompt_tokens_per_sec);
+
+        Some(engine_metrics(
+            &folded.adjusted,
+            RateInputs {
+                tokens_per_sec,
+                avg_tokens_per_sec,
+                prompt_tokens_per_sec,
+                avg_prompt_tokens_per_sec,
+                spec_acceptance_rate_live: spec_live,
+            },
+            folded.warmup,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engines::retention::Retention;
+    use crate::engines::test_server::TestServer;
+    use std::sync::atomic::{AtomicU64, AtomicUsize};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    /// The captured server's answers (Basalt v0.7.2 on a DGX Spark serving
+    /// qwen4-35b-a3b with MTP drafts, 2026-12-10): its public `/health`, its
+    /// refusal without the key, the stats document and Prometheus text idle
+    /// after 163 requests and with two requests generating, and `/slots`
+    /// with those two in flight.
+    const HEALTH: &str = include_str!("fixtures/basalt_health.json");
+    const NO_KEY: &str = include_str!("fixtures/basalt_no_key_401.json");
+    const IDLE: &str = include_str!("fixtures/basalt_metrics_idle.txt");
+    const GENERATING: &str = include_str!("fixtures/basalt_metrics_generating.txt");
+    const STATS_IDLE: &str = include_str!("fixtures/basalt_metrics_idle.json");
+    const STATS_GENERATING: &str = include_str!("fixtures/basalt_metrics_generating.json");
+    const SLOTS_GENERATING: &str = include_str!("fixtures/basalt_slots_generating.json");
+    /// The scrape path of the captured server's model.
+    const SCRAPE: &str = "/metrics?format=prometheus&model=qwen4-35b-a3b";
+
+    fn metrics_of(body: &str) -> EngineMetrics {
+        engine_metrics(
+            &parse_basalt(body).expect("a Basalt scrape"),
+            RateInputs::default(),
+            Warmup::Over,
+        )
+    }
+
+    fn assert_close(got: Option<f64>, want: f64) {
+        let got = got.expect("a value");
+        assert!(
+            (got - want).abs() < 1e-9 * want.abs().max(1.0),
+            "{got} != {want}"
+        );
+    }
+
+    fn adapter(url: &str, api_key: Option<&str>) -> BasaltAdapter {
+        let mut adapter = BasaltAdapter::new(
+            reqwest::Client::new(),
+            url.to_string(),
+            None,
+            api_key.map(str::to_string),
+        );
+        adapter.warmup = warmup(0);
+        adapter
+    }
+
+    /// A server answering as the captured one does: `/health` to anyone,
+    /// the keyed routes to key `k` while `open` holds, the stats document
+    /// `stats` and the scrape `scrape` for its model.
+    async fn basalt_server(
+        stats: &'static str,
+        scrape: &'static str,
+        open: Arc<AtomicBool>,
+    ) -> TestServer {
+        TestServer::start(move |r| {
+            let keyed =
+                r.authorization.as_deref() == Some("Bearer k") && open.load(Ordering::SeqCst);
+            match r.path.as_str() {
+                "/health" => (200, HEALTH.to_string()),
+                _ if !keyed => (401, NO_KEY.to_string()),
+                "/metrics" => (200, stats.to_string()),
+                SCRAPE => (200, scrape.to_string()),
+                "/slots" => (200, SLOTS_GENERATING.to_string()),
+                _ => (404, r#"{"error":{"message":"not found"}}"#.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[test]
+    fn the_generating_scrape_maps_onto_the_fields_basalt_reports() {
+        let m = metrics_of(GENERATING);
+        assert_eq!(m.active_requests, Some(2));
+        assert_eq!(m.queued_requests, Some(0));
+        // 115 stopped, 47 at their length, one cancelled, one failed.
+        assert_eq!(m.total_requests, Some(164));
+        assert_eq!(m.total_prompt_tokens, Some(5_666_518));
+        assert_eq!(m.total_generation_tokens, Some(156_117));
+        assert_eq!(m.prefix_cache_queries_total, Some(5_666_518));
+        assert_close(m.prefix_cache_hit_rate, 3_906_864.0 / 5_666_518.0 * 100.0);
+        // The draft positions' sums, and position 1's offers as the rounds.
+        assert_eq!(m.spec_decode_draft_tokens_total, Some(146_960));
+        assert_eq!(m.spec_decode_accepted_tokens_total, Some(99_612));
+        assert_eq!(m.spec_decode_drafts_total, Some(49_520));
+        assert_close(m.spec_decode_acceptance_rate, 99_612.0 / 146_960.0 * 100.0);
+        assert_close(m.spec_decode_mean_acceptance_length, 99_612.0 / 49_520.0);
+        let ttft_sum = 271.513_726_472_854_6;
+        assert_close(m.ttft_ms, ttft_sum / 163.0 * 1000.0);
+        // Basalt's own read rate: the 1,759,654 tokens it read, those from
+        // the prefix cache left out, over its 240.17 s of reading.
+        let prompt_seconds = 240.170_799_999_999_96;
+        assert_close(
+            m.per_request_prompt_tps,
+            (5_666_518.0 - 3_906_864.0) / prompt_seconds,
+        );
+        assert_eq!(m.per_request_prompt_tps.map(f64::round), Some(7_327.0));
+        assert_close(m.e2e_latency_ms, 1_792.662_149_906_158_4 / 164.0 * 1000.0);
+        let tpot_ms = 1.828_080_384_620_965_7 / 163.0 * 1000.0;
+        assert_close(m.tpot_ms, tpot_ms);
+        assert_close(m.per_request_tps, 1000.0 / tpot_ms);
+        for (name, percentiles) in [
+            ("TTFT", &m.ttft_percentiles),
+            ("E2E", &m.e2e_percentiles),
+            ("TPOT", &m.tpot_percentiles),
+        ] {
+            let p = percentiles.as_ref().expect(name);
+            assert!(
+                p.p50_ms.is_some() && p.p95_ms.is_some() && p.p99_ms.is_some(),
+                "{name}"
+            );
+        }
+        assert!(m.ttft_buckets.is_some() && m.e2e_buckets.is_some() && m.tpot_buckets.is_some());
+        assert!(m.ttft_goodput_pct.is_some());
+        assert!(m.e2e_goodput_pct.is_some());
+        assert!(m.tpot_goodput_pct.is_some());
+        // Nothing stands in for a figure Basalt does not report.
+        assert_eq!(m.avg_batch_size, None);
+        assert_eq!(m.kv_cache_percent, None);
+        assert_eq!(m.queue_time_ms, None);
+        assert_eq!(m.inter_token_latency_ms, None);
+        assert!(m.itl_percentiles.is_none());
+        assert_eq!(m.preemptions_total, None);
+        assert_eq!(m.swapped_requests, None);
+    }
+
+    #[test]
+    fn the_idle_scrape_has_nothing_running() {
+        let m = metrics_of(IDLE);
+        assert_eq!(m.active_requests, Some(0));
+        assert_eq!(m.queued_requests, Some(0));
+        assert_eq!(m.total_requests, Some(163));
+        assert_eq!(m.spec_decode_drafts_total, Some(49_518));
+    }
+
+    #[test]
+    fn basalt_declares_the_groups_its_scrape_fills() {
+        assert_eq!(
+            adapter("http://127.0.0.1:1", None).metric_groups(),
+            BTreeSet::from([
+                MetricGroup::Throughput,
+                MetricGroup::ActiveRequests,
+                MetricGroup::RequestTotal,
+                MetricGroup::PrefixCache,
+                MetricGroup::SpeculativeDecoding,
+                MetricGroup::TtftMean,
+                MetricGroup::TtftPercentiles,
+                MetricGroup::TtftTail,
+                MetricGroup::E2eMean,
+                MetricGroup::E2ePercentiles,
+                MetricGroup::TpotMean,
+                MetricGroup::TpotPercentiles,
+            ]),
+        );
+        // What the declared groups keep of a full poll is all of it.
+        let rate = Some(1.0);
+        let m = engine_metrics(
+            &parse_basalt(GENERATING).unwrap(),
+            RateInputs {
+                tokens_per_sec: rate,
+                avg_tokens_per_sec: rate,
+                prompt_tokens_per_sec: rate,
+                avg_prompt_tokens_per_sec: rate,
+                spec_acceptance_rate_live: rate,
+            },
+            Warmup::Over,
+        );
+        assert_eq!(
+            serde_json::to_value(m.clone().reported_only(&basalt_groups())).unwrap(),
+            serde_json::to_value(&m).unwrap(),
+        );
+    }
+
+    #[test]
+    fn warmup_blanks_the_rates_and_a_first_warmup_the_retained_figures_too() {
+        let parsed = parse_basalt(GENERATING).unwrap();
+        let rate = Some(5.0);
+        let rates = RateInputs {
+            tokens_per_sec: rate,
+            avg_tokens_per_sec: rate,
+            prompt_tokens_per_sec: rate,
+            avg_prompt_tokens_per_sec: rate,
+            spec_acceptance_rate_live: rate,
+        };
+        let again = engine_metrics(&parsed, rates, Warmup::Again);
+        assert!(again.warming_up);
+        assert_eq!(again.tokens_per_sec, None);
+        assert_eq!(again.prompt_tokens_per_sec, None);
+        assert_eq!(again.spec_decode_acceptance_rate_live, None);
+        assert_eq!(again.avg_tokens_per_sec, rate);
+        assert!(again.ttft_ms.is_some() && again.ttft_percentiles.is_some());
+
+        let first = engine_metrics(&parsed, rates, Warmup::First);
+        assert_eq!(first.avg_tokens_per_sec, None);
+        assert_eq!(first.ttft_ms, None);
+        assert!(first.ttft_percentiles.is_none() && first.tpot_buckets.is_none());
+        assert_eq!(first.active_requests, Some(2));
+    }
+
+    #[test]
+    fn a_scrape_without_basalt_series_is_not_basalt() {
+        assert!(parse_basalt("vllm:num_requests_running 1\n").is_none());
+        assert!(parse_basalt("").is_none());
+    }
+
+    #[test]
+    fn the_scrape_asks_for_the_shown_model_by_its_escaped_name() {
+        assert_eq!(prometheus_path(Some("qwen4-35b-a3b")), SCRAPE);
+        assert_eq!(
+            prometheus_path(Some("a b/c&d")),
+            "/metrics?format=prometheus&model=a%20b%2Fc%26d"
+        );
+        assert_eq!(prometheus_path(None), "/metrics?format=prometheus");
+    }
+
+    #[test]
+    fn the_slots_count_what_the_requests_in_flight_have_generated_and_whether_one_reads() {
+        // Slots 3 and 7 decode: 7 and 4 tokens out.
+        assert_eq!(
+            in_flight(SLOTS_GENERATING),
+            Some(InFlight {
+                generated: 11,
+                reading: false,
+            })
+        );
+        assert_eq!(in_flight("[]"), Some(InFlight::default()));
+        assert_eq!(
+            in_flight(
+                r#"[{"is_processing":true,"state":"prefill","generated":0,"prefill_done":null},
+                    {"is_processing":true,"state":"decoding","generated":5}]"#
+            ),
+            Some(InFlight {
+                generated: 5,
+                reading: true,
+            })
+        );
+        assert_eq!(in_flight("{}"), None);
+    }
+
+    /// Basalt counts a request's tokens when it finishes. While two run,
+    /// the rate moves with what they have generated; when they finish it
+    /// carries on from there, and a request in neither the counter nor the
+    /// slots for one poll does not take it below zero.
+    #[test]
+    fn a_running_requests_tokens_move_the_rate_before_it_finishes() {
+        let running = parse_basalt(GENERATING).unwrap();
+        let finished = parse_basalt(&GENERATING.replace(
+            r#"basalt_generation_tokens_total{model_name="qwen4-35b-a3b"} 156117"#,
+            r#"basalt_generation_tokens_total{model_name="qwen4-35b-a3b"} 156177"#,
+        ))
+        .unwrap();
+        let in_flight = |generated| {
+            Some(InFlight {
+                generated,
+                reading: false,
+            })
+        };
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let mut rates = LiveRates::default();
+        assert_eq!(rates.observe(&running, in_flight(11), None, at(0)).0, None);
+        let (generation, _, _) = rates.observe(&running, in_flight(51), None, at(1));
+        assert_close(generation, 40.0);
+        // They finish with 60 tokens between them: 9 more since the last poll.
+        let (generation, _, _) = rates.observe(&finished, Some(InFlight::default()), None, at(2));
+        assert_close(generation, 9.0);
+        // A late scrape without their tokens, and slots without them.
+        let (generation, _, _) = rates.observe(&running, Some(InFlight::default()), None, at(3));
+        assert_close(generation, 0.0);
+    }
+
+    /// The live acceptance rate is that of the drafts between two scrapes:
+    /// 12 of the 14 draft tokens offered between the captured idle and
+    /// generating scrapes were accepted.
+    #[test]
+    fn the_live_acceptance_rate_is_the_drafts_since_the_last_poll() {
+        let mut rates = LiveRates::default();
+        let start = Instant::now();
+        rates.observe(&parse_basalt(IDLE).unwrap(), None, None, start);
+        let (_, _, live) = rates.observe(
+            &parse_basalt(GENERATING).unwrap(),
+            None,
+            None,
+            start + Duration::from_secs(1),
+        );
+        assert_close(live, 12.0 / 14.0 * 100.0);
+    }
+
+    /// Basalt's read rate and whether a slot read, once a second, as a live
+    /// run on the Spark recorded them (2026-12-10): idle; one request
+    /// reading 8,024 tokens; idle; five reading 8,004 to 17,063 tokens one
+    /// after another, beside those generating; idle. `None` is idle, when
+    /// Basalt shows no read rate. The clients' timings put each read at
+    /// 5,120 to 8,095 tok/s, and the reads that reported as they went
+    /// touched 8,370. The first figure of each read is the read before's.
+    const RECORDED_RUN: [(Option<f64>, bool); 46] = {
+        const IDLE: (Option<f64>, bool) = (None, false);
+        const fn reading(rate: f64) -> (Option<f64>, bool) {
+            (Some(rate), true)
+        }
+        const fn generating(rate: f64) -> (Option<f64>, bool) {
+            (Some(rate), false)
+        }
+        [
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            reading(6650.3),
+            reading(6650.3),
+            generating(7902.8),
+            generating(7902.8),
+            generating(7902.8),
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            reading(7902.8),
+            reading(7921.4),
+            reading(7921.4),
+            reading(7565.3),
+            reading(8094.9),
+            reading(8094.9),
+            reading(7734.9),
+            reading(8370.1),
+            reading(6496.4),
+            generating(5158.0),
+            generating(5158.0),
+            generating(5158.0),
+            generating(5158.0),
+            generating(5158.0),
+            generating(5158.0),
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+            IDLE,
+        ]
+    };
+
+    /// The recorded run replayed through the adapter: while Basalt reads,
+    /// the prompt rate is its own read rate or nothing, never the read
+    /// before's, never zero and never a spike — the prompt counter, which
+    /// moves a whole prompt at once, read 37,849 tok/s on this run. Each
+    /// read shows once Basalt reports it; the mean is of the polls it
+    /// showed on.
+    #[tokio::test]
+    async fn the_prompt_rate_is_basalts_read_rate_and_never_the_read_befores() {
+        const RUNNING_2: &str = r#"basalt_requests_running{model_name="qwen4-35b-a3b"} 2"#;
+        const RUNNING_0: &str = r#"basalt_requests_running{model_name="qwen4-35b-a3b"} 0"#;
+        let poll = Arc::new(AtomicUsize::new(0));
+        let step = poll.clone();
+        let stats: Value = serde_json::from_str(STATS_GENERATING).unwrap();
+        let reading_slots = r#"[{"id":0,"is_processing":true,"state":"prefill","generated":0,"prefill_done":null},
+            {"id":3,"is_processing":true,"state":"decoding","generated":40}]"#;
+        let server = TestServer::start(move |r| {
+            // Each poll starts with the stats document.
+            if r.path == "/metrics" {
+                step.fetch_add(1, Ordering::SeqCst);
+            }
+            let (rate, reading) = RECORDED_RUN[step.load(Ordering::SeqCst) - 1];
+            match r.path.as_str() {
+                "/metrics" => {
+                    let mut stats = stats.clone();
+                    stats["live"]["prefill_tok_s_mean"] = rate.into();
+                    (200, stats.to_string())
+                }
+                SCRAPE if rate.is_none() => (200, GENERATING.replace(RUNNING_2, RUNNING_0)),
+                SCRAPE => (200, GENERATING.to_string()),
+                "/slots" if reading => (200, reading_slots.to_string()),
+                "/slots" => (200, SLOTS_GENERATING.to_string()),
+                _ => (404, String::new()),
+            }
+        })
+        .await;
+        let adapter = adapter(&server.url, None);
+        let retained = RetentionScope::detached();
+        let mut polls = Vec::new();
+        for _ in RECORDED_RUN {
+            polls.push(adapter.get_metrics(&retained).await.expect("metrics"));
+        }
+        assert_eq!(poll.load(Ordering::SeqCst), RECORDED_RUN.len());
+
+        let rates: Vec<Option<f64>> = polls.iter().map(|m| m.prompt_tokens_per_sec).collect();
+        let shown: Vec<f64> = rates
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|r| *r > 0.0)
+            .collect();
+        assert_eq!(
+            shown,
+            [7902.8, 7921.4, 7565.3, 8094.9, 7734.9, 8370.1, 6496.4, 5158.0]
+        );
+        for (second, ((figure, reading), rate)) in RECORDED_RUN.iter().zip(&rates).enumerate() {
+            if *reading {
+                assert!(
+                    rate.is_none_or(|r| (5_000.0..=8_500.0).contains(&r)),
+                    "{second} s: {rate:?} while reading"
+                );
+            } else if figure.is_none() {
+                assert_eq!(*rate, Some(0.0), "{second} s: idle");
+            }
+        }
+        // The first figure of a read is the read before's: never shown.
+        assert_eq!((rates[8], rates[9], rates[19]), (None, None, None));
+        let mean = shown.iter().sum::<f64>() / shown.len() as f64;
+        assert_close(polls[45].avg_prompt_tokens_per_sec, mean);
+    }
+
+    /// A raw completion (`/v1/completions`, Kobold's routes) reaches
+    /// neither Basalt's finished-request counter nor its histograms, only
+    /// the stats document's request total: warmup counts it there.
+    #[tokio::test]
+    async fn warmup_counts_the_raw_completions_too() {
+        let requests = Arc::new(AtomicU64::new(164));
+        let total = requests.clone();
+        let stats: Value = serde_json::from_str(STATS_GENERATING).unwrap();
+        let server = TestServer::start(move |r| match r.path.as_str() {
+            "/metrics" => {
+                let mut stats = stats.clone();
+                stats["totals"]["requests"] = total.load(Ordering::SeqCst).into();
+                (200, stats.to_string())
+            }
+            SCRAPE => (200, GENERATING.to_string()),
+            "/slots" => (200, SLOTS_GENERATING.to_string()),
+            _ => (404, String::new()),
+        })
+        .await;
+        let mut adapter = adapter(&server.url, None);
+        adapter.warmup = warmup(1);
+        let retained = RetentionScope::detached();
+        assert!(adapter.get_metrics(&retained).await.unwrap().warming_up);
+
+        // One raw completion: the request total moves, the scrape does not.
+        requests.store(165, Ordering::SeqCst);
+        let m = adapter.get_metrics(&retained).await.unwrap();
+        assert!(!m.warming_up);
+    }
+
+    /// A server that swapped models shows the new one in its stats document
+    /// before the dashboard has resolved it. That poll retains nothing for
+    /// the model it was for, asks neither the scrape nor `/slots`, and reads
+    /// as a restart, so the model is resolved again.
+    #[tokio::test]
+    async fn a_poll_of_another_model_retains_nothing_and_resolves_the_model_again() {
+        let server = basalt_server(
+            STATS_GENERATING,
+            GENERATING,
+            Arc::new(AtomicBool::new(true)),
+        )
+        .await;
+        let adapter = adapter(&server.url, Some("k"));
+        let retention = Retention::in_memory();
+        let before = retention.scope(EngineType::Basalt, &server.url, Some("qwen3-8b"));
+        assert!(adapter.get_metrics(&before).await.is_none());
+        assert!(before.engine_restarted());
+        assert_eq!(before.since(), None, "nothing retained for it");
+        let paths: Vec<String> = server.requests().into_iter().map(|r| r.path).collect();
+        assert_eq!(paths, ["/metrics"]);
+
+        // Resolved, the model it shows is polled as before.
+        let after = retention.scope(EngineType::Basalt, &server.url, Some("qwen4-35b-a3b"));
+        let m = adapter.get_metrics(&after).await.expect("metrics");
+        assert!(!after.engine_restarted());
+        assert_eq!(m.active_requests, Some(2));
+        assert!(after.since().is_some());
+    }
+
+    /// A poll asks the stats document, then the scrape of the model it
+    /// names, then — with requests running, and only then — `/slots`; every
+    /// request with the key. Nothing else: no state stream, monitor, status
+    /// or logs.
+    #[tokio::test]
+    async fn a_poll_reads_the_shown_models_scrape_and_its_slots_only_while_busy() {
+        let open = Arc::new(AtomicBool::new(true));
+        let busy = basalt_server(STATS_GENERATING, GENERATING, open.clone()).await;
+        let idle = basalt_server(STATS_IDLE, IDLE, open).await;
+        let retained = RetentionScope::detached();
+        let m = adapter(&busy.url, Some("k"))
+            .get_metrics(&retained)
+            .await
+            .expect("metrics");
+        assert_eq!(m.active_requests, Some(2));
+        let m = adapter(&idle.url, Some("k"))
+            .get_metrics(&RetentionScope::detached())
+            .await
+            .expect("metrics");
+        assert_eq!(m.active_requests, Some(0));
+
+        let paths = |server: &TestServer| -> Vec<String> {
+            server.requests().into_iter().map(|r| r.path).collect()
+        };
+        assert_eq!(paths(&busy), ["/metrics", SCRAPE, "/slots"]);
+        assert_eq!(paths(&idle), ["/metrics", SCRAPE]);
+        assert!(busy
+            .requests()
+            .iter()
+            .all(|r| r.authorization.as_deref() == Some("Bearer k")));
+    }
+
+    /// Without its key Basalt refuses the metrics: the adapter says the key
+    /// is missing — not that metrics are off — while its public `/health`
+    /// still gives its state and model. Once metrics answer, it stops saying
+    /// so.
+    #[tokio::test]
+    async fn without_its_key_basalt_shows_health_and_model_and_asks_for_the_key() {
+        let open = Arc::new(AtomicBool::new(false));
+        let server = basalt_server(STATS_IDLE, IDLE, open.clone()).await;
+        let adapter = adapter(&server.url, Some("k"));
+        let retained = RetentionScope::detached();
+        assert_eq!(adapter.metrics_error(), None);
+
+        assert!(adapter.get_metrics(&retained).await.is_none());
+        assert_eq!(adapter.metrics_error(), Some(MetricsError::AuthRequired));
+        assert!(!adapter.metrics_off());
+        assert_eq!(adapter.metrics_launch_flag(), None);
+        assert_eq!(adapter.health_check().await, EngineStatus::Running);
+        let model = adapter.get_model_info().await;
+        assert_eq!(
+            model.model.map(|m| m.name).as_deref(),
+            Some("qwen4-35b-a3b")
+        );
+        assert_eq!(model.metadata_error, None);
+
+        open.store(true, Ordering::SeqCst);
+        assert!(adapter.get_metrics(&retained).await.is_some());
+        assert_eq!(adapter.metrics_error(), None);
+    }
+
+    /// `/health` 200 is running, or loading while a model loads; its 503
+    /// is a server still registering its models.
+    #[tokio::test]
+    async fn health_is_running_and_loading_while_a_model_loads_or_registers() {
+        let loading = HEALTH.replace(r#""loading": false"#, r#""loading": true"#);
+        let starting = r#"{"status":"starting","service":"basalt","api_key":true}"#;
+        for (status, body, expected) in [
+            (200, HEALTH.to_string(), EngineStatus::Running),
+            (200, loading, EngineStatus::Loading),
+            (503, starting.to_string(), EngineStatus::Loading),
+        ] {
+            let server = TestServer::start(move |_| (status, body.clone())).await;
+            assert_eq!(adapter(&server.url, None).health_check().await, expected);
+        }
+        let failing = TestServer::start(|_| (500, String::new())).await;
+        assert!(matches!(
+            adapter(&failing.url, None).health_check().await,
+            EngineStatus::Error(_)
+        ));
+    }
+
+    /// Basalt is the server whose `/health` names it, serving or starting;
+    /// no other engine's `/health` does, and a failing one says nothing.
+    #[tokio::test]
+    async fn identify_needs_a_health_that_names_basalt() {
+        const STARTING: &str = r#"{"status":"starting","service":"basalt","api_key":true}"#;
+        for (name, status, body, expected) in [
+            ("Basalt serving", 200, HEALTH, true),
+            ("Basalt starting", 503, STARTING, true),
+            ("vLLM", 200, "", false),
+            ("llama-server", 200, r#"{"status":"ok"}"#, false),
+            (
+                "infernix",
+                200,
+                include_str!("fixtures/infernix_health.json"),
+                false,
+            ),
+            (
+                "Hibana",
+                200,
+                include_str!("fixtures/hibana_health.json"),
+                false,
+            ),
+            ("a failing server", 500, HEALTH, false),
+        ] {
+            let server = TestServer::start(move |r| match r.path.as_str() {
+                "/health" => (status, body.to_string()),
+                _ => (404, String::new()),
+            })
+            .await;
+            let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
+            assert_eq!(identify(&http).await, expected, "{name}");
+        }
+    }
+}

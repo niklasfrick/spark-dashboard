@@ -1,0 +1,172 @@
+# TYPE basalt_requests_running gauge
+basalt_requests_running{model_name="qwen4-35b-a3b"} 2
+# HELP basalt_requests_waiting Number of requests waiting to be processed.
+# TYPE basalt_requests_waiting gauge
+basalt_requests_waiting{model_name="qwen4-35b-a3b"} 0
+# HELP basalt_prompt_tokens_total Number of prefill tokens processed.
+# TYPE basalt_prompt_tokens_total counter
+basalt_prompt_tokens_total{model_name="qwen4-35b-a3b"} 5666518
+# HELP basalt_generation_tokens_total Number of generation tokens processed.
+# TYPE basalt_generation_tokens_total counter
+basalt_generation_tokens_total{model_name="qwen4-35b-a3b"} 156117
+# HELP basalt_prefix_cache_hit_tokens_total Number of prefix cache hit tokens.
+# TYPE basalt_prefix_cache_hit_tokens_total counter
+basalt_prefix_cache_hit_tokens_total{model_name="qwen4-35b-a3b"} 3906864
+# HELP basalt_prefix_cache_query_tokens_total Number of prefix cache queried tokens.
+# TYPE basalt_prefix_cache_query_tokens_total counter
+basalt_prefix_cache_query_tokens_total{model_name="qwen4-35b-a3b"} 5666518
+# HELP basalt_requests_finished_total Count of finished requests by finish reason.
+# TYPE basalt_requests_finished_total counter
+basalt_requests_finished_total{model_name="qwen4-35b-a3b",finished_reason="cancel"} 1
+basalt_requests_finished_total{model_name="qwen4-35b-a3b",finished_reason="error"} 1
+basalt_requests_finished_total{model_name="qwen4-35b-a3b",finished_reason="length"} 47
+basalt_requests_finished_total{model_name="qwen4-35b-a3b",finished_reason="stop"} 115
+# HELP basalt_draft_tokens_total Total number of speculative draft tokens proposed.
+# TYPE basalt_draft_tokens_total counter
+basalt_draft_tokens_total{model_name="qwen4-35b-a3b"} 141116
+# HELP basalt_draft_tokens_accepted_total Total number of speculative draft tokens accepted.
+# TYPE basalt_draft_tokens_accepted_total counter
+basalt_draft_tokens_accepted_total{model_name="qwen4-35b-a3b"} 95787
+# HELP basalt_time_to_first_token_seconds Histogram of time to first token in seconds.
+# TYPE basalt_time_to_first_token_seconds histogram
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.01"} 0
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.025"} 0
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.05"} 7
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.1"} 17
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.25"} 61
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.5"} 98
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="1"} 136
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="2.5"} 147
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="5"} 153
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="10"} 158
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="30"} 161
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="60"} 162
+basalt_time_to_first_token_seconds_bucket{model_name="qwen4-35b-a3b",le="+Inf"} 163
+basalt_time_to_first_token_seconds_sum{model_name="qwen4-35b-a3b"} 271.5137264728546
+basalt_time_to_first_token_seconds_count{model_name="qwen4-35b-a3b"} 163
+# HELP basalt_request_duration_seconds Histogram of end to end request latency in seconds.
+# TYPE basalt_request_duration_seconds histogram
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="0.1"} 1
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="0.25"} 1
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="0.5"} 12
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="1"} 16
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="2.5"} 30
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="5"} 74
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="10"} 114
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="30"} 151
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="60"} 159
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="120"} 164
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="300"} 164
+basalt_request_duration_seconds_bucket{model_name="qwen4-35b-a3b",le="+Inf"} 164
+basalt_request_duration_seconds_sum{model_name="qwen4-35b-a3b"} 1792.6621499061584
+basalt_request_duration_seconds_count{model_name="qwen4-35b-a3b"} 164
+# HELP basalt_time_per_output_token_seconds Histogram of time per output token in seconds.
+# TYPE basalt_time_per_output_token_seconds histogram
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.002"} 0
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.005"} 1
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.01"} 84
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.02"} 162
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.05"} 163
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.1"} 163
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.25"} 163
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="0.5"} 163
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="1"} 163
+basalt_time_per_output_token_seconds_bucket{model_name="qwen4-35b-a3b",le="+Inf"} 163
+basalt_time_per_output_token_seconds_sum{model_name="qwen4-35b-a3b"} 1.8280803846209657
+basalt_time_per_output_token_seconds_count{model_name="qwen4-35b-a3b"} 163
+# HELP basalt_model_state Current model state (1 for active state).
+# TYPE basalt_model_state gauge
+basalt_model_state{model_name="qwen4-35b-a3b",state="idle"} 0
+basalt_model_state{model_name="qwen4-35b-a3b",state="reading"} 0
+basalt_model_state{model_name="qwen4-35b-a3b",state="generating"} 1
+basalt_model_state{model_name="qwen4-35b-a3b",state="loading"} 0
+basalt_model_state{model_name="qwen4-35b-a3b",state="asleep"} 0
+basalt_model_state{model_name="qwen4-35b-a3b",state="unloaded"} 0
+# HELP basalt_decode_tokens_per_second Current live decode throughput in tokens per second.
+# TYPE basalt_decode_tokens_per_second gauge
+basalt_decode_tokens_per_second{model_name="qwen4-35b-a3b"} 76
+# HELP basalt_prefill_tokens_per_second Current live prefill throughput in tokens per second.
+# TYPE basalt_prefill_tokens_per_second gauge
+basalt_prefill_tokens_per_second{model_name="qwen4-35b-a3b"} 7634.3
+# HELP basalt_max_context_tokens Configured maximum context length in tokens.
+# TYPE basalt_max_context_tokens gauge
+basalt_max_context_tokens{model_name="qwen4-35b-a3b"} 524288
+# HELP basalt_prompt_seconds_total Total time spent in prompt processing in seconds.
+# TYPE basalt_prompt_seconds_total counter
+basalt_prompt_seconds_total{model_name="qwen4-35b-a3b"} 240.17079999999996
+# HELP basalt_decode_seconds_total Total time spent in token generation in seconds.
+# TYPE basalt_decode_seconds_total counter
+basalt_decode_seconds_total{model_name="qwen4-35b-a3b"} 1519.6765999999986
+# HELP basalt_experts Total number of routed experts.
+# TYPE basalt_experts gauge
+basalt_experts{model_name="qwen4-35b-a3b"} 10240
+# HELP basalt_draft_position_offered_total Total speculative draft tokens proposed at each 1-based draft position since the engine started.
+# TYPE basalt_draft_position_offered_total counter
+basalt_draft_position_offered_total{model_name="qwen4-35b-a3b",position="1"} 49520
+basalt_draft_position_offered_total{model_name="qwen4-35b-a3b",position="2"} 34292
+basalt_draft_position_offered_total{model_name="qwen4-35b-a3b",position="3"} 22543
+basalt_draft_position_offered_total{model_name="qwen4-35b-a3b",position="4"} 15494
+basalt_draft_position_offered_total{model_name="qwen4-35b-a3b",position="5"} 11175
+basalt_draft_position_offered_total{model_name="qwen4-35b-a3b",position="6"} 8057
+basalt_draft_position_offered_total{model_name="qwen4-35b-a3b",position="7"} 5879
+# HELP basalt_draft_position_accepted_total Total speculative draft tokens accepted at each 1-based draft position since the engine started.
+# TYPE basalt_draft_position_accepted_total counter
+basalt_draft_position_accepted_total{model_name="qwen4-35b-a3b",position="1"} 36644
+basalt_draft_position_accepted_total{model_name="qwen4-35b-a3b",position="2"} 22413
+basalt_draft_position_accepted_total{model_name="qwen4-35b-a3b",position="3"} 14245
+basalt_draft_position_accepted_total{model_name="qwen4-35b-a3b",position="4"} 9823
+basalt_draft_position_accepted_total{model_name="qwen4-35b-a3b",position="5"} 7212
+basalt_draft_position_accepted_total{model_name="qwen4-35b-a3b",position="6"} 5289
+basalt_draft_position_accepted_total{model_name="qwen4-35b-a3b",position="7"} 3986
+# HELP basalt_decode_gaps_over_bar_total Decode gaps over the bar by cause since the engine started.
+# TYPE basalt_decode_gaps_over_bar_total counter
+basalt_decode_gaps_over_bar_total{model_name="qwen4-35b-a3b",cause="window_gpu"} 693
+basalt_decode_gaps_over_bar_total{model_name="qwen4-35b-a3b",cause="cpu_offload"} 0
+basalt_decode_gaps_over_bar_total{model_name="qwen4-35b-a3b",cause="kv"} 0
+basalt_decode_gaps_over_bar_total{model_name="qwen4-35b-a3b",cause="emit"} 0
+basalt_decode_gaps_over_bar_total{model_name="qwen4-35b-a3b",cause="idle"} 0
+basalt_decode_gaps_over_bar_total{model_name="qwen4-35b-a3b",cause="command"} 85
+basalt_decode_gaps_over_bar_total{model_name="qwen4-35b-a3b",cause="other"} 0
+# HELP basalt_decode_gap_last_ms The slot's last decode gap in milliseconds.
+# TYPE basalt_decode_gap_last_ms gauge
+basalt_decode_gap_last_ms{model_name="qwen4-35b-a3b",slot="0"} 25.6
+basalt_decode_gap_last_ms{model_name="qwen4-35b-a3b",slot="1"} 25.9
+basalt_decode_gap_last_ms{model_name="qwen4-35b-a3b",slot="2"} 26.7
+basalt_decode_gap_last_ms{model_name="qwen4-35b-a3b",slot="3"} 28.6
+basalt_decode_gap_last_ms{model_name="qwen4-35b-a3b",slot="4"} 30.5
+basalt_decode_gap_last_ms{model_name="qwen4-35b-a3b",slot="5"} 27.4
+basalt_decode_gap_last_ms{model_name="qwen4-35b-a3b",slot="6"} 26.2
+basalt_decode_gap_last_ms{model_name="qwen4-35b-a3b",slot="7"} 29.6
+# HELP basalt_decode_gap_max_ms The largest decode gap over the bar since the engine started, in milliseconds.
+# TYPE basalt_decode_gap_max_ms gauge
+basalt_decode_gap_max_ms{model_name="qwen4-35b-a3b"} 414
+# HELP basalt_engine_decode_busy_seconds_total Engine time inside the model's decode calls, in seconds: the decode windows only (no prompt reads, no first window of a request, no waits or writes). With basalt_engine_decode_tokens_total it gives the decode rate of the windows.
+# TYPE basalt_engine_decode_busy_seconds_total counter
+basalt_engine_decode_busy_seconds_total{model_name="qwen4-35b-a3b"} 1168.475
+# HELP basalt_engine_decode_tokens_total Tokens from the windows counted in basalt_engine_decode_busy_seconds_total.
+# TYPE basalt_engine_decode_tokens_total counter
+basalt_engine_decode_tokens_total{model_name="qwen4-35b-a3b"} 155468
+# HELP basalt_gpu_expert_slots Number of routed expert slots currently held on the GPU.
+# TYPE basalt_gpu_expert_slots gauge
+basalt_gpu_expert_slots{model_name="qwen4-35b-a3b",gpu="0",name="NVIDIA GB10"} 10240
+# HELP basalt_gpu_utilization_ratio GPU utilization ratio (0 to 1).
+# TYPE basalt_gpu_utilization_ratio gauge
+basalt_gpu_utilization_ratio{gpu="0",name="NVIDIA GB10"} 0.96
+# HELP basalt_gpu_temperature_celsius GPU temperature in Celsius.
+# TYPE basalt_gpu_temperature_celsius gauge
+basalt_gpu_temperature_celsius{gpu="0",name="NVIDIA GB10"} 51
+# HELP basalt_gpu_power_watts GPU power draw in Watts.
+# TYPE basalt_gpu_power_watts gauge
+basalt_gpu_power_watts{gpu="0",name="NVIDIA GB10"} 61.597
+# HELP basalt_ram_used_bytes Host RAM used in bytes.
+# TYPE basalt_ram_used_bytes gauge
+basalt_ram_used_bytes 73393053696
+# HELP basalt_ram_total_bytes Host RAM total in bytes.
+# TYPE basalt_ram_total_bytes gauge
+basalt_ram_total_bytes 130661003264
+# HELP basalt_ram_part_bytes Host RAM breakdown in bytes by part.
+# TYPE basalt_ram_part_bytes gauge
+basalt_ram_part_bytes{part="experts"} 18841862144
+basalt_ram_part_bytes{part="page_cache"} 35605905408
+basalt_ram_part_bytes{part="other"} 54551191552
+
