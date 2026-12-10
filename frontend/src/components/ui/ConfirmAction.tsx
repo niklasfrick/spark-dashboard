@@ -1,0 +1,120 @@
+import { useState, type ReactNode } from 'react'
+
+export interface ConfirmActionProps {
+  /** The button that asks. Also the danger button that does it, unless `confirm` names that. */
+  action: string
+  /** The danger button's text, when it should read differently from `action`. */
+  confirm?: string
+  /** The sentence that names what goes. */
+  question: ReactNode
+  /** The accessible name of the question, such as "Confirm reset". */
+  label: string
+  /** Neither ask nor act. Cancel stays available. */
+  disabled?: boolean
+  /** Focus the button when it first appears, as the first stop of a dialog. */
+  autoFocus?: boolean
+  /** Does it. A promise holds both buttons disabled until it settles. */
+  onConfirm: () => void | Promise<unknown>
+}
+
+type Step = 'idle' | 'backed-out' | 'asking' | 'acting'
+
+/**
+ * A destructive action that asks in place before it is done.
+ *
+ * The first click swaps the button for a sentence naming what goes, the danger
+ * button and Cancel. Focus moves to Cancel, so a second Enter backs out rather
+ * than destroys. Cancel or Escape puts the button back and returns focus to it.
+ * No modal: a confirmation the operator has to find in one is one they learn to
+ * dismiss without reading.
+ */
+export function ConfirmAction({
+  action,
+  confirm = action,
+  question,
+  label,
+  disabled = false,
+  autoFocus = false,
+  onConfirm,
+}: ConfirmActionProps) {
+  const [step, setStep] = useState<Step>('idle')
+
+  if (step === 'idle' || step === 'backed-out') {
+    return (
+      <ActionButton
+        tone="danger"
+        disabled={disabled}
+        autoFocus={autoFocus || step === 'backed-out'}
+        onClick={() => setStep('asking')}
+      >
+        {action}
+      </ActionButton>
+    )
+  }
+
+  const acting = step === 'acting'
+  const act = async () => {
+    setStep('acting')
+    try {
+      await onConfirm()
+    } finally {
+      setStep('idle')
+    }
+  }
+
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-col gap-1.5"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || acting) return
+        // Backing out of the question, not closing whatever holds it.
+        event.stopPropagation()
+        setStep('backed-out')
+      }}
+    >
+      <p className="text-[11px] text-zinc-300 leading-snug">{question}</p>
+      <div className="flex gap-1.5">
+        <ActionButton tone="danger" disabled={disabled || acting} onClick={() => void act()}>
+          {confirm}
+        </ActionButton>
+        <ActionButton disabled={acting} autoFocus onClick={() => setStep('backed-out')}>
+          Cancel
+        </ActionButton>
+      </div>
+    </div>
+  )
+}
+
+function ActionButton({
+  children,
+  disabled,
+  autoFocus,
+  tone = 'normal',
+  onClick,
+}: {
+  children: ReactNode
+  disabled: boolean
+  autoFocus?: boolean
+  tone?: 'normal' | 'danger'
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      autoFocus={autoFocus}
+      className={`flex-1 text-left px-2 py-1.5 rounded text-[11px] border transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-[#76B900]/60 ${
+        disabled
+          ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
+          : tone === 'danger'
+            ? 'border-red-500/30 text-red-300 hover:bg-red-500/10'
+            : 'border-white/[0.08] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
