@@ -159,6 +159,14 @@ describe('engineDisplayName and engineIconPath', () => {
     )
   })
 
+  it('names a Basalt engine and points at its own icon', () => {
+    expect(engineDisplayName('Basalt')).toBe('Basalt')
+    expect(engineIconPath('Basalt')).toBe('/icons/basalt.svg')
+    expect(engineDescription({ engine_type: 'Basalt', endpoint: 'http://localhost:8080' })).toBe(
+      'Basalt localhost:8080',
+    )
+  })
+
   it('names a Hibana engine and points at its own icon', () => {
     expect(engineDisplayName('Hibana')).toBe('Hibana')
     expect(engineIconPath('Hibana')).toBe('/icons/hibana.svg')

@@ -85,7 +85,14 @@ export interface NetworkMetrics {
 
 // --- LLM Engine Types (Phase 2) ---
 
-export type EngineType = 'Vllm' | 'Sglang' | 'Ollama' | 'LlamaCpp' | 'Infernix' | 'Hibana'
+export type EngineType =
+  | 'Vllm'
+  | 'Sglang'
+  | 'Ollama'
+  | 'LlamaCpp'
+  | 'Infernix'
+  | 'Hibana'
+  | 'Basalt'
 
 export type DeploymentMode = 'Docker' | 'Native'
 
