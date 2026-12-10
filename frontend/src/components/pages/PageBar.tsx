@@ -2,7 +2,7 @@ import { navigateTo } from '@/hooks/useRoute'
 import type { PageActions } from '@/hooks/usePageActions'
 import { pagePath } from '@/lib/dashboard/routes'
 import type { DashboardDocument } from '@/lib/dashboard/schema'
-import { PagesMenu } from './PagesMenu'
+import { NewPageControl } from './NewPageControl'
 import { PageTabs } from './PageTabs'
 
 interface PageBarProps {
@@ -17,8 +17,9 @@ interface PageBarProps {
 }
 
 /**
- * The page list in the header, and the way to add a page to it. Renaming and
- * deleting the page in view live in its Page config, beside Edit layout.
+ * The page list in the header, with the "+" that adds a page after the last
+ * tab. Renaming and deleting the page in view live in its Page config, beside
+ * Edit layout.
  *
  * The whole bar goes quiet while a layout is being edited. The edit session
  * lives in the page below and dies with it, so leaving mid-edit would silently
@@ -27,20 +28,20 @@ interface PageBarProps {
  */
 export function PageBar({ document, activePageId, readOnly, editing, actions }: PageBarProps) {
   return (
-    <>
-      <PageTabs
-        pages={document.pages}
-        activePageId={activePageId}
-        locked={editing || actions.busy}
-        onSelect={(selected) => navigateTo(pagePath(selected))}
-      />
-
-      <PagesMenu
-        readOnly={readOnly}
-        locked={editing}
-        busy={actions.busy}
-        onCreate={actions.create}
-      />
-    </>
+    <PageTabs
+      pages={document.pages}
+      activePageId={activePageId}
+      locked={editing || actions.busy}
+      onSelect={(selected) => navigateTo(pagePath(selected))}
+      addPage={
+        <NewPageControl
+          pages={document.pages}
+          readOnly={readOnly}
+          locked={editing}
+          busy={actions.busy}
+          onCreate={actions.create}
+        />
+      }
+    />
   )
 }

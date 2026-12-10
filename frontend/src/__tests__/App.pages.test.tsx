@@ -58,10 +58,20 @@ const tabNames = () =>
     .getAllByRole('link')
     .map((tab) => tab.textContent)
 
-const menu = () => screen.getByRole('region', { name: 'New page' })
+const addPageButton = () => screen.getByRole('button', { name: 'Add page' })
+const dialog = () => screen.getByRole('dialog', { name: 'New page' })
+const nameField = () => within(dialog()).getByLabelText('Name')
+const choiceNames = () =>
+  within(dialog())
+    .getAllByRole('radio')
+    .map((choice) => choice.closest('label')?.textContent)
 
-async function openMenu() {
-  await userEvent.click(screen.getByRole('button', { name: 'New page' }))
+async function openNewPage() {
+  await userEvent.click(addPageButton())
+}
+
+async function createPage() {
+  await userEvent.click(within(dialog()).getByRole('button', { name: 'Create page' }))
 }
 
 const config = () => screen.getByRole('region', { name: 'Page configuration' })
@@ -224,72 +234,7 @@ describe('the root', () => {
   })
 })
 
-describe('creating a page', () => {
-  it('stores the new page and lands the operator on it, empty and ready to fill', async () => {
-    const fetchMock = serveConfiguration({ document: twoPages() })
-    await openPage(fetchMock)
-
-    await openMenu()
-    await userEvent.click(screen.getByRole('button', { name: 'Empty page' }))
-
-    await waitFor(() => expect(window.location.pathname).toBe('/pages/page-3'))
-    expect(savedPages(fetchMock).map((page) => page.name)).toEqual([
-      'Watch',
-      'Wall Display',
-      'Page 3',
-    ])
-    // No panels: a new page is empty, so the operator adds what they came for
-    // rather than deleting a preset they did not ask for.
-    expect(within(screen.getByRole('main')).queryAllByRole('region')).toEqual([])
-  })
-
-  it('closes once the page is made, which is then named from its page config', async () => {
-    const fetchMock = serveConfiguration({ document: twoPages() })
-    await openPage(fetchMock)
-
-    await openMenu()
-    await userEvent.click(screen.getByRole('button', { name: 'Empty page' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/pages/page-3'))
-    expect(screen.queryByRole('region', { name: 'New page' })).not.toBeInTheDocument()
-
-    await openConfig()
-    expect(within(config()).getByLabelText('Page name')).toHaveValue('Page 3')
-    await renameTo('Training View')
-
-    await waitFor(() => expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Training View']))
-    // The id was fixed at creation, so naming it afterwards left the URL alone.
-    expect(window.location.pathname).toBe('/pages/page-3/training-view')
-  })
-
-  it('survives a reload, which is the only reason to store it at all', async () => {
-    const fetchMock = serveConfiguration({ document: twoPages() })
-    await openPage(fetchMock)
-
-    await openMenu()
-    await userEvent.click(screen.getByRole('button', { name: 'Empty page' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/pages/page-3'))
-
-    await reload(fetchMock, '/pages/page-3')
-    expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Page 3'])
-  })
-
-  it('stays where it is when the server refuses the write', async () => {
-    const fetchMock = serveConfiguration({ document: twoPages(), putStatus: 500 })
-    await openPage(fetchMock)
-
-    await openMenu()
-    await userEvent.click(screen.getByRole('button', { name: 'Empty page' }))
-
-    await waitFor(() =>
-      expect(screen.getByText('Saving the dashboard configuration failed.')).toBeInTheDocument(),
-    )
-    // Not on a page the server has never heard of.
-    expect(window.location.pathname).toBe('/pages/watch')
-    expect(tabNames()).toEqual(['Watch', 'Wall Display'])
-  })
-})
-
-describe('starting a page from the Standard layout', () => {
+describe('adding a page', () => {
   /** Every panel title of the Standard layout, in its reading order. */
   const standardTitles = [
     'Engine',
@@ -311,12 +256,27 @@ describe('starting a page from the Standard layout', () => {
     'Network',
   ]
 
-  it('stores a page holding the layout, named after it, and lands the operator on it', async () => {
+  it('opens from the "+" with the name field focused and the Standard layout chosen', async () => {
+    await openPage(serveConfiguration({ document: twoPages() }))
+
+    expect(addPageButton()).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(addPageButton()).toHaveAttribute('aria-expanded', 'false')
+    await openNewPage()
+
+    expect(addPageButton()).toHaveAttribute('aria-expanded', 'true')
+    expect(nameField()).toHaveFocus()
+    // The placeholder is the name the page gets when none is typed.
+    expect(nameField()).toHaveAttribute('placeholder', 'Standard')
+    expect(choiceNames()).toEqual(['Standard layout', 'Empty page'])
+    expect(within(dialog()).getByRole('radio', { name: 'Standard layout' })).toBeChecked()
+  })
+
+  it('makes a Standard page on Enter alone, and lands the operator on it', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock)
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
+    await openNewPage()
+    await userEvent.keyboard('{Enter}')
 
     await waitFor(() => expect(window.location.pathname).toBe('/pages/standard'))
     expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Standard'])
@@ -328,31 +288,76 @@ describe('starting a page from the Standard layout', () => {
     for (const title of standardTitles) {
       expect(within(screen.getByRole('main')).getByRole('region', { name: title })).toBeVisible()
     }
+    // The dialog is done, and focus goes back to where it came from.
+    expect(screen.queryByRole('dialog', { name: 'New page' })).not.toBeInTheDocument()
+    expect(addPageButton()).toHaveFocus()
+  })
+
+  it('gives a typed name to the tab and to the address, for life', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages() })
+    await openPage(fetchMock)
+
+    await openNewPage()
+    await userEvent.type(nameField(), 'Training{Enter}')
+
+    await waitFor(() => expect(window.location.pathname).toBe('/pages/training'))
+    expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Training'])
+    expect(savedPages(fetchMock)[2]).toEqual({
+      id: 'training',
+      name: 'Training',
+      panels: STANDARD_LAYOUT.panels(),
+    })
+  })
+
+  it('makes an empty page when Empty page is chosen', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages() })
+    await openPage(fetchMock)
+
+    await openNewPage()
+    await userEvent.click(within(dialog()).getByRole('radio', { name: 'Empty page' }))
+    expect(nameField()).toHaveAttribute('placeholder', 'Page 3')
+    await createPage()
+
+    await waitFor(() => expect(window.location.pathname).toBe('/pages/page-3'))
+    expect(savedPages(fetchMock).map((page) => page.name)).toEqual([
+      'Watch',
+      'Wall Display',
+      'Page 3',
+    ])
+    // No panels: the operator adds what they came for rather than deleting a
+    // layout they did not ask for.
+    expect(within(screen.getByRole('main')).queryAllByRole('region')).toEqual([])
+  })
+
+  it('keeps an unnamed page’s address when it is named later from its page config', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages() })
+    await openPage(fetchMock)
+
+    await openNewPage()
+    await userEvent.click(within(dialog()).getByRole('radio', { name: 'Empty page' }))
+    await createPage()
+    await waitFor(() => expect(window.location.pathname).toBe('/pages/page-3'))
+
+    await openConfig()
+    expect(within(config()).getByLabelText('Page name')).toHaveValue('Page 3')
+    await renameTo('Training View')
+
+    await waitFor(() => expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Training View']))
+    // The id was fixed at creation, so naming it afterwards left the URL alone.
+    expect(window.location.pathname).toBe('/pages/page-3/training-view')
   })
 
   it('leaves every page that was already there exactly as it was', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock)
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
+    await openNewPage()
+    await createPage()
     await waitFor(() => expect(window.location.pathname).toBe('/pages/standard'))
 
     const [watch, wall] = savedPages(fetchMock)
     expect(watch).toMatchObject(pageOf('watch', 'Watch', 'cpu-utilization'))
     expect(wall).toMatchObject(pageOf('wall', 'Wall Display', 'memory'))
-  })
-
-  it('names the new page after the layout, ready to be called something else', async () => {
-    const fetchMock = serveConfiguration({ document: twoPages() })
-    await openPage(fetchMock)
-
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/pages/standard'))
-
-    await openConfig()
-    expect(within(config()).getByLabelText('Page name')).toHaveValue('Standard')
   })
 
   it('numbers a second one, rather than making two “Standard” tabs', async () => {
@@ -361,14 +366,15 @@ describe('starting a page from the Standard layout', () => {
     })
     await openPage(fetchMock, '/pages/standard')
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
+    await openNewPage()
+    expect(nameField()).toHaveAttribute('placeholder', 'Standard 2')
+    await createPage()
 
     await waitFor(() => expect(window.location.pathname).toBe('/pages/standard-2'))
     expect(tabNames()).toEqual(['Standard', 'Standard 2'])
   })
 
-  it('offers the Standard layout before an empty page, and keeps pages stored as “Legacy” as they were', async () => {
+  it('keeps pages stored as “Legacy” as they were', async () => {
     // Pages made when this layout was called Legacy keep that name, id and URL:
     // the document stores no reference back to the layout, so the rename is
     // only a label and needs no migration.
@@ -379,18 +385,14 @@ describe('starting a page from the Standard layout', () => {
 
     expect(tabNames()).toEqual(['Legacy'])
     expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
-
-    await openMenu()
-    const choices = within(menu()).getAllByRole('button')
-    expect(choices.map((choice) => choice.textContent)).toEqual(['Standard layout', 'Empty page'])
   })
 
-  it('survives a reload as a page like any other', async () => {
+  it('survives a reload, which is the only reason to store it at all', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })
     await openPage(fetchMock)
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
+    await openNewPage()
+    await createPage()
     await waitFor(() => expect(window.location.pathname).toBe('/pages/standard'))
 
     await reload(fetchMock, '/pages/standard')
@@ -398,18 +400,34 @@ describe('starting a page from the Standard layout', () => {
     expect(screen.getByRole('region', { name: 'CPU Cores' })).toBeInTheDocument()
   })
 
-  it('stays where it is when the server refuses the write', async () => {
+  it('stays open, with the name, when the server refuses the write', async () => {
     const fetchMock = serveConfiguration({ document: twoPages(), putStatus: 500 })
     await openPage(fetchMock)
 
-    await openMenu()
-    await userEvent.click(within(menu()).getByRole('button', { name: 'Standard layout' }))
+    await openNewPage()
+    await userEvent.type(nameField(), 'Training{Enter}')
 
     await waitFor(() =>
       expect(screen.getByText('Saving the dashboard configuration failed.')).toBeInTheDocument(),
     )
+    // Not on a page the server has never heard of, and nothing to type again.
     expect(window.location.pathname).toBe('/pages/watch')
     expect(tabNames()).toEqual(['Watch', 'Wall Display'])
+    expect(nameField()).toHaveValue('Training')
+  })
+
+  it('closes on Escape, writes nothing, and gives focus back to the "+"', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages() })
+    await openPage(fetchMock)
+
+    await openNewPage()
+    await userEvent.type(nameField(), 'Training')
+    await userEvent.keyboard('{Escape}')
+
+    expect(screen.queryByRole('dialog', { name: 'New page' })).not.toBeInTheDocument()
+    expect(addPageButton()).toHaveFocus()
+    expect(configurationWrites(fetchMock)).toEqual([])
+    expect(window.location.pathname).toBe('/pages/watch')
   })
 })
 
@@ -614,13 +632,15 @@ describe('resetting the dashboard', () => {
 describe('a dashboard that cannot be written', () => {
   it('withholds adding a page and says why', async () => {
     await openPage(serveConfiguration({ document: twoPages(), readOnly: true }))
-    await openMenu()
+    await openNewPage()
 
     expect(
-      within(menu()).getByText('This dashboard is read-only, so pages cannot be added.'),
+      within(dialog()).getByText('This dashboard is read-only, so pages cannot be added.'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Empty page' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Standard layout' })).toBeDisabled()
+    expect(nameField()).toBeDisabled()
+    expect(within(dialog()).getByRole('radio', { name: 'Standard layout' })).toBeDisabled()
+    expect(within(dialog()).getByRole('radio', { name: 'Empty page' })).toBeDisabled()
+    expect(within(dialog()).getByRole('button', { name: 'Create page' })).toBeDisabled()
   })
 
   it('withholds every edit of the page in view and says why', async () => {
@@ -655,12 +675,11 @@ describe('a layout being edited', () => {
     expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/pages/watch')
 
-    await openMenu()
+    await openNewPage()
     expect(
-      within(menu()).getByText('Save or discard your layout changes to add a page.'),
+      within(dialog()).getByText('Save or discard your layout changes to add a page.'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Empty page' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Standard layout' })).toBeDisabled()
+    expect(within(dialog()).getByRole('button', { name: 'Create page' })).toBeDisabled()
     // Renaming and deleting live in the page config, which a session withholds.
     expect(screen.queryByRole('button', { name: 'Page config' })).not.toBeInTheDocument()
   })
@@ -681,7 +700,7 @@ describe('an address with no page', () => {
     await openPage(serveConfiguration({ document: twoPages() }), '/pages/deleted')
 
     expect(screen.getByText('No page at this address')).toBeInTheDocument()
-    await openMenu()
-    expect(within(menu()).getByRole('button', { name: 'Empty page' })).toBeEnabled()
+    await openNewPage()
+    expect(within(dialog()).getByRole('button', { name: 'Create page' })).toBeEnabled()
   })
 })

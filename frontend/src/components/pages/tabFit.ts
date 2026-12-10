@@ -31,6 +31,13 @@ export const TAB_GAP = 4
  */
 export const OVERFLOW_BUTTON_WIDTH = 76
 
+/**
+ * The "+" that adds a page, in px, square. It always follows the strip, so the
+ * strip reserves this much plus a gap for it. Fixed rather than measured, so it
+ * is paid for from the first frame rather than one frame late.
+ */
+export const ADD_PAGE_BUTTON_SIZE = 24
+
 /** Which tabs are on the strip and which are behind the menu, as indices. */
 export interface TabLayout {
   /** In document order, so the tabs never reshuffle under the pointer. */
@@ -52,17 +59,25 @@ export interface TabLayout {
  * that is nothing at all, so the strip comes back **empty**. Either way, saying
  * where the operator is falls to the menu button, which takes the page's name;
  * a tab forced through the clip edge would claim to say it and fail.
+ *
+ * `reserved` is width taken by what always follows the strip, the "+". It is
+ * paid for after the unmeasured check, so a measured strip narrower than the
+ * reservation still reads as "no room" rather than as unmeasured.
  */
 export function fitTabs(
   widths: readonly number[],
   activeIndex: number,
   available: number,
+  reserved = 0,
 ): TabLayout {
   const all = widths.map((_, index) => index)
-  if (available <= 0 || rowWidth(widths, all) <= available) return { visible: all, overflow: [] }
+  if (available <= 0) return { visible: all, overflow: [] }
+
+  const room = available - reserved
+  if (rowWidth(widths, all) <= room) return { visible: all, overflow: [] }
 
   // Something is overflowing, so the menu button is on screen and costs width.
-  const budget = available - OVERFLOW_BUTTON_WIDTH - TAB_GAP
+  const budget = room - OVERFLOW_BUTTON_WIDTH - TAB_GAP
   const active = activeIndex >= 0 && activeIndex < widths.length ? activeIndex : null
 
   const chosen = new Set<number>()

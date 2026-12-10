@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { addPage, addPageFrom, removePage, renamePage, setPageSource } from './pages'
+import {
+  addPage,
+  addPageFrom,
+  newPageName,
+  removePage,
+  renamePage,
+  setPageSource,
+} from './pages'
 import { ALL_MODELS } from './pageSource'
 import { DASHBOARD_SCHEMA_VERSION, type DashboardDocument, type DashboardPage } from './schema'
 import { STANDARD_LAYOUT } from './startingLayouts'
@@ -70,6 +77,26 @@ describe('addPage', () => {
   })
 })
 
+describe('newPageName', () => {
+  it('is the layout’s name for a page from a layout, numbered when taken', () => {
+    expect(newPageName(documentOf({ name: 'Overview' }).pages, STANDARD_LAYOUT)).toBe('Standard')
+    expect(newPageName(documentOf({ name: 'Standard' }).pages, STANDARD_LAYOUT)).toBe('Standard 2')
+  })
+
+  it('is the position for an empty page', () => {
+    expect(newPageName(documentOf({ name: 'Overview' }).pages, null)).toBe('Page 2')
+  })
+
+  it('is what a page created without a name is called', () => {
+    const before = documentOf({ name: 'Standard' }, { name: 'Page 3' })
+
+    expect(addPageFrom(before, STANDARD_LAYOUT).document.pages[2]?.name).toBe(
+      newPageName(before.pages, STANDARD_LAYOUT),
+    )
+    expect(addPage(before).document.pages[2]?.name).toBe(newPageName(before.pages, null))
+  })
+})
+
 describe('addPageFrom', () => {
   it('appends a page holding the starting layout’s panels, named after it', () => {
     const outcome = addPageFrom(documentOf({ id: 'overview', name: 'Overview' }), STANDARD_LAYOUT)
@@ -119,6 +146,35 @@ describe('addPageFrom', () => {
     expect(outcome.document.pages[0]).toBe(before.pages[0])
     expect(outcome.document.pages[1]).toBe(before.pages[1])
     expect(outcome.document.version).toBe(before.version)
+  })
+
+  it('takes a typed name for the tab and derives the id from it', () => {
+    const outcome = addPageFrom(documentOf({ id: 'overview' }), STANDARD_LAYOUT, '  Training  ')
+
+    expect(outcome.pageId).toBe('training')
+    expect(outcome.document.pages[1]).toEqual({
+      id: 'training',
+      name: 'Training',
+      panels: STANDARD_LAYOUT.panels(),
+    })
+  })
+
+  it('names a page given a blank name after the layout, as if none was typed', () => {
+    const outcome = addPageFrom(documentOf({ id: 'overview' }), STANDARD_LAYOUT, '   ')
+
+    expect(outcome.pageId).toBe('standard')
+    expect(outcome.document.pages[1]?.name).toBe('Standard')
+  })
+
+  it('keeps a typed name another page already has, and gives it an id of its own', () => {
+    const outcome = addPageFrom(
+      documentOf({ id: 'training', name: 'Training' }),
+      STANDARD_LAYOUT,
+      'Training',
+    )
+
+    expect(names(outcome.document)).toEqual(['Training', 'Training'])
+    expect(outcome.pageId).toBe('training-2')
   })
 
   it('starts the page automatic, like every new page, rather than pinning a source', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitTabs, OVERFLOW_BUTTON_WIDTH, TAB_GAP } from './tabFit'
+import { ADD_PAGE_BUTTON_SIZE, fitTabs, OVERFLOW_BUTTON_WIDTH, TAB_GAP } from './tabFit'
 
 /** The width a strip of `count` equal tabs needs, gaps included. */
 function strip(width: number, count: number): number {
@@ -77,6 +77,32 @@ describe('fitTabs', () => {
 
     // The 300px tab does not fit; the 40px one behind it stays behind it.
     expect(fitTabs([100, 300, 40], 0, available)).toEqual({ visible: [0], overflow: [1, 2] })
+  })
+
+  it('pays for the reserved width before deciding whether everything fits', () => {
+    // Three tabs fit the strip exactly, but not once the "+" beside them is paid for.
+    const reserved = ADD_PAGE_BUTTON_SIZE + TAB_GAP
+
+    expect(fitTabs([100, 100, 100], 0, strip(100, 3) + reserved, reserved).overflow).toEqual([])
+    expect(fitTabs([100, 100, 100], 0, strip(100, 3), reserved).overflow).not.toEqual([])
+  })
+
+  it('takes the reserved width out of the room beside the menu button too', () => {
+    const reserved = ADD_PAGE_BUTTON_SIZE + TAB_GAP
+    const available = reserved + OVERFLOW_BUTTON_WIDTH + TAB_GAP + strip(100, 2)
+
+    expect(fitTabs([100, 100, 100, 100], 0, available, reserved)).toEqual({
+      visible: [0, 1],
+      overflow: [2, 3],
+    })
+    expect(fitTabs([100, 100, 100, 100], 0, available - 1, reserved).visible).toEqual([0])
+  })
+
+  it('reads a measured strip narrower than the reservation as no room, not as unmeasured', () => {
+    expect(fitTabs([100, 100], 0, 10, ADD_PAGE_BUTTON_SIZE + TAB_GAP)).toEqual({
+      visible: [],
+      overflow: [0, 1],
+    })
   })
 
   it('has nothing to show for a document with no pages', () => {
