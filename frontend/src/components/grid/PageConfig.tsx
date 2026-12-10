@@ -1,86 +1,186 @@
 import { useState } from 'react'
+import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
+import type { PageActions } from '@/hooks/usePageActions'
 import {
   pageSourceChoices,
   pageSourceFromChoice,
-  type PageSource,
   type PageSourceChoice,
 } from '@/lib/dashboard/pageSource'
-import type { SaveOutcome } from '@/lib/dashboard/client'
+import type { DashboardPage } from '@/lib/dashboard/schema'
 import { BarButton } from './BarButton'
 
 interface PageConfigProps {
-  /** The page's stored source. Absent = automatic. */
-  source?: PageSource
+  page: DashboardPage
+  /** False for the only page there is: deleting it would leave nothing to show. */
+  canDelete: boolean
   /** No save can succeed on this instance; the standing banner says why. */
   readOnly: boolean
-  /** Writes the choice to the document. Null puts the page back on automatic. */
-  onChange: (source: PageSource | null) => Promise<SaveOutcome['status']>
+  actions: Pick<PageActions, 'busy' | 'rename' | 'setSource' | 'remove' | 'resetEverything'>
 }
 
 /**
- * What this page shows by default: one model, all of them combined, or
- * whatever the host is serving — the page-level dial the `follow` bindings
- * were built to point at.
+ * Everything about the page in view: its name, what it shows, deleting it, and,
+ * under a divider, resetting the whole dashboard.
  *
  * It sits beside “Edit layout” but is deliberately not part of an edit
- * session: choosing what a page shows is a deliberate, named request like
- * renaming the page, so it is **written when it is made** (see
- * `lib/dashboard/pages`), and it works without opening a session that locks
- * the page list. The popover closes on a successful write and stays open over
- * a failed one, so the operator is looking at the choice that did not take.
+ * session. Each of these is a deliberate, named request, so it is **written
+ * when it is made** (see `lib/dashboard/pages`), and works without opening a
+ * session that locks the page list. The popover closes on a successful write
+ * and stays open over a failed one, so the operator is looking at what did not
+ * take.
+ *
+ * Deleting the page and resetting the dashboard both ask first, in place. Each
+ * is written to the one document every browser on the instance shares, and
+ * neither can be taken back.
  */
-export function PageConfig({ source, readOnly, onChange }: PageConfigProps) {
+export function PageConfig({ page, canDelete, readOnly, actions }: PageConfigProps) {
   const { open, setOpen, toggle, containerRef } = useDismissablePopover<HTMLDivElement>()
-  // One write at a time: the loser of a race would be written from a document
-  // that never had the winner's change.
-  const [busy, setBusy] = useState(false)
 
   const snapshot = useLatestSnapshot()
-  const { value, choices } = pageSourceChoices(source, snapshot?.engines ?? [])
+  const { value, choices } = pageSourceChoices(page.source, snapshot?.engines ?? [])
 
-  const choose = async (choice: PageSourceChoice) => {
-    if (busy || choice.value === value) return
-    setBusy(true)
-    const status = await onChange(pageSourceFromChoice(choice.value))
-    setBusy(false)
-    if (status === 'saved') setOpen(false)
+  const disabled = readOnly || actions.busy
+  const closeIfWritten = async (write: Promise<boolean>) => {
+    if (await write) setOpen(false)
   }
 
   return (
     <div ref={containerRef} className="relative shrink-0">
-      <BarButton onClick={toggle}>Page config</BarButton>
+      <BarButton onClick={toggle} expanded={open}>
+        Page config
+      </BarButton>
 
       {open && (
         <section
           aria-label="Page configuration"
-          className="absolute right-0 top-full z-20 mt-1 w-72 rounded-md border border-white/[0.08] bg-[#0d0d10] p-2 shadow-xl flex flex-col gap-1.5"
+          className="absolute right-0 top-full z-20 mt-1 w-72 rounded-md border border-white/[0.08] bg-[#0d0d10] p-2 shadow-xl flex flex-col gap-2"
         >
-          <p className="text-[11px] text-zinc-500 leading-snug">
-            What panels on this page show, unless they are pinned to an engine of their own.
-          </p>
-
           {readOnly && (
             <p className="text-[11px] text-amber-300/90 leading-snug">
               This dashboard is read-only, so the page cannot be reconfigured.
             </p>
           )}
 
+          <RenameField
+            page={page}
+            disabled={disabled}
+            onRename={(name) => void closeIfWritten(actions.rename(name))}
+          />
+
+          <Divider />
+
           <div className="flex flex-col gap-1" role="group" aria-label="Model shown">
+            <p className="text-[11px] text-zinc-500 leading-snug">
+              What panels on this page show, unless they are pinned to an engine of their own.
+            </p>
             {choices.map((choice) => (
               <SourceOption
                 key={choice.value}
                 choice={choice}
                 selected={choice.value === value}
-                disabled={readOnly || busy}
-                onChoose={() => void choose(choice)}
+                disabled={disabled}
+                onChoose={() => {
+                  if (choice.value === value) return
+                  void closeIfWritten(actions.setSource(pageSourceFromChoice(choice.value)))
+                }}
               />
             ))}
           </div>
+
+          <Divider />
+
+          <div className="flex flex-col gap-1">
+            <ConfirmAction
+              action={`Delete “${page.name}”`}
+              confirm="Delete page"
+              question={`${deleteQuestion(page)} This cannot be undone.`}
+              label="Confirm delete"
+              disabled={disabled || !canDelete}
+              onConfirm={() => closeIfWritten(actions.remove())}
+            />
+            {!canDelete && (
+              <p className="px-2 text-[10px] text-zinc-600">
+                The dashboard always has at least one page.
+              </p>
+            )}
+          </div>
+
+          <Divider />
+
+          {/* The reset that takes everything: the stored document is removed,
+              and the default preset, which *is* the absence of the document,
+              comes back. It takes every arrangement on the instance, including
+              colleagues' work, which is why it sits apart from this page's own
+              controls. */}
+          <ConfirmAction
+            action="Reset dashboard"
+            question="Delete every page on this dashboard and go back to the default? This cannot be undone."
+            label="Confirm reset"
+            disabled={disabled}
+            onConfirm={() => closeIfWritten(actions.resetEverything())}
+          />
         </section>
       )}
     </div>
+  )
+}
+
+function Divider() {
+  return <div className="h-px bg-white/[0.06]" />
+}
+
+/**
+ * The page's name, edited in place.
+ *
+ * A form, so Enter submits. Unlike a panel title, it is not applied on every
+ * keystroke: this writes to the server, and a per-character write of a
+ * document everyone on the instance shares is not a rename.
+ */
+function RenameField({
+  page,
+  disabled,
+  onRename,
+}: {
+  page: DashboardPage
+  disabled: boolean
+  onRename: (name: string) => void
+}) {
+  const [draft, setDraft] = useState(page.name)
+  const unchanged = draft.trim().length === 0 || draft.trim() === page.name
+  const off = disabled || unchanged
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!off) onRename(draft)
+      }}
+      className="flex flex-col gap-1"
+    >
+      <label className="flex flex-col gap-1 text-[11px] text-zinc-500">
+        <span>Page name</span>
+        <input
+          type="text"
+          value={draft}
+          disabled={disabled}
+          onChange={(event) => setDraft(event.target.value)}
+          className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 disabled:opacity-50 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60"
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={off}
+        className={`w-full text-left px-2 py-1.5 rounded text-[11px] border transition-colors ${
+          off
+            ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
+            : 'border-white/[0.08] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100'
+        }`}
+      >
+        Rename
+      </button>
+    </form>
   )
 }
 
@@ -122,4 +222,11 @@ function SourceOption({
       {choice.label}
     </button>
   )
+}
+
+/** What deleting `page` takes, said so the operator can tell it is the page they meant. */
+function deleteQuestion(page: DashboardPage): string {
+  const count = page.panels.length
+  if (count === 0) return `Delete “${page.name}”?`
+  return `Delete “${page.name}” and its ${count} ${count === 1 ? 'panel' : 'panels'}?`
 }

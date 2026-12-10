@@ -3,16 +3,17 @@ import { useDashboardConfiguration } from './hooks/useDashboardConfiguration'
 import { useMetrics } from './hooks/useMetrics'
 import { useMetricsIngest } from './hooks/useMetricsIngest'
 import { useLastViewedPage } from './hooks/useLastViewedPage'
+import { usePageActions } from './hooks/usePageActions'
 import { useRoute } from './hooks/useRoute'
 import { LogStreamProvider } from './hooks/LogStreamProvider'
 import { MetricsStoreProvider } from './hooks/MetricsStoreProvider'
 import { AppHeader } from './components/AppHeader'
 import { ConfigurationNotices } from './components/ConfigurationNotices'
 import { GridPageEditor } from './components/grid/GridPageEditor'
+import { PageConfig } from './components/grid/PageConfig'
 import { PageBar } from './components/pages/PageBar'
 import { withPagePanels } from './lib/dashboard/editing'
-import { setPageSource } from './lib/dashboard/pages'
-import type { PageSource } from './lib/dashboard/pageSource'
+import { canRemovePage } from './lib/dashboard/pages'
 import type { SaveOutcome } from './lib/dashboard/client'
 import type { DashboardDocument, DashboardPage, DashboardPanel } from './lib/dashboard/schema'
 
@@ -61,15 +62,9 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
     [document, page, save],
   )
 
-  // A page edit, written when it is made — the same rule as renaming a page,
-  // carried out here because this is where the document and the save live.
-  const saveSource = useCallback(
-    (source: PageSource | null) =>
-      document && page
-        ? save(setPageSource(document, page.id, source))
-        : Promise.resolve<SaveOutcome['status']>('failed'),
-    [document, page, save],
-  )
+  // Every page write, for the page in view, behind one lock: the header adds
+  // pages, and the page's own Page config renames, repoints and deletes it.
+  const actions = usePageActions(document, page?.id, save, reset)
 
   return (
     <div className="h-dvh flex flex-col bg-[#08080a] overflow-hidden">
@@ -86,8 +81,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
               activePageId={page?.id ?? pageId ?? ''}
               readOnly={readOnly}
               editing={editing}
-              save={save}
-              reset={reset}
+              actions={actions}
             />
           )
         }
@@ -102,7 +96,14 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
             page={page}
             readOnly={readOnly}
             onSave={savePanels}
-            onChangeSource={saveSource}
+            pageConfig={
+              <PageConfig
+                page={page}
+                canDelete={canRemovePage(document)}
+                readOnly={readOnly}
+                actions={actions}
+              />
+            }
             onEditingChange={setEditing}
           />
         )}
