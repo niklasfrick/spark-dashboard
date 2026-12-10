@@ -88,6 +88,39 @@ describe('newPageName', () => {
     expect(newPageName(documentOf({ name: 'Overview' }).pages, null)).toBe('Page 2')
   })
 
+  it('skips a number whose id a renamed page kept, so the id reads as the name', () => {
+    // Found live: "Standard 2" was renamed to "asdf" and kept `standard-2`, so
+    // the next automatic "Standard 2" landed at /pages/standard-2-2/standard-2.
+    const before = documentOf(
+      { id: 'overview', name: 'Overview' },
+      { id: 'standard', name: 'Standard' },
+      { id: 'standard-2', name: 'asdf' },
+    )
+
+    expect(newPageName(before.pages, STANDARD_LAYOUT)).toBe('Standard 3')
+    const outcome = addPageFrom(before, STANDARD_LAYOUT)
+    expect(outcome.pageId).toBe('standard-3')
+    expect(outcome.document.pages[3]?.name).toBe('Standard 3')
+  })
+
+  it('skips a position whose id a renamed page kept', () => {
+    const before = documentOf({ id: 'overview', name: 'Overview' }, { id: 'page-3', name: 'Logs' })
+
+    expect(newPageName(before.pages, null)).toBe('Page 4')
+    expect(addPage(before).pageId).toBe('page-4')
+  })
+
+  it('leaves a typed name alone, numbering only its id when that is taken', () => {
+    const outcome = addPageFrom(
+      documentOf({ id: 'standard-2', name: 'asdf' }),
+      STANDARD_LAYOUT,
+      'Standard 2',
+    )
+
+    expect(outcome.document.pages[1]?.name).toBe('Standard 2')
+    expect(outcome.pageId).toBe('standard-2-2')
+  })
+
   it('is what a page created without a name is called', () => {
     const before = documentOf({ name: 'Standard' }, { name: 'Page 3' })
 
@@ -122,10 +155,11 @@ describe('addPageFrom', () => {
   })
 
   it('never reuses an id, even one a renamed page kept', () => {
-    // The first Standard page was renamed, so its name is free but its id is not.
+    // The first Standard page was renamed, so its name is free but its id is
+    // not. The name moves on with the id, so the address still reads as the tab.
     const outcome = addPageFrom(documentOf({ id: 'standard', name: 'Wall Display' }), STANDARD_LAYOUT)
 
-    expect(names(outcome.document)).toEqual(['Wall Display', 'Standard'])
+    expect(names(outcome.document)).toEqual(['Wall Display', 'Standard 2'])
     expect(outcome.pageId).toBe('standard-2')
   })
 
