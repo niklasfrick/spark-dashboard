@@ -48,7 +48,7 @@ interface PagesMenuProps {
  * New page is a choice, not a single button: an empty page, or one of the
  * starting layouts. Both are one click, because neither is the other's
  * advanced option — an operator building a page for their workload wants the
- * empty one, and one who wants the old dashboard back wants Legacy.
+ * empty one, and one who wants the old dashboard back wants Standard.
  */
 export function PagesMenu({
   page,
@@ -109,21 +109,21 @@ export function PagesMenu({
           {/* The actions that do *not* close the menu. Creating a page and
               naming it is one job, and the field that names it is right above:
               the menu re-keys to the page that was just made, so the operator
-              types over “Page 3” or “Legacy” instead of hunting for this menu
+              types over “Page 3” or “Standard” instead of hunting for this menu
               again. */}
           <div role="group" aria-label="New page" className="flex flex-col gap-1">
             <span aria-hidden className="text-[11px] text-zinc-500">
               New page
             </span>
             <div className="flex gap-1.5">
-              <MenuButton disabled={disabled} onClick={() => onCreate()}>
-                Empty page
-              </MenuButton>
               {STARTING_LAYOUTS.map((layout) => (
                 <MenuButton key={layout.name} disabled={disabled} onClick={() => onCreate(layout)}>
                   {layout.name} layout
                 </MenuButton>
               ))}
+              <MenuButton disabled={disabled} onClick={() => onCreate()}>
+                Empty page
+              </MenuButton>
             </div>
           </div>
 

@@ -239,11 +239,12 @@ state: the document does not exist.
 _Avoid_: default layout, template, seed, factory settings
 
 **Starting layout**:
-A built-in arrangement a new page can start from, offered by **New page** beside
-an empty page. Its panels are copied into the page when it is made; from then on
+A built-in arrangement a new page can start from, offered by **New page** ahead
+of an empty page. Its panels are copied into the page when it is made; from then on
 the page is the operator's like any other, and nothing ties it back to the
-layout. **Legacy** — the pre-0.14 fixed dashboard's reading order, every panel
-following — is the only one. It is not the preset: the preset is the one document
+layout. **Standard** — the pre-0.14 fixed dashboard's reading order, every panel
+following — is the only one; pages made while it was called Legacy keep that
+name. It is not the preset: the preset is the one document
 rendered when nothing is stored, while a starting layout renders only when asked
 for, only ever adds a page, and never changes what a fresh install opens on.
 _Avoid_: template, seed, preset (the preset is what renders when nothing is

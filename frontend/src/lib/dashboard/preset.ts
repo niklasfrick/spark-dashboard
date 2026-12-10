@@ -17,7 +17,7 @@
  * exists to fix. It is deliberately not a reproduction of the fixed dashboard it
  * replaced: that layout was eight equal hardware cards under an engine block,
  * and reproducing it would have carried its lack of hierarchy across. An
- * operator who wants that arrangement back asks for it — it is the Legacy
+ * operator who wants that arrangement back asks for it — it is the Standard
  * starting layout New page offers (`startingLayouts.ts`) — rather than being
  * handed it on a fresh install.
  *
