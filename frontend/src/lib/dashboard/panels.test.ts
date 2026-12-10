@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { GRID_COLUMNS, GRID_MAX_ROWS } from './grid'
 import {
+  PANEL_GROUPS,
   PANEL_TYPES,
   PANEL_TYPE_IDS,
   defaultPanelSize,
@@ -8,6 +9,7 @@ import {
   isKnownPanelType,
   panelBindingKind,
   panelMetricGroups,
+  panelTypesByGroup,
   panelUsesWindow,
 } from './panels'
 
@@ -193,5 +195,35 @@ describe('panelMetricGroups', () => {
 
   it('gives none to a panel type this build does not implement', () => {
     expect(panelMetricGroups('gpu-voltage')).toEqual([])
+  })
+})
+
+describe('the palette groups', () => {
+  it('lists GPU, Host and Engine, in that order', () => {
+    expect(PANEL_GROUPS.map((g) => g.label)).toEqual(['GPU', 'Host', 'Engine'])
+  })
+
+  it('puts every panel type in exactly one group, the one it declares', () => {
+    const grouped = panelTypesByGroup().flatMap((g) => g.types)
+    expect([...grouped].sort()).toEqual([...PANEL_TYPE_IDS].sort())
+    for (const { id, types } of panelTypesByGroup()) {
+      for (const type of types) expect(PANEL_TYPES[type].group, type).toBe(id)
+    }
+  })
+
+  it('keeps declaration order inside a group, so the palette order is stable', () => {
+    for (const { types } of panelTypesByGroup()) {
+      const positions = types.map((t) => PANEL_TYPE_IDS.indexOf(t))
+      expect(positions).toEqual([...positions].sort((a, b) => a - b))
+    }
+  })
+
+  it('groups a panel by what it reads', () => {
+    for (const { id, types } of panelTypesByGroup()) {
+      if (id === 'gpu') for (const t of types) expect(PANEL_TYPES[t].binds, t).toBe('gpu')
+      if (id === 'engine') {
+        for (const t of types) expect(['engine', 'none'], t).toContain(PANEL_TYPES[t].binds)
+      }
+    }
   })
 })
