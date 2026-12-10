@@ -113,7 +113,9 @@ page is whatever set of panels you choose to put on it.
 
 - **Edit mode** — *Edit layout* to drag, resize, add and remove; live motion
   freezes while you work, and *Save layout* or *Discard* ends the session.
-  Outside it panels are fully interactive and never move
+  Outside it panels are fully interactive and never move. On a phone you can
+  still add, remove, retitle and save; moving and resizing wait for a wider
+  screen
 - **A palette of every metric** — click a type and it lands in the first free
   slot; in edit mode, the X on a panel's frame takes it off the page again, and
   *Undo* in the edit bar puts the last one removed back
