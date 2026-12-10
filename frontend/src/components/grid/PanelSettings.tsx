@@ -12,12 +12,16 @@ import { snapshotGpus } from '@/lib/identity'
 import { TIME_WINDOWS, type TimeWindow } from '@/types/events'
 import { BarButton } from './BarButton'
 
-interface PanelSettingsProps {
-  panel: DashboardPanel
+/** What an edit session lets the operator change about one panel. */
+export interface PanelEdits {
   onRename: (title: string) => void
   onWindowChange: (window: TimeWindow) => void
   onRepoint: (binding: PanelBinding) => void
   onRemove: () => void
+}
+
+interface PanelSettingsProps extends PanelEdits {
+  panel: DashboardPanel
   onClose: () => void
 }
 
@@ -25,10 +29,10 @@ interface PanelSettingsProps {
  * What one panel is, as opposed to where it sits: its title, the span its chart
  * covers, and what it is pointed at.
  *
- * It is a row above the grid rather than a form inside the panel, because a
- * panel can legitimately be one cell tall and a form that size is unusable. The
- * panel being configured says so in its own frame, which is what ties the two
- * together.
+ * It opens beside the panel's gear rather than inside the panel, because a
+ * panel can legitimately be one cell tall and a form that size is unusable
+ * (`GridPanel` places it). The title field takes focus, since renaming is what
+ * the operator most often came for.
  *
  * Removal is offered here as well as by the X on the frame, and either way the
  * edit bar can put the last removed panel back.
@@ -47,9 +51,8 @@ export function PanelSettings({
 }: PanelSettingsProps) {
   // What the operator is typing, spaces and all. The stored title is trimmed —
   // a blank one means "never renamed" — so a field reading back from it would
-  // swallow every space at the moment it was typed. Mounted per panel (the
-  // caller keys it), so switching panels starts the field from that panel's
-  // own title.
+  // swallow every space at the moment it was typed. Mounted each time the
+  // settings open, so the field starts from the panel's own title.
   const [draft, setDraft] = useState(panel.title ?? '')
 
   // The held snapshot, frozen with the rest of the page: the targets on offer
@@ -63,14 +66,16 @@ export function PanelSettings({
   )
 
   return (
-    <section
-      aria-label="Panel settings"
-      className="shrink-0 flex flex-wrap items-center gap-3 mb-2 px-2 py-1.5 rounded-md border border-[#76B900]/30 bg-white/[0.02]"
-    >
+    <div className="flex flex-col gap-2">
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+        Panel settings
+      </div>
+
       <Field label="Title">
         <input
           type="text"
           value={draft}
+          autoFocus
           // The type's own default, shown as the placeholder: clearing the
           // field is how a panel goes back to it, so it has to be visible.
           placeholder={defaultPanelTitle(panel.type)}
@@ -78,7 +83,7 @@ export function PanelSettings({
             setDraft(event.target.value)
             onRename(event.target.value)
           }}
-          className="w-44 bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60"
+          className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60"
         />
       </Field>
 
@@ -102,7 +107,7 @@ export function PanelSettings({
         </Field>
       )}
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="mt-1 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onRemove}
@@ -112,7 +117,7 @@ export function PanelSettings({
         </button>
         <BarButton onClick={onClose}>Done</BarButton>
       </div>
-    </section>
+    </div>
   )
 }
 
@@ -120,7 +125,7 @@ export function PanelSettings({
  *  that would have to be unique across however many panels a page holds. */
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex items-center gap-2 text-[11px] text-zinc-500">
+    <label className="flex flex-col gap-1 text-[11px] text-zinc-500">
       <span className="leading-none">{label}</span>
       {children}
     </label>
@@ -140,7 +145,7 @@ function Select({
     <select
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className="bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60 cursor-pointer"
+      className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-[#76B900]/60 cursor-pointer"
     >
       {options.map((option) => (
         <option

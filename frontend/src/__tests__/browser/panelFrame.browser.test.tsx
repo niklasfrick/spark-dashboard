@@ -23,8 +23,12 @@ describe('the controls on a panel frame', () => {
               window: DEFAULT_TIME_WINDOW,
             }}
             editing
-            onConfigure={() => {}}
-            onRemove={() => {}}
+            edits={{
+              onRename: () => {},
+              onWindowChange: () => {},
+              onRepoint: () => {},
+              onRemove: () => {},
+            }}
           />
         </div>
       </MetricsStoreProvider>,

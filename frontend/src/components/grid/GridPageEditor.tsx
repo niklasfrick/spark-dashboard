@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { LiveMotionContext } from '@/hooks/useLiveMotion'
 import { PageSelectionProvider } from '@/hooks/PageSelectionProvider'
 import { useElementSize } from '@/hooks/useElementSize'
-import type { PanelBinding } from '@/lib/dashboard/bindings'
 import type { SaveOutcome } from '@/lib/dashboard/client'
 import {
   addPanel,
@@ -18,11 +17,9 @@ import {
 } from '@/lib/dashboard/editing'
 import { defaultPanelTitle, type PanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPage, type DashboardPanel } from '@/lib/dashboard/schema'
-import type { TimeWindow } from '@/types/events'
 import { EditModeBar, type Refusal } from './EditModeBar'
 import { EmptyPageHint } from './EmptyPageHint'
 import { EngineRotationControl } from './EngineRotationControl'
-import { PanelSettings } from './PanelSettings'
 import { isNarrow } from './breakpoint'
 import { GridPage, type GridEditing, type PanelChrome } from './GridPage'
 
@@ -34,14 +31,12 @@ type RefusedRequest =
   | { kind: 'restore' }
 
 /** An edit session: the page as the operator is changing it, whatever the page
- *  last refused them, which panel's settings are open, and the last panel
- *  removed, which Undo puts back. */
+ *  last refused them, and the last panel removed, which Undo puts back. */
 interface EditSession {
   /** The session was begun to add panels, so the palette opens with it. */
   paletteOpen: boolean
   panels: DashboardPanel[]
   refused: RefusedRequest | null
-  configuringId: string | null
   removed: RemovedPanel | null
 }
 
@@ -68,7 +63,7 @@ interface GridPageEditorProps {
  * there are at all, and what each one is.
  *
  * The session is a working copy that lives only here: the grid moves panels
- * inside it, the palette adds to it and the settings row edits it, and the
+ * inside it, the palette adds to it and each panel's settings edit it, and the
  * stored configuration is untouched until the operator saves. That is what
  * makes discarding safe, and it is the only thing standing between an
  * experimental layout and one every colleague on this instance loads. Discard
@@ -156,7 +151,6 @@ export function GridPageEditor({
         paletteOpen,
         panels: page.panels,
         refused: null,
-        configuringId: null,
         removed: null,
       }),
     [page.panels],
@@ -173,17 +167,10 @@ export function GridPageEditor({
     })
   }, [])
 
-  /** One edit to the panel whose settings are open. */
-  const editConfigured = useCallback(
-    (edit: (panels: DashboardPanel[], panelId: string) => DashboardPanel[]) => {
-      setSession((current) =>
-        current?.configuringId
-          ? { ...current, panels: edit(current.panels, current.configuringId) }
-          : current,
-      )
-    },
-    [],
-  )
+  /** One edit from a panel's settings. */
+  const editPanels = useCallback((edit: (panels: DashboardPanel[]) => DashboardPanel[]) => {
+    setSession((current) => (current ? { ...current, panels: edit(current.panels) } : current))
+  }, [])
 
   const remove = useCallback((panelId: string) => {
     setSession((current) => {
@@ -193,9 +180,6 @@ export function GridPageEditor({
       return {
         paletteOpen: false,
         panels: removePanel(current.panels, panelId),
-        // The settings close with their panel — there is nothing left to
-        // configure — while another panel's stay open.
-        configuringId: current.configuringId === panelId ? null : current.configuringId,
         // A refusal about the removed panel is no longer about anything; one
         // about a different panel, or a refused addition, still is. One about
         // the last Undo is about a panel this removal replaces.
@@ -223,18 +207,14 @@ export function GridPageEditor({
     })
   }, [])
 
-  const chrome = useMemo(
-    (): PanelChrome => ({
-      configuringId: session?.configuringId ?? null,
-      onConfigure: (panelId) =>
-        setSession((current) =>
-          current
-            ? { ...current, configuringId: current.configuringId === panelId ? null : panelId }
-            : current,
-        ),
-      onRemove: remove,
+  const chrome = useCallback<PanelChrome>(
+    (panelId) => ({
+      onRename: (title) => editPanels((panels) => renamePanel(panels, panelId, title)),
+      onWindowChange: (window) => editPanels((panels) => setPanelWindow(panels, panelId, window)),
+      onRepoint: (binding) => editPanels((panels) => repointPanel(panels, panelId, binding)),
+      onRemove: () => remove(panelId),
     }),
-    [session?.configuringId, remove],
+    [editPanels, remove],
   )
 
   const shown = useMemo(
@@ -268,10 +248,6 @@ export function GridPageEditor({
 
   const removedTitle = session?.removed ? panelTitle(session.removed.panel) : null
 
-  const configured = session?.configuringId
-    ? shown.panels.find((panel) => panel.id === session.configuringId)
-    : undefined
-
   return (
     <div
       ref={containerRef}
@@ -289,7 +265,7 @@ export function GridPageEditor({
 
           Everything inside holds still while the page is being edited: no
           engine rotation, no counting, no chart or log redrawing under a panel
-          in flight — and no target appearing in the settings row's own lists
+          in flight — and no target appearing in a panel's settings' own lists
           while the operator is choosing between them. */}
       <PageSelectionProvider source={page.source}>
         <LiveMotionContext.Provider value={session === null}>
@@ -310,26 +286,6 @@ export function GridPageEditor({
             onSave={() => void save()}
             onDiscard={() => setSession(null)}
           />
-
-          {configured && (
-            <PanelSettings
-              // Keyed by the panel, so opening another one's settings starts its
-              // title field from that panel rather than from the last.
-              key={configured.id}
-              panel={configured}
-              onRename={(title) => editConfigured((panels, id) => renamePanel(panels, id, title))}
-              onWindowChange={(window: TimeWindow) =>
-                editConfigured((panels, id) => setPanelWindow(panels, id, window))
-              }
-              onRepoint={(binding: PanelBinding) =>
-                editConfigured((panels, id) => repointPanel(panels, id, binding))
-              }
-              onRemove={() => remove(configured.id)}
-              onClose={() =>
-                setSession((current) => (current ? { ...current, configuringId: null } : current))
-              }
-            />
-          )}
 
           <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
             <GridPage
