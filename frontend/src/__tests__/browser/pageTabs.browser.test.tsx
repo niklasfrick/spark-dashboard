@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NewPageControl } from '@/components/pages/NewPageControl'
 import { PageTabs } from '@/components/pages/PageTabs'
 import type { DashboardPage } from '@/lib/dashboard/schema'
 
@@ -31,7 +32,21 @@ function Harness({ width, list, activePageId }: {
 }) {
   return (
     <div style={{ width, display: 'flex' }}>
-      <PageTabs pages={list} activePageId={activePageId} locked={false} onSelect={() => {}} />
+      <PageTabs
+        pages={list}
+        activePageId={activePageId}
+        locked={false}
+        onSelect={() => {}}
+        addPage={
+          <NewPageControl
+            pages={list}
+            readOnly={false}
+            locked={false}
+            busy={false}
+            onCreate={async () => false}
+          />
+        }
+      />
     </div>
   )
 }
@@ -53,6 +68,34 @@ function stripTabs(): string[] {
 }
 
 const overflowButton = () => screen.queryByRole('button', { name: /more$/ })
+const addPageButton = () => screen.getByRole('button', { name: 'Add page' })
+
+/**
+ * The overflow button whatever it reads: a count, or the page in view when no
+ * tab fits. Every button in the strip except the "+".
+ */
+const overflowToggle = () =>
+  within(screen.getByRole('navigation', { name: 'Pages' }))
+    .queryAllByRole('button')
+    .find((button) => button !== addPageButton())
+
+/** The right edge of the last tab on the strip, or of the overflow button when there is one. */
+function stripEnd(): number {
+  const nav = screen.getByRole('navigation', { name: 'Pages' })
+  const menu = screen.queryByRole('list', { name: 'More pages' })
+  const tabs = within(nav)
+    .queryAllByRole('link')
+    .filter((tab) => !menu?.contains(tab))
+  return Math.max(
+    ...tabs.map((tab) => tab.getBoundingClientRect().right),
+    overflowToggle()?.getBoundingClientRect().right ?? -Infinity,
+  )
+}
+
+/** The space between the end of the strip and the "+". */
+function gapBeforeAddPage(): number {
+  return addPageButton().getBoundingClientRect().left - stripEnd()
+}
 
 /**
  * Waits for the strip to have been measured and re-rendered on it.
@@ -80,6 +123,26 @@ describe('the page tabs in a real layout engine', () => {
     expect(overflowButton()).toBeNull()
   })
 
+  it('puts the "+" right after the last tab, not at the far end of the header', async () => {
+    // The old Pages button sat 359 px from the tabs, pushed right by the
+    // strip's own `flex: 1`.
+    render(<Harness width={2000} list={pages(3)} activePageId="page-1" />)
+    await measured()
+
+    expect(gapBeforeAddPage()).toBeGreaterThanOrEqual(0)
+    expect(gapBeforeAddPage()).toBeLessThanOrEqual(8)
+  })
+
+  it('puts the "+" right after the overflow button when tabs overflow', async () => {
+    render(<Harness width={600} list={pages(8)} activePageId="page-1" />)
+    await waitFor(() => expect(overflowButton()).not.toBeNull())
+
+    const gap =
+      addPageButton().getBoundingClientRect().left - overflowButton()!.getBoundingClientRect().right
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThanOrEqual(8)
+  })
+
   it('moves the tabs that do not fit into a menu, and keeps them one click away', async () => {
     const list = pages(8)
     render(<Harness width={600} list={list} activePageId="page-1" />)
@@ -98,20 +161,21 @@ describe('the page tabs in a real layout engine', () => {
     expect([...visible, ...hidden].sort()).toEqual(list.map((page) => page.name).sort())
   })
 
-  it('never lets the strip run past the header it sits in', async () => {
-    render(<Harness width={600} list={pages(8)} activePageId="page-1" />)
-    await waitFor(() => expect(overflowButton()).not.toBeNull())
+  it.each([90, 300, 600, 1200])(
+    'never lets the strip and the "+" run past a %ipx header',
+    async (width) => {
+      render(<Harness width={width} list={pages(8)} activePageId="page-1" />)
+      // Measured once anything has gone into the menu.
+      await waitFor(() => expect(overflowToggle()).toBeDefined())
 
-    const nav = screen.getByRole('navigation', { name: 'Pages' }).getBoundingClientRect()
-    const rightmost = Math.max(
-      ...within(screen.getByRole('navigation', { name: 'Pages' }))
-        .getAllByRole('link')
-        .map((tab) => tab.getBoundingClientRect().right),
-      overflowButton()!.getBoundingClientRect().right,
-    )
+      const nav = screen.getByRole('navigation', { name: 'Pages' }).getBoundingClientRect()
+      const plus = addPageButton().getBoundingClientRect()
 
-    expect(rightmost).toBeLessThanOrEqual(nav.right + 1)
-  })
+      expect(stripEnd()).toBeLessThanOrEqual(plus.left)
+      expect(plus.left).toBeGreaterThanOrEqual(nav.left)
+      expect(plus.right).toBeLessThanOrEqual(nav.right + 1)
+    },
+  )
 
   it('keeps the page being viewed on the strip when it sits past the fold', async () => {
     // The last of eight, which no prefix of the list would ever reach.
@@ -154,5 +218,8 @@ describe('the page tabs in a real layout engine', () => {
 
     await waitFor(() => expect(stripTabs()).toHaveLength(8))
     expect(overflowButton()).toBeNull()
+    // And the "+" follows them out, still beside the last tab.
+    expect(gapBeforeAddPage()).toBeGreaterThanOrEqual(0)
+    expect(gapBeforeAddPage()).toBeLessThanOrEqual(8)
   })
 })

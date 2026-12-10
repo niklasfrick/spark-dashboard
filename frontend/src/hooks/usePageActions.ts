@@ -22,8 +22,11 @@ import type { StartingLayout } from '@/lib/dashboard/startingLayouts'
 export interface PageActions {
   /** A page write is in flight. A second one would race it. */
   busy: boolean
-  /** An empty page, or, given one, a page from a starting layout. */
-  create: (layout?: StartingLayout) => Promise<boolean>
+  /**
+   * A page from a starting layout, or an empty one for null. A blank name
+   * takes the automatic one (`newPageName`). Lands on the page once stored.
+   */
+  create: (layout: StartingLayout | null, name: string) => Promise<boolean>
   rename: (name: string) => Promise<boolean>
   /** What the page's following panels show. Null puts it back on automatic. */
   setSource: (source: PageSource | null) => Promise<boolean>
@@ -77,11 +80,11 @@ export function usePageActions(
 
   return {
     busy,
-    create: (layout) =>
+    create: (layout, name) =>
       run((current) => {
         const { document: next, pageId: created } = layout
-          ? addPageFrom(current, layout)
-          : addPage(current)
+          ? addPageFrom(current, layout, name)
+          : addPage(current, name)
         return saveAndGo(next, created)
       }),
     rename: (name) =>

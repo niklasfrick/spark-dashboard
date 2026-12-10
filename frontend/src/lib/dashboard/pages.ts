@@ -42,26 +42,39 @@ export interface AddPageOutcome {
  * they came for. Starting from a built-in arrangement instead is a choice made
  * by name, and is `addPageFrom`.
  *
- * `name` is optional because creating a page and naming it are separate moves —
- * the tab appears first, and renaming it is the same action as renaming any
- * other page.
+ * `name` is optional. A blank one gets the automatic name, `newPageName`.
  */
 export function addPage(document: DashboardDocument, name?: string): AddPageOutcome {
-  const chosen = name?.trim() || unusedPageName(document.pages)
-  return appended(document, chosen, [])
+  return appended(document, name?.trim() || newPageName(document.pages, null), [])
 }
 
 /**
  * The document with one more page at the end, holding a fresh copy of a
  * starting layout's panels.
  *
- * Named after the layout, so the tab says what the operator asked for — and
- * numbered when a page already has that name, because two identically named
- * tabs are indistinguishable. Once made it is a page like any other: nothing
- * ties it back to the layout, and no other page changes.
+ * Named as the operator typed it, or, with no name given, after the layout, so
+ * the tab says what the operator asked for. Once made it is a page like any
+ * other: nothing ties it back to the layout, and no other page changes.
  */
-export function addPageFrom(document: DashboardDocument, layout: StartingLayout): AddPageOutcome {
-  return appended(document, unusedNameFrom(document.pages, layout.name), layout.panels())
+export function addPageFrom(
+  document: DashboardDocument,
+  layout: StartingLayout,
+  name?: string,
+): AddPageOutcome {
+  return appended(document, name?.trim() || newPageName(document.pages, layout), layout.panels())
+}
+
+/**
+ * What a new page is called when the operator names nothing: the layout's name
+ * for a page from a starting layout, its position for an empty one. Numbered or
+ * skipped past when a page already has it, because two identically named tabs
+ * are indistinguishable.
+ */
+export function newPageName(
+  pages: readonly DashboardPage[],
+  layout: StartingLayout | null,
+): string {
+  return layout ? unusedNameFrom(pages, layout.name) : unusedPageName(pages)
 }
 
 function appended(
