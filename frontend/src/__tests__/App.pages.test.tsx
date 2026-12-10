@@ -158,6 +158,60 @@ describe('the page tabs', () => {
   })
 })
 
+describe('the root', () => {
+  const currentTab = () => within(tabs()).getByRole('link', { current: 'page' })
+
+  it('returns to the page this browser opened last, and keeps the address bar at the root', async () => {
+    const fetchMock = serveConfiguration({ document: twoPages() })
+    await openPage(fetchMock, '/')
+    await userEvent.click(within(tabs()).getByRole('link', { name: 'Wall Display' }))
+
+    await reload(fetchMock, '/')
+
+    expect(currentTab()).toHaveTextContent('Wall Display')
+    expect(screen.getByRole('region', { name: 'Memory' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+  })
+
+  it('falls back to the first page when the remembered one was deleted', async () => {
+    window.localStorage.setItem('spark-dashboard:last-page', 'deleted')
+
+    await openPage(serveConfiguration({ document: twoPages() }), '/')
+
+    expect(currentTab()).toHaveTextContent('Watch')
+    expect(screen.queryByText('No page at this address')).not.toBeInTheDocument()
+  })
+
+  it('never overrides a page URL, which is what a kiosk is pointed at', async () => {
+    window.localStorage.setItem('spark-dashboard:last-page', 'wall')
+
+    await openPage(serveConfiguration({ document: twoPages() }), '/pages/watch')
+
+    expect(currentTab()).toHaveTextContent('Watch')
+    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+  })
+
+  it('stores nothing for a browser that has only been at the root, so it follows the first page', async () => {
+    await openPage(serveConfiguration({ document: twoPages() }), '/')
+
+    expect(currentTab()).toHaveTextContent('Watch')
+    expect(window.localStorage.getItem('spark-dashboard:last-page')).toBeNull()
+  })
+
+  it('shows the first page when browser storage is unavailable', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage disabled')
+    })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage disabled')
+    })
+
+    await openPage(serveConfiguration({ document: twoPages() }), '/')
+
+    expect(currentTab()).toHaveTextContent('Watch')
+  })
+})
+
 describe('creating a page', () => {
   it('stores the new page and lands the operator on it, empty and ready to fill', async () => {
     const fetchMock = serveConfiguration({ document: twoPages() })

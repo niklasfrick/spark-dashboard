@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { useDashboardConfiguration } from './hooks/useDashboardConfiguration'
 import { useMetrics } from './hooks/useMetrics'
 import { useMetricsIngest } from './hooks/useMetricsIngest'
+import { useLastViewedPage } from './hooks/useLastViewedPage'
 import { useRoute } from './hooks/useRoute'
 import { LogStreamProvider } from './hooks/LogStreamProvider'
 import { MetricsStoreProvider } from './hooks/MetricsStoreProvider'
@@ -35,11 +36,19 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   // Null document means the load has not resolved; rendering nothing beats
   // flashing the preset past an operator whose real page is milliseconds away.
   //
-  // A null pageId is the root URL, which follows the page list rather than
-  // pinning one — see `lib/dashboard/routes`. There is always a first page to
-  // follow: a stored document with no pages is not something an operator can be
-  // shown, so the loader resolves that to the preset before it reaches here.
-  const page = document && (pageId === null ? document.pages[0] : findPage(document, pageId))
+  // A null pageId is the root URL, which pins no page — see
+  // `lib/dashboard/routes`. It returns to the page this browser last opened
+  // while the document still has it, and otherwise follows the page list. There
+  // is always a first page to follow: a stored document with no pages is not
+  // something an operator can be shown, so the loader resolves that to the
+  // preset before it reaches here.
+  const pinned = document && pageId !== null ? findPage(document, pageId) : undefined
+  const lastViewed = useLastViewedPage(pinned?.id ?? null)
+  const page =
+    document &&
+    (pageId === null
+      ? ((lastViewed !== null && findPage(document, lastViewed)) || document.pages[0])
+      : pinned)
 
   // The whole document is written, not the page: it is one instance-scoped
   // configuration, and a save has to carry the pages the operator was not
@@ -105,8 +114,8 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
 
 /**
  * What a kiosk URL lands on once the page it names has been deleted. The way
- * out is the root, which follows the page list and so always has something to
- * show.
+ * out is the root, which falls back to the first page and so always has
+ * something to show.
  */
 function MissingPage({ pageId }: { pageId: string }) {
   return (
