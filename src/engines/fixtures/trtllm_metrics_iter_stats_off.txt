@@ -1,0 +1,213 @@
+# HELP trtllm_e2e_request_latency_seconds Histogram of end to end request latency in seconds.
+# TYPE trtllm_e2e_request_latency_seconds histogram
+trtllm_e2e_request_latency_seconds_sum{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 0.8023840000387281
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="0.3",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="0.5",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="0.8",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="1.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="1.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="2.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="2.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="5.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="10.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="15.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="20.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="30.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="40.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="50.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="60.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="120.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="240.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="480.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="960.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="1920.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="7680.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_bucket{engine_type="pytorch",le="+Inf",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_e2e_request_latency_seconds_count{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_time_to_first_token_seconds Histogram of time to first token in seconds.
+# TYPE trtllm_time_to_first_token_seconds histogram
+trtllm_time_to_first_token_seconds_sum{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 0.029703000094741583
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.001",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.005",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.01",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.02",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.04",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.06",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.08",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.1",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.25",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="0.75",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="1.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="2.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="5.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="7.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="10.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="20.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="40.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="80.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="160.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="640.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="2560.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_bucket{engine_type="pytorch",le="+Inf",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_to_first_token_seconds_count{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_time_per_output_token_seconds Histogram of time per output token in seconds.
+# TYPE trtllm_time_per_output_token_seconds histogram
+trtllm_time_per_output_token_seconds_sum{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 0.02492519354658021
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.01",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.025",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.05",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.075",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.1",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.15",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.2",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.3",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.4",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="0.75",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="1.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="2.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="5.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="7.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="10.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="20.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="40.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="80.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_bucket{engine_type="pytorch",le="+Inf",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_time_per_output_token_seconds_count{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_request_queue_time_seconds Histogram of time spent in WAITING phase for request.
+# TYPE trtllm_request_queue_time_seconds histogram
+trtllm_request_queue_time_seconds_sum{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0022550001740455627
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="0.3",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="0.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="0.8",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="1.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="1.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="2.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="2.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="5.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="10.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="15.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="20.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="30.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="40.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="50.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="60.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="120.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="240.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="480.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="960.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="1920.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="7680.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_bucket{engine_type="pytorch",le="+Inf",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_queue_time_seconds_count{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_request_prefill_time_seconds Histogram of prefill (context) phase duration in seconds (first_token_time - first_scheduled_time).
+# TYPE trtllm_request_prefill_time_seconds histogram
+trtllm_request_prefill_time_seconds_sum{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 0.02744799992069602
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="0.001",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="0.005",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="0.01",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="0.025",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="0.05",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="0.1",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="0.25",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="0.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="1.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="2.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="5.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="10.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="20.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="40.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="80.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="160.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="640.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="2560.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_bucket{engine_type="pytorch",le="+Inf",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_prefill_time_seconds_count{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_request_decode_time_seconds Histogram of decode (generation) phase duration in seconds (last_token_time - first_token_time).
+# TYPE trtllm_request_decode_time_seconds histogram
+trtllm_request_decode_time_seconds_sum{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 0.7726809999439865
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="0.3",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="0.5",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="0.8",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="1.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="1.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="2.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="2.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="5.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="10.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="15.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="20.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="30.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="40.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="50.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="60.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="120.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="240.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="480.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="960.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="1920.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="7680.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_bucket{engine_type="pytorch",le="+Inf",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_decode_time_seconds_count{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_request_inference_time_seconds Histogram of total inference duration in seconds (last_token_time - first_scheduled_time).
+# TYPE trtllm_request_inference_time_seconds histogram
+trtllm_request_inference_time_seconds_sum{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 0.8001289998646826
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="0.3",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="0.5",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="0.8",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="1.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="1.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="2.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="2.5",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="5.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="10.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="15.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="20.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="30.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="40.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="50.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="60.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="120.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="240.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="480.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="960.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="1920.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="7680.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_bucket{engine_type="pytorch",le="+Inf",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_request_inference_time_seconds_count{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_prompt_cached_tokens_per_request Histogram of cached prompt tokens per request.
+# TYPE trtllm_prompt_cached_tokens_per_request histogram
+trtllm_prompt_cached_tokens_per_request_sum{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="0.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="64.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="128.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="256.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="512.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="1024.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="2048.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="4096.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="8192.0",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_bucket{engine_type="pytorch",le="+Inf",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+trtllm_prompt_cached_tokens_per_request_count{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_prompt_cached_tokens_total Process-lifetime total prompt tokens served from KV cache. Resets only when the serving process restarts, not when the KV cache is flushed or evicted.
+# TYPE trtllm_prompt_cached_tokens_total counter
+trtllm_prompt_cached_tokens_total{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 0.0
+# HELP trtllm_request_success_total Count of successfully processed requests.
+# TYPE trtllm_request_success_total counter
+trtllm_request_success_total{engine_type="pytorch",finished_reason="length",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_prompt_tokens_total Cumulative number of prompt (input) tokens processed.
+# TYPE trtllm_prompt_tokens_total counter
+trtllm_prompt_tokens_total{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_generation_tokens_total Cumulative number of generation (output) tokens produced.
+# TYPE trtllm_generation_tokens_total counter
+trtllm_generation_tokens_total{engine_type="pytorch",model_name="nvidia/Qwen3-8B-NVFP4"} 32.0
+# HELP trtllm_model_config_info Model configuration info
+# TYPE trtllm_model_config_info gauge
+trtllm_model_config_info{dtype="auto",engine_type="pytorch",gpu_type="NVIDIA GB10",max_model_len="8192",model="nvidia/Qwen3-8B-NVFP4",model_name="nvidia/Qwen3-8B-NVFP4",pid="1",quantization="none",served_model_name="nvidia/Qwen3-8B-NVFP4"} 1.0
+# HELP trtllm_parallel_config_info Parallelism configuration info
+# TYPE trtllm_parallel_config_info gauge
+trtllm_parallel_config_info{context_parallel_size="1",engine_type="pytorch",gpu_count="1",model_name="nvidia/Qwen3-8B-NVFP4",pid="1",pipeline_parallel_size="1",tensor_parallel_size="1"} 1.0
+# HELP trtllm_kv_cache_config_info KV cache configuration info
+# TYPE trtllm_kv_cache_config_info gauge
+trtllm_kv_cache_config_info{cache_dtype="auto",enable_block_reuse="True",enable_partial_reuse="True",engine_type="pytorch",free_gpu_memory_fraction="0.1",model_name="nvidia/Qwen3-8B-NVFP4",pid="1"} 1.0
