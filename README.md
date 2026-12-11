@@ -4,8 +4,9 @@ Real-time hardware and LLM inference monitoring for Linux systems with NVIDIA
 GPUs. Developed and tested on the NVIDIA DGX Spark, but works on any Linux
 host with NVIDIA drivers — discrete-GPU workstations, DGX boxes, cloud VMs.
 A Rust backend collects GPU, CPU, memory, disk, and network metrics alongside
-vLLM, SGLang, llama.cpp, infernix, Hibana and Basalt engine statistics (plus status
-and loaded models for Ollama) and streams them over WebSocket to a React frontend.
+vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt and TensorRT-LLM engine statistics
+(plus status and loaded models for Ollama) and streams them over WebSocket to a React
+frontend.
 
 ![Stack](https://img.shields.io/badge/Rust-Axum-orange) ![Stack](https://img.shields.io/badge/React_19-TypeScript-blue) ![Stack](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4) ![Stack](https://img.shields.io/badge/Vite_8-646CFF) ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -80,7 +81,7 @@ for details on what each script does.
   (e.g. DGX Spark GB10, GH200)
 - Disk and network I/O throughput
 
-**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix, Hibana and Basalt via Prometheus metrics)
+**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt and TensorRT-LLM via Prometheus metrics)
 - Tokens per second (generation + prompt)
 - Time to first token, inter-token latency, end-to-end latency, queue time
 - Active/queued requests, batch size, request slots in use
@@ -295,7 +296,7 @@ spark-dashboard service status
       --gpu-index <IDX>       Optional NVML GPU index to monitor [env: SPARK_DASHBOARD_GPU_INDEX]
       --simulate-gpus <N>     Append N fictive GPUs with simulated data (dev aid) [env: SPARK_DASHBOARD_SIMULATE_GPUS]
       --demo                  Run on simulated GPUs, engines and host metrics only (demos, screenshots) [env: SPARK_DASHBOARD_DEMO]
-      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix, hibana, basalt or ollama [env: SPARK_DASHBOARD_ENGINE]
+      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix, hibana, basalt, tensorrt-llm or ollama [env: SPARK_DASHBOARD_ENGINE]
       --engine-url <URL>      Manual engine endpoint (requires --engine) [env: SPARK_DASHBOARD_ENGINE_URL]
       --engine-api-key <KEY>  API key for an endpoint, paired by index with --engine-url [env: SPARK_DASHBOARD_ENGINE_API_KEY]
       --provider-api-key <KEY> Fallback API key for any endpoint [env: SPARK_DASHBOARD_PROVIDER_API_KEY]
@@ -304,9 +305,9 @@ spark-dashboard service status
 
 On multi-GPU hosts, Spark Dashboard monitors all available NVIDIA GPUs by
 default. Use `--gpu-index` to focus on one device. Engines are auto-detected via
-process scan and Docker API (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt and
-Ollama, on their default ports 8000, 30000, 9931 (8080 before llama.cpp v0.7.0), 8080,
-one per Hibana target from 30001, 8080, and 11434).
+process scan and Docker API (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt,
+TensorRT-LLM and Ollama, on their default ports 8000, 30000, 9931 (8080 before llama.cpp
+v0.7.0), 8080, one per Hibana target from 30001, 8080, 8000, and 11434).
 A containerized engine is probed on the host network, on the host port that
 publishes its listening port (then on any other port it publishes), or — on a
 bridge or Compose network — on the container's own IP on that network.
@@ -468,6 +469,56 @@ out of the one unified memory pool; the panel shows them side by side and never
 adds them up. The dashboard never reads Basalt's state stream, request
 monitor, `/status` or logs. Basalt has no `--demo` simulator. Notes on its
 routes and metrics are in [docs/engines/basalt.md](docs/engines/basalt.md).
+
+TensorRT-LLM (`trtllm-serve`) is detected with no configuration: a host
+process running `trtllm-serve` (by any path, as its console script under
+Python, or as `python -m tensorrt_llm.commands.serve`, behind `sudo` too), or a
+container whose command runs it, also behind NVIDIA's entrypoint, is found and
+confirmed as TensorRT-LLM by its `/v1/models`, which lists the model as owned
+by `tensorrt_llm`. NVIDIA's image (`nvcr.io/nvidia/tensorrt-llm/release`) or a
+container named after TensorRT-LLM counts only once a `trtllm-serve` process
+runs in it: the image runs benchmarks and shells as much as servers. Its other
+subcommands (`disaggregated`, `mm_embedding_serve`, `embeddings`) and a
+`--grpc` server are not detected. The processes it runs (`prte`, the MPI
+worker that holds the GPU memory, and the children 1.4 starts with its own
+arguments) are its PIDs, never engines of their own. It listens on its
+`--port`, otherwise on 8000, at its `--host` (default `localhost`, so a
+container must be started with `--host 0.0.0.0` to be reachable through a
+published port). Point at a server the scan misses with `--engine tensorrt-llm
+--engine-url http://<host>:<port>` (`trtllm`, `trt-llm` and `tensorrtllm` work
+too). It serves metrics only when its `--config` YAML turns them on; the
+requests in flight, KV cache and request slots need the second key:
+
+```yaml
+return_perf_metrics: true      # mounts /prometheus/metrics
+enable_iter_perf_stats: true   # requests running and waiting, KV cache, slots
+```
+
+Without the first, every metric panel says the engine is running with metrics
+off and names `return_perf_metrics: true`. It reports throughput, the request
+total, queue time, prefix cache hits (the prompt tokens served from the KV
+cache), speculative decoding (from its per-request draft counters), and time
+to first token, end-to-end latency and time per output token (means,
+percentiles and SLO goodput); batch size, inter-token latency and preemptions
+read "not reported". TensorRT-LLM adds a request's tokens to its counters only
+when the request finishes, and has no counter of the tokens in flight, so its
+throughput reads 0 tok/s while requests generate and moves when they finish.
+The tokens that finish are then read over the time their requests ran, their
+end-to-end latency less the time they waited for a slot: one 1,500-token answer
+of 38 s reads 39 tok/s as it ends, eight requests that finish together read
+their sum, a client that sends one request after another reads its own speed,
+and requests that finish a second apart read the rate the engine served at
+while they ran, not the tokens over that second. While some requests of a
+batch still run, the rate counts only those that finished and reads low. The
+average is the tokens over the time requests were being served, with time they
+shared counted once. Prompt throughput is read the same way. Running and queued requests, KV cache use and
+request slots show only from TensorRT-LLM 1.4.0rc5 on, read off its
+`/version`: earlier releases refresh those gauges only as a request finishes,
+so they read "1 running" on an idle server and never show a queue, and the
+dashboard says "not reported" rather than show them. The dashboard reads `/prometheus/metrics` only, never the JSON `/metrics`, whose
+every read takes stats away from other readers. TensorRT-LLM has no `--demo`
+simulator. Notes on its routes and metrics are in
+[docs/engines/tensorrt-llm.md](docs/engines/tensorrt-llm.md).
 
 Ollama has no metric panels, and unlike SGLang no flag changes that: it exposes
 no server-side metrics at all. The dashboard still shows the engine's status,
@@ -861,6 +912,7 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │       ├── infernix.rs         infernix adapter (Prometheus parsing)
 │       ├── hibana.rs           Hibana adapter (Prometheus parsing)
 │       ├── basalt.rs           Basalt adapter (Prometheus + stats document)
+│       ├── trtllm.rs           TensorRT-LLM adapter (Prometheus parsing)
 │       └── prometheus.rs       Prometheus text-format parser
 ├── frontend/
 │   └── src/

@@ -29,7 +29,7 @@ _Avoid_: server, model, backend (the backend is the Rust process)
 
 **Engine type**:
 Which inference server software an engine is (vLLM, SGLang, llama.cpp, infernix, Hibana,
-Basalt, Ollama).
+Basalt, TensorRT-LLM, Ollama).
 Decides how the engine is detected and which metrics it can report.
 _Avoid_: engine kind, runtime, flavor, provider (a provider publishes models)
 
