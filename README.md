@@ -4,9 +4,9 @@ Real-time hardware and LLM inference monitoring for Linux systems with NVIDIA
 GPUs. Developed and tested on the NVIDIA DGX Spark, but works on any Linux
 host with NVIDIA drivers — discrete-GPU workstations, DGX boxes, cloud VMs.
 A Rust backend collects GPU, CPU, memory, disk, and network metrics alongside
-vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt and TensorRT-LLM engine statistics
-(plus status and loaded models for Ollama) and streams them over WebSocket to a React
-frontend.
+vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt, TensorRT-LLM and TensorFold engine
+statistics (plus status and loaded models for Ollama) and streams them over WebSocket to
+a React frontend.
 
 ![Stack](https://img.shields.io/badge/Rust-Axum-orange) ![Stack](https://img.shields.io/badge/React_19-TypeScript-blue) ![Stack](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4) ![Stack](https://img.shields.io/badge/Vite_8-646CFF) ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -81,7 +81,7 @@ for details on what each script does.
   (e.g. DGX Spark GB10, GH200)
 - Disk and network I/O throughput
 
-**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt and TensorRT-LLM via Prometheus metrics)
+**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt, TensorRT-LLM and TensorFold via Prometheus metrics)
 - Tokens per second (generation + prompt)
 - Time to first token, inter-token latency, end-to-end latency, queue time
 - Active/queued requests, batch size, request slots in use
@@ -296,7 +296,7 @@ spark-dashboard service status
       --gpu-index <IDX>       Optional NVML GPU index to monitor [env: SPARK_DASHBOARD_GPU_INDEX]
       --simulate-gpus <N>     Append N fictive GPUs with simulated data (dev aid) [env: SPARK_DASHBOARD_SIMULATE_GPUS]
       --demo                  Run on simulated GPUs, engines and host metrics only (demos, screenshots) [env: SPARK_DASHBOARD_DEMO]
-      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix, hibana, basalt, tensorrt-llm or ollama [env: SPARK_DASHBOARD_ENGINE]
+      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix, hibana, basalt, tensorrt-llm, tensorfold or ollama [env: SPARK_DASHBOARD_ENGINE]
       --engine-url <URL>      Manual engine endpoint (requires --engine) [env: SPARK_DASHBOARD_ENGINE_URL]
       --engine-api-key <KEY>  API key for an endpoint, paired by index with --engine-url [env: SPARK_DASHBOARD_ENGINE_API_KEY]
       --provider-api-key <KEY> Fallback API key for any endpoint [env: SPARK_DASHBOARD_PROVIDER_API_KEY]
@@ -306,8 +306,9 @@ spark-dashboard service status
 On multi-GPU hosts, Spark Dashboard monitors all available NVIDIA GPUs by
 default. Use `--gpu-index` to focus on one device. Engines are auto-detected via
 process scan and Docker API (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt,
-TensorRT-LLM and Ollama, on their default ports 8000, 30000, 9931 (8080 before llama.cpp
-v0.7.0), 8080, one per Hibana target from 30001, 8080, 8000, and 11434).
+TensorRT-LLM, TensorFold and Ollama, on their default ports 8000, 30000, 9931 (8080
+before llama.cpp v0.7.0), 8080, one per Hibana target from 30001, 8080, 8000, 8080, and
+11434).
 A containerized engine is probed on the host network, on the host port that
 publishes its listening port (then on any other port it publishes), or — on a
 bridge or Compose network — on the container's own IP on that network.
@@ -523,6 +524,47 @@ dashboard says "not reported" rather than show them. The dashboard reads `/prome
 every read takes stats away from other readers. TensorRT-LLM has no `--demo`
 simulator. Notes on its routes and metrics are in
 [docs/engines/tensorrt-llm.md](docs/engines/tensorrt-llm.md).
+
+TensorFold (`tensorfold-native serve`) is detected with no configuration: a
+host process running `tensorfold-native serve`, `tensorfold serve` or a family
+build's `tensorfold-<family> serve` (by any path, or the Python server's
+`python -m tensorfold serve`, behind `sudo` too), or a container whose command
+runs it, is found and confirmed as TensorFold by the `Server: TensorFold`
+header every answer carries. The official image
+(`ghcr.io/ashhart/tensorfold`) or a container named after TensorFold counts
+only once a `tensorfold-native serve` process runs in it: the image's
+entrypoint runs every subcommand. It listens on its `--port`, otherwise on
+8080, at its `--host` (default `127.0.0.1`, so a container must be started with
+`--host 0.0.0.0`). Not detected: the servers `tensorfold start`, `chat`,
+`benchmark` and the router spawn on `--port 0`, on the host or in a container,
+a server on `--unix-socket` or `--listen-fd`, and a port set only in a
+`--config` file (such a server is probed on 8080 only); point at one with
+`--engine tensorfold --engine-url http://<host>:<port>`. Its metrics are always
+on. Started with an API key (`--api-key-file` or `TENSORFOLD_API_KEY`, which
+`tensorfold start` requires), it answers only `/health` without it: its status
+still shows, and its metric panels say authentication is required until the
+dashboard has the key, given as for infernix above (`--engine-api-key` paired
+with the URL, or `--provider-api-key`), or until it is launched with
+`--metrics-open`. It reports throughput, running and queued requests against
+its request slots (its `--parallel` lanes), the request total, KV cache use,
+speculative decoding (its MTP counters), and time to first token, end-to-end
+latency and time per output token (means, percentiles and SLO goodput); prefix
+cache hits once it keeps prompt states, preemptions once it counts one, and
+queue time only when started with `TENSORFOLD_PHASE_METRICS=1`. Batch size and inter-token latency read "not
+reported". TensorFold adds a request's tokens to its token counters only when
+it finishes, so the throughput is read off its scheduler's counters, which
+count each token as it is decoded or prefilled: the live rate is the tokens
+since the last poll over the seconds since, and the average the tokens over
+the seconds requests were decoding. An engine that publishes no scheduler
+counters (a family round planner, such as Flash Next's) has its throughput read
+as TensorRT-LLM's is: the tokens of the requests that finished over the seconds
+they decoded and prefilled, held between finishes while requests run. Started
+with `--idle-unload`, it parks its model when idle, and the dashboard's
+polling does not keep it loaded: a parked engine shows as running and idle,
+with rates, requests and KV cache 0 and its totals carrying on, never as
+restarted, and it reloads on the next request.
+Verified against v1.4.2. TensorFold has no `--demo` simulator. Notes on its
+routes and metrics are in [docs/engines/tensorfold.md](docs/engines/tensorfold.md).
 
 Ollama has no metric panels, and unlike SGLang no flag changes that: it exposes
 no server-side metrics at all. The dashboard still shows the engine's status,
@@ -917,6 +959,7 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │       ├── hibana.rs           Hibana adapter (Prometheus parsing)
 │       ├── basalt.rs           Basalt adapter (Prometheus + stats document)
 │       ├── trtllm.rs           TensorRT-LLM adapter (Prometheus parsing)
+│       ├── tensorfold.rs       TensorFold adapter (Prometheus parsing)
 │       └── prometheus.rs       Prometheus text-format parser
 ├── frontend/
 │   └── src/
