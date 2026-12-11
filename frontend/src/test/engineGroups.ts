@@ -70,3 +70,30 @@ export const BASALT_GROUPS: MetricGroup[] = [
   'RequestSlots',
   'ExpertPlacement',
 ]
+
+/** What a TensorRT-LLM 1.3 server reports: throughput, the requests it
+ *  finished, queue time, the prefix cache, speculative decoding, and TTFT,
+ *  end-to-end and TPOT latency with their histograms. Its requests in flight,
+ *  KV cache and slots are stale between finished requests, so not reported;
+ *  no batch size, preemptions or inter-token latency. */
+export const TENSORRT_LLM_1_3_GROUPS: MetricGroup[] = [
+  'Throughput',
+  'RequestTotal',
+  'QueueTime',
+  'PrefixCache',
+  'SpeculativeDecoding',
+  'TtftMean',
+  'TtftPercentiles',
+  'TtftTail',
+  'E2eMean',
+  'E2ePercentiles',
+  'TpotMean',
+  'TpotPercentiles',
+]
+
+/** What a TensorRT-LLM 1.4 server launched with iteration stats reports:
+ *  1.3's groups, and its requests in flight, KV cache and slots, which it
+ *  refreshes live. */
+export const TENSORRT_LLM_GROUPS: MetricGroup[] = METRIC_GROUPS.filter((group) =>
+  [...TENSORRT_LLM_1_3_GROUPS, 'ActiveRequests', 'KvCache', 'RequestSlots'].includes(group),
+)
