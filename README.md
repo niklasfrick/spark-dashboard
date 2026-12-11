@@ -502,7 +502,11 @@ to first token, end-to-end latency and time per output token (means,
 percentiles and SLO goodput); batch size, inter-token latency and preemptions
 read "not reported". TensorRT-LLM adds a request's tokens to its counters only
 when the request finishes, and has no counter of the tokens in flight, so its
-throughput reads 0 tok/s while requests generate and moves when they finish.
+throughput moves only when requests finish. Between finishes the live
+throughput holds the last reading. From 1.4.0rc5 it holds until the server
+shows no request running or waiting. On earlier releases it holds for as long
+as the last finished requests ran, then reads 0. It reads 0 tok/s until the
+first request finishes.
 The tokens that finish are then read over the time their requests ran, their
 end-to-end latency less the time they waited for a slot: one 1,500-token answer
 of 38 s reads 39 tok/s as it ends, eight requests that finish together read
