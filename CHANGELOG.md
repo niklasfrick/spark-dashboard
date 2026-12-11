@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.20.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.19.0...spark-dashboard-v0.20.0) (2026-12-11)
+
+
+### Features
+
+* **engines:** detect and poll Basalt ([02ecc53](https://github.com/niklasfrick/spark-dashboard/commit/02ecc53b11cdf2aef779c80df299f4b7c20a405f))
+* **engines:** detect and poll TensorRT-LLM ([09d4f2d](https://github.com/niklasfrick/spark-dashboard/commit/09d4f2d2c5918cbff7964d1b1f86355efb4aab73))
+* **engines:** hold TensorRT-LLM's live decode rate between finishes ([67c9596](https://github.com/niklasfrick/spark-dashboard/commit/67c959630884015907f4631bc20f7dc71958fa08))
+* **engines:** monitor TensorFold engines, detected and reported per type ([28581af](https://github.com/niklasfrick/spark-dashboard/commit/28581afff2a53d567f60b2de39643728324e9cf0))
+* **engines:** show request slots and where a model's experts live ([5ef4b8c](https://github.com/niklasfrick/spark-dashboard/commit/5ef4b8cd370dafb49890af8fb3b6ec544462113f))
+* **frontend:** add a page from a "+" beside the tabs ([220efeb](https://github.com/niklasfrick/spark-dashboard/commit/220efeb4ca2556929eb853b8113c250184f652b0))
+* **frontend:** ask before deleting a page ([f099877](https://github.com/niklasfrick/spark-dashboard/commit/f0998773ca4a1a7286fe88eccfd1e51b98c9f8cf))
+* **frontend:** ask before discarding unsaved layout changes ([9ccda10](https://github.com/niklasfrick/spark-dashboard/commit/9ccda10a4d992c92a556a4ebb99830c789f84720))
+* **frontend:** configure a panel in a popover at the panel ([925d556](https://github.com/niklasfrick/spark-dashboard/commit/925d55640d191d844f39c00f62a3c387863362b7))
+* **frontend:** edit panels on a narrow screen ([5873282](https://github.com/niklasfrick/spark-dashboard/commit/5873282be4fe4b71f5f5323914bffd42d588310f))
+* **frontend:** give the panel frame's gear and X larger targets ([2b73123](https://github.com/niklasfrick/spark-dashboard/commit/2b731235d19858a5865f6b3aec60ac69ab2d9daf))
+* **frontend:** group the panel palette by GPU, host and engine ([3a2cb76](https://github.com/niklasfrick/spark-dashboard/commit/3a2cb761cbc83e9e6749fc105ff3701531ab0331))
+* **frontend:** move a page left or right ([90dd550](https://github.com/niklasfrick/spark-dashboard/commit/90dd550db7378c6a8251814942f45006c99508ad))
+* **frontend:** name Basalt engines and give them an icon ([c326cce](https://github.com/niklasfrick/spark-dashboard/commit/c326cce3f92bfbf98d6a7d5c8010ac9dfee6bf25))
+* **frontend:** name TensorFold engines and point at their own icon ([3df2f24](https://github.com/niklasfrick/spark-dashboard/commit/3df2f242ea0857eef5b69acefacbcdaaa873b5e3))
+* **frontend:** name TensorRT-LLM engines and give them an icon ([18082f9](https://github.com/niklasfrick/spark-dashboard/commit/18082f932b21cd114cdc5d73cec488b8dcebafb0))
+* **frontend:** offer the Standard layout first when adding a page ([abba5ec](https://github.com/niklasfrick/spark-dashboard/commit/abba5ec14e37a6e9436baa0a3710e942bb81236e))
+* **frontend:** open the dashboard on the page last viewed ([64e0798](https://github.com/niklasfrick/spark-dashboard/commit/64e07984ba89e1e467d3ab2eacf3b7e06d194209))
+* **frontend:** rename and delete a page from its page config ([aca0f76](https://github.com/niklasfrick/spark-dashboard/commit/aca0f76a3cea508a15ef4c51269aa8f81c88db6b))
+* **frontend:** say what to do on a page with no panels ([789c074](https://github.com/niklasfrick/spark-dashboard/commit/789c07443fa4dd84cf7f2dddd1e106fd4b5c095b))
+* **frontend:** undo a panel removal in edit mode ([70f7e22](https://github.com/niklasfrick/spark-dashboard/commit/70f7e225653b491acfb7636079ff9accc57f0e01))
+
+
+### Bug Fixes
+
+* **engines:** treat every loopback name as the same engine endpoint ([1fa5c88](https://github.com/niklasfrick/spark-dashboard/commit/1fa5c8842049ff38c85f038fda6d41187d355a2f))
+* **frontend:** leave nothing behind where a panel was removed ([8a5609d](https://github.com/niklasfrick/spark-dashboard/commit/8a5609d006983976b4452a98f79d67392f44b00c))
+* **frontend:** let a removal clear a stale no-room warning and say what size is needed ([8b8ebc2](https://github.com/niklasfrick/spark-dashboard/commit/8b8ebc23440b165fbca9f688231725a76b18608b))
+* **frontend:** number an automatic page name past ids already taken ([98127d4](https://github.com/niklasfrick/spark-dashboard/commit/98127d4edbcf5646aa151d3918efa2af31737405))
+* **frontend:** show keyboard focus and keep the bars on screen ([1fa581b](https://github.com/niklasfrick/spark-dashboard/commit/1fa581bb4c988b48a8dd79bc97b79c882a711f5f))
+
+
+### Dependencies & Chores
+
+* **frontend:** drop an incidental package-lock change from npm install ([973dd90](https://github.com/niklasfrick/spark-dashboard/commit/973dd9005fc32a1ea4585cee163e28bf374adf6f))
+
 ## [0.19.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.18.0...spark-dashboard-v0.19.0) (2026-12-06)
 
 
