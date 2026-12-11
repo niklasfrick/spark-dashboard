@@ -97,3 +97,19 @@ export const TENSORRT_LLM_1_3_GROUPS: MetricGroup[] = [
 export const TENSORRT_LLM_GROUPS: MetricGroup[] = METRIC_GROUPS.filter((group) =>
   [...TENSORRT_LLM_1_3_GROUPS, 'ActiveRequests', 'KvCache', 'RequestSlots'].includes(group),
 )
+
+/** What a TensorFold server reports when started without phase metrics: all
+ *  but queue time, batch size (tokens per decode round is draft acceptance),
+ *  inter-token latency (its only per-token histogram is TPOT's) and expert
+ *  placement. Its prompt cache and preemptions show once a scrape carries
+ *  them, as a launch with --prompt-cache-gib does from the start. */
+export const TENSORFOLD_GROUPS: MetricGroup[] = METRIC_GROUPS.filter(
+  (group) =>
+    !['QueueTime', 'BatchSize', 'ItlMean', 'ItlPercentiles', 'ExpertPlacement'].includes(group),
+)
+
+/** What a TensorFold server started with TENSORFOLD_PHASE_METRICS=1 reports:
+ *  the queue time of each request too. */
+export const TENSORFOLD_PHASE_GROUPS: MetricGroup[] = METRIC_GROUPS.filter((group) =>
+  [...TENSORFOLD_GROUPS, 'QueueTime'].includes(group),
+)

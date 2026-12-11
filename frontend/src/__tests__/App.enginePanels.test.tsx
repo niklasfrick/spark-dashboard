@@ -23,6 +23,8 @@ import {
   HIBANA_GROUPS,
   INFERNIX_GROUPS,
   LLAMA_CPP_GROUPS,
+  TENSORFOLD_GROUPS,
+  TENSORFOLD_PHASE_GROUPS,
   TENSORRT_LLM_1_3_GROUPS,
   TENSORRT_LLM_GROUPS,
   SGLANG_GROUPS,
@@ -430,6 +432,7 @@ describe('the engine panels on a grid page', () => {
     ['Hibana', 'Hibana', '/icons/hibana.svg'],
     ['Basalt', 'Basalt', '/icons/basalt.svg'],
     ['TensorRtLlm', 'TensorRT-LLM', '/icons/tensorrt-llm.svg'],
+    ['TensorFold', 'TensorFold', '/icons/tensorfold.svg'],
   ] as const)('shows a %s engine under its own name and icon', async (engineType, name, icon) => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
@@ -1376,6 +1379,47 @@ describe('a tile whose metric group is not reported', () => {
     const cache = region('Cache')
     expect(within(tile(cache, 'KV Cache')).queryByText('not reported')).not.toBeInTheDocument()
     expect(within(tile(cache, 'KV Cache')).getByText('42')).toBeInTheDocument()
+  })
+
+  it('says which tiles a TensorFold engine does not report, and shows the rest', async () => {
+    const tensorfold = {
+      ...declaring(ALPHA, TENSORFOLD_GROUPS, { request_slots: 4, preemptions_total: 5 }),
+      engine_type: 'TensorFold' as const,
+    }
+    await showEngine(tensorfold)
+
+    // No queue time without the phase metrics; no inter-token histogram but
+    // TPOT's, and no batch size.
+    const latency = region('Latency')
+    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(tile(latency, 'Queue')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
+    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+
+    // Its lanes are its request slots, and it counts preemptions.
+    const requests = region('Requests')
+    expect(within(tile(requests, 'Active')).getByText('of 4 slots')).toBeInTheDocument()
+    expect(within(tile(requests, 'Queued')).getByText('1')).toBeInTheDocument()
+    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(tile(requests, 'Preempt')).getByText('5')).toBeInTheDocument()
+
+    const cache = region('Cache')
+    expect(within(tile(cache, 'KV Cache')).getByText('42')).toBeInTheDocument()
+    expect(within(tile(cache, 'Prefix Hit')).getByText('55')).toBeInTheDocument()
+  })
+
+  it('shows a TensorFold engine started with phase metrics its queue time', async () => {
+    const tensorfold = {
+      ...declaring(ALPHA, TENSORFOLD_PHASE_GROUPS, { request_slots: 4 }),
+      engine_type: 'TensorFold' as const,
+    }
+    await showEngine(tensorfold)
+
+    const latency = region('Latency')
+    expect(within(tile(latency, 'Queue')).getByText('12')).toBeInTheDocument()
+    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
   })
 
   // Its latency mean is a mean in every mode: plain under the "avg" the header

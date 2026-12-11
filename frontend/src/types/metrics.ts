@@ -94,6 +94,7 @@ export type EngineType =
   | 'Hibana'
   | 'Basalt'
   | 'TensorRtLlm'
+  | 'TensorFold'
 
 export type DeploymentMode = 'Docker' | 'Native'
 
