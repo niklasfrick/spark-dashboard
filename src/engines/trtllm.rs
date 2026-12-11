@@ -17,8 +17,9 @@
 //!
 //! TensorRT-LLM writes a request's tokens and its finish into the counters
 //! when the request finishes, so the token rates are read over the time the
-//! finished requests ran (`FinishedRates`). Before the first request
-//! finishes the request and token counters are absent altogether.
+//! finished requests ran, and the live rates hold between finishes while
+//! requests still run (`FinishedRates`). Before the first request finishes
+//! the request and token counters are absent altogether.
 
 use super::common::{
     spec_acceptance_rate, spec_live_acceptance_rate, spec_mean_acceptance_length,
@@ -191,12 +192,17 @@ struct LiveRates {
 
 impl LiveRates {
     /// The token rates, and the acceptance rate since the last poll.
-    fn observe(&mut self, raw: &ParsedMetrics, now: Instant) -> (TokenRates, Option<f64>) {
+    fn observe(
+        &mut self,
+        raw: &ParsedMetrics,
+        busy: Option<bool>,
+        now: Instant,
+    ) -> (TokenRates, Option<f64>) {
         let counter = |name: &str| raw.counters.get(name).copied();
         let spec = counter(ACCEPTED).zip(counter(DRAFTED));
         let spec_live = spec_live_acceptance_rate(self.spec, spec);
         self.spec = spec;
-        (self.tokens.observe(raw, now), spec_live)
+        (self.tokens.observe(raw, busy, now), spec_live)
     }
 }
 
@@ -219,6 +225,20 @@ struct Finish {
     tokens: Tokens,
     /// The serving time the finishes up to this one added, in seconds.
     served: f64,
+}
+
+/// The live rates a finish read, which the polls after it read until a
+/// finish replaces them or they end.
+#[derive(Debug, Clone, Copy)]
+struct Held {
+    generation: f64,
+    prompt: f64,
+    /// When the finish was read, in seconds since the first poll.
+    at: f64,
+    /// How long after `at` the rates end where the scrape cannot say
+    /// whether requests still run: the span the finished requests ran over,
+    /// and a poll, since a finish is read up to a poll late.
+    lasts: f64,
 }
 
 /// One poll's token rates.
@@ -254,6 +274,11 @@ struct TokenRates {
 /// Nor is an overlap with the last finish shorter than a poll taken for
 /// time the requests shared, while such overlaps add up to less than a
 /// poll (`lag`).
+///
+/// A poll that sees nothing finish reads the live rates of the last finish
+/// (`held`) while requests still run, not zero. Where the scrape says
+/// whether any run or wait (`busy`), they end once none do; elsewhere they
+/// end when no finish has come for as long as the last one's requests ran.
 #[derive(Debug, Default)]
 struct FinishedRates {
     origin: Option<Instant>,
@@ -271,10 +296,13 @@ struct FinishedRates {
     /// in serving since: how long before its poll the last finish happened
     /// if those requests ran one after another. Never more than a poll.
     lag: f64,
+    /// The live rates of the last finish, until they end.
+    held: Option<Held>,
 }
 
 impl FinishedRates {
-    fn observe(&mut self, raw: &ParsedMetrics, now: Instant) -> TokenRates {
+    /// `busy`: whether requests run or wait, where the scrape can say.
+    fn observe(&mut self, raw: &ParsedMetrics, busy: Option<bool>, now: Instant) -> TokenRates {
         // A counter the scrape lacks has counted nothing yet.
         let counter = |name: &str| raw.counters.get(name).copied().unwrap_or(0.0);
         let tokens = Tokens {
@@ -306,9 +334,13 @@ impl FinishedRates {
         // Tokens whose requests the histograms do not hold yet wait for the
         // poll that reads them.
         if finished == Tokens::default() || seconds <= 0.0 || requests <= 0.0 {
+            self.held = self.held.filter(|held| match busy {
+                Some(busy) => busy,
+                None => at - held.at <= held.lasts,
+            });
             return TokenRates {
-                generation: Some(0.0),
-                prompt: Some(0.0),
+                generation: Some(self.held.map_or(0.0, |held| held.generation)),
+                prompt: Some(self.held.map_or(0.0, |held| held.prompt)),
                 ..TokenRates::default()
             };
         }
@@ -352,9 +384,16 @@ impl FinishedRates {
         }
         self.serving.retain(|&(_, end)| end >= horizon);
 
+        let held = Held {
+            generation: (tokens.generation - base.tokens.generation) / (served - base.served),
+            prompt: (tokens.prompt - base.tokens.prompt) / (served - base.served),
+            at,
+            lasts: span + poll,
+        };
+        self.held = Some(held);
         TokenRates {
-            generation: Some((tokens.generation - base.tokens.generation) / (served - base.served)),
-            prompt: Some((tokens.prompt - base.tokens.prompt) / (served - base.served)),
+            generation: Some(held.generation),
+            prompt: Some(held.prompt),
             mean_generation: Some(finished.generation / added),
             mean_prompt: Some(finished.prompt / added),
             serving_seconds: added,
@@ -554,7 +593,12 @@ impl TrtllmAdapter {
                 "warmup complete — steady-state metrics now reported"
             );
         }
-        let (tokens, spec_live) = self.rates.lock().await.observe(raw, now);
+        // Whether requests run or wait, where the gauges are live.
+        let busy = raw
+            .gauge_sum(RUNNING)
+            .filter(|_| self.version_has_live_gauges.load(Ordering::Relaxed))
+            .map(|running| running + raw.gauge_sum(WAITING).unwrap_or(0.0) > 0.0);
+        let (tokens, spec_live) = self.rates.lock().await.observe(raw, busy, now);
         let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) = retained.mean_rates_over(
             tokens.serving_seconds,
             tokens.mean_generation,
@@ -1081,21 +1125,24 @@ mod tests {
     }
 
     /// Polls of the captured servers, about a second apart, trimmed to the
-    /// counters the token rates read: `lone`, one 1500-token answer on
-    /// 1.3.0; `concurrent` and `queued`, twelve 800-token requests against
-    /// eight slots on 1.4.0rc6 and on 1.3.0; `staggered`, twelve against
-    /// four slots on 1.3.0 with MTP drafts, which finish a second or two
-    /// apart. Each run starts on an idle server and sends its requests right
-    /// after its first poll.
+    /// counters the token rates read and the request gauges: `lone`, one
+    /// 1500-token answer on 1.3.0; `concurrent` and `queued`, twelve
+    /// 800-token requests against eight slots on 1.4.0rc6 and on 1.3.0;
+    /// `staggered`, twelve against four slots on 1.3.0 with MTP drafts,
+    /// which finish a second or two apart. Each run starts on an idle server
+    /// and sends its requests right after its first poll.
     const SERIES: &str = include_str!("fixtures/trtllm_series.tsv");
 
-    /// A poll that saw requests finish: when, the generation tokens counted
-    /// by then, and the live rate it read.
+    /// A poll: when, the generation tokens counted by then, the seconds the
+    /// finished requests spent in service by the server's histograms and
+    /// their count, and the live rate and the average it read.
     #[derive(Debug, Clone, Copy)]
     struct Read {
         at: f64,
         tokens: f64,
+        ran: (f64, f64),
         rate: f64,
+        average: Option<f64>,
     }
 
     /// An adapter polled by hand, on a clock of its own.
@@ -1105,7 +1152,10 @@ mod tests {
         t0: Instant,
         average: Option<f64>,
         /// What the replayed server has counted, a column of `SERIES` each.
-        counted: [f64; 6],
+        counted: [f64; 8],
+        /// Every poll, oldest first, and the series of the last.
+        reads: Vec<Read>,
+        last: Vec<(&'static str, f64)>,
     }
 
     impl Polled {
@@ -1115,23 +1165,112 @@ mod tests {
                 retained: RetentionScope::detached(),
                 t0: Instant::now(),
                 average: None,
-                counted: [0.0; 6],
+                counted: [0.0; 8],
+                reads: Vec::new(),
+                last: Vec::new(),
             }
         }
 
-        /// Poll a server that answers `counters`, `at` seconds in.
-        async fn poll(&mut self, at: f64, counters: &[(&str, f64)]) -> EngineMetrics {
-            let raw = ParsedMetrics {
-                counters: counters
-                    .iter()
-                    .map(|&(name, value)| (name.to_string(), value))
-                    .collect(),
-                ..ParsedMetrics::default()
-            };
-            let at = self.t0 + std::time::Duration::from_secs_f64(at);
-            let metrics = self.adapter.read(&raw, at, &self.retained).await;
+        /// As `new`, for a release whose request gauges are live.
+        fn live() -> Self {
+            let polled = Self::new();
+            polled
+                .adapter
+                .version_has_live_gauges
+                .store(true, Ordering::Relaxed);
+            polled
+        }
+
+        /// Poll a server that answers `series`, `at` seconds in: counters,
+        /// and the request gauges under their names.
+        async fn poll(&mut self, at: f64, series: &[(&'static str, f64)]) -> EngineMetrics {
+            let mut raw = ParsedMetrics::default();
+            for &(name, value) in series {
+                if [RUNNING, WAITING].contains(&name) {
+                    let labels = Default::default();
+                    let gauge = crate::engines::prometheus::GaugeSeries { labels, value };
+                    raw.gauges.insert(name.to_string(), vec![gauge]);
+                } else {
+                    raw.counters.insert(name.to_string(), value);
+                }
+            }
+            let now = self.t0 + std::time::Duration::from_secs_f64(at);
+            let metrics = self.adapter.read(&raw, now, &self.retained).await;
             self.average = metrics.avg_tokens_per_sec;
+            self.last = series.to_vec();
+            let counter = |name: &str| raw.counters.get(name).copied().unwrap_or(0.0);
+            self.reads.push(Read {
+                at,
+                tokens: counter(GENERATION_TOKENS),
+                ran: (
+                    counter(&format!("{E2E}_sum")) - counter(&format!("{QUEUE}_sum")),
+                    counter(&format!("{E2E}_count")),
+                ),
+                rate: metrics.tokens_per_sec.unwrap_or_default(),
+                average: metrics.avg_tokens_per_sec,
+            });
             metrics
+        }
+
+        /// The index of the last poll that saw requests finish.
+        fn last_finish(&self) -> usize {
+            (1..self.reads.len())
+                .rev()
+                .find(|&k| self.reads[k].tokens > self.reads[k - 1].tokens)
+                .expect("a finish")
+        }
+
+        /// From the first poll that saw requests finish to the last, every
+        /// other poll reads exactly the rate of the finish before it, never
+        /// zero; and the average moves only as requests finish.
+        fn assert_holds_between_finishes(&self, what: &str) {
+            let mut held = None;
+            for pair in self.reads[..=self.last_finish()].windows(2) {
+                let (before, read) = (pair[0], pair[1]);
+                if read.tokens > before.tokens {
+                    held = Some(read.rate);
+                }
+                match held {
+                    None => assert_eq!(read.rate, 0.0, "{what}: before any finish"),
+                    Some(rate) => {
+                        assert_eq!(read.rate, rate, "{what}: {read:?}");
+                        assert!(rate > 0.0, "{what}: {read:?}");
+                    }
+                }
+            }
+            for pair in self.reads.windows(2) {
+                let (before, read) = (pair[0], pair[1]);
+                if read.tokens <= before.tokens {
+                    assert_eq!(read.average, before.average, "{what}: {read:?}");
+                }
+            }
+        }
+
+        /// After the last poll that saw requests finish, every poll reads
+        /// its rate up to `holds` seconds after it and zero from `ends`
+        /// seconds after it on.
+        fn assert_ends(&self, holds: f64, ends: f64, what: &str) {
+            let last = self.reads[self.last_finish()];
+            let idle = self.reads.iter().filter(|read| read.at > last.at);
+            assert!(idle.clone().any(|read| read.at - last.at > ends), "{what}");
+            for read in idle {
+                let after = read.at - last.at;
+                if after <= holds {
+                    assert_eq!(read.rate, last.rate, "{what}: {after} s after");
+                }
+                if after > ends {
+                    assert_eq!(read.rate, 0.0, "{what}: {after} s after");
+                }
+            }
+        }
+
+        /// The polls from the `from`th on that saw requests finish: the
+        /// server's generation counter moved since the poll before.
+        fn finishes_from(&self, from: usize) -> Vec<Read> {
+            (from.max(1)..self.reads.len())
+                .filter(|&k| self.reads[k].tokens > self.reads[k - 1].tokens)
+                .map(|k| self.reads[k])
+                .collect()
         }
 
         /// Poll through the captured `run` from `from` seconds in, the
@@ -1139,9 +1278,9 @@ mod tests {
         /// requests finish, the run's first poll before them.
         async fn replay(&mut self, run: &str, from: f64) -> Vec<Read> {
             let mut lines = SERIES.lines();
-            let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
-            let (mut first, mut reads) = (Vec::new(), Vec::new());
-            let mut counters = Vec::new();
+            let header: Vec<&'static str> = lines.next().unwrap().split('\t').collect();
+            let start = self.reads.len();
+            let mut first = Vec::new();
             for poll in lines.filter(|line| line.split('\t').next() == Some(run)) {
                 let columns: Vec<f64> = poll
                     .split('\t')
@@ -1151,23 +1290,29 @@ mod tests {
                 if first.is_empty() {
                     first = columns.clone();
                 }
-                counters = (1..columns.len())
-                    .map(|i| (header[i + 1], self.counted[i - 1] + columns[i] - first[i]))
+                let series: Vec<(&str, f64)> = (1..columns.len())
+                    .map(|i| match header[i + 1] {
+                        gauge @ (RUNNING | WAITING) => (gauge, columns[i]),
+                        counter => (counter, self.counted[i - 1] + columns[i] - first[i]),
+                    })
                     .collect();
-                let at = from + columns[0];
-                let rate = self.poll(at, &counters).await.tokens_per_sec;
-                if reads.is_empty() || rate.is_some_and(|rate| rate > 0.0) {
-                    reads.push(Read {
-                        at,
-                        tokens: counters[0].1,
-                        rate: rate.unwrap_or_default(),
-                    });
-                }
+                self.poll(from + columns[0], &series).await;
             }
-            for (counted, (_, value)) in self.counted.iter_mut().zip(counters) {
-                *counted = value;
+            for (counted, (_, value)) in self.counted.iter_mut().zip(&self.last) {
+                *counted = *value;
             }
+            let mut reads = vec![self.reads[start]];
+            reads.extend(self.finishes_from(start));
             reads
+        }
+
+        /// Poll the server, its answer what it last was, every 1.04 s for
+        /// `seconds`: an idle one.
+        async fn idle(&mut self, seconds: f64) {
+            let (from, series) = (self.reads[self.reads.len() - 1].at, self.last.clone());
+            for n in 1..=(seconds / 1.04) as usize {
+                self.poll(from + 1.04 * n as f64, &series).await;
+            }
         }
     }
 
@@ -1239,6 +1384,49 @@ mod tests {
         }
     }
 
+    /// Between finishes a poll reads the live rate of the last finish, not
+    /// zero. Where the scrape cannot say whether requests still run (1.3.0,
+    /// whose gauges hold the last finished request's iteration), the rate
+    /// holds for as long as the requests of the last finish ran, by the
+    /// server's histograms, and is zero a poll after that: a lone 38 s
+    /// answer reads its rate for 38 s after it finishes, then 0.
+    #[tokio::test]
+    async fn the_live_rate_holds_between_finishes_and_for_as_long_as_they_ran() {
+        for run in ["lone", "queued", "staggered"] {
+            let mut polled = Polled::new();
+            polled.replay(run, 0.0).await;
+            polled.idle(120.0).await;
+            polled.assert_holds_between_finishes(run);
+
+            let k = polled.last_finish();
+            let (before, last) = (polled.reads[k - 1], polled.reads[k]);
+            let ran = (last.ran.0 - before.ran.0) / (last.ran.1 - before.ran.1);
+            assert!(ran > 15.0, "{run}: {ran}");
+            polled.assert_ends(ran, ran + 1.04, run);
+        }
+    }
+
+    /// Where the gauges are live (1.4.0rc5 on), the rate holds while the
+    /// scrape shows requests running or waiting and is zero on the first
+    /// poll that shows none: the four of twelve that waited for a slot read
+    /// the rate of the eight that finished while they run, and nothing once
+    /// they are done. On a release whose gauges are stale the same polls
+    /// hold the rate on.
+    #[tokio::test]
+    async fn where_the_gauges_are_live_the_rate_holds_while_requests_run() {
+        let mut polled = Polled::live();
+        polled.replay("concurrent", 0.0).await;
+        polled.idle(60.0).await;
+        polled.assert_holds_between_finishes("1.4.0rc6");
+        polled.assert_ends(0.0, 0.0, "1.4.0rc6");
+
+        let mut stale = Polled::new();
+        stale.replay("concurrent", 0.0).await;
+        stale.idle(5.0).await;
+        let k = stale.last_finish();
+        assert_eq!(stale.reads[k + 1].rate, stale.reads[k].rate);
+    }
+
     /// A request as the server timed it, in seconds: when it arrived, when
     /// it was first scheduled and when its last token left; and the tokens
     /// it generated.
@@ -1250,11 +1438,18 @@ mod tests {
         tokens: f64,
     }
 
-    /// The counters of a server that served `requests`, scraped at `at`.
-    fn counters_at(requests: &[Served], at: f64) -> [(&'static str, f64); 6] {
+    /// The counters and request gauges of a server that served `requests`,
+    /// scraped at `at`.
+    fn series_at(requests: &[Served], at: f64) -> [(&'static str, f64); 8] {
         let done = || requests.iter().filter(|r| r.finished <= at);
         let sum = |of: fn(&Served) -> f64| done().map(of).sum::<f64>();
+        let between = |from: fn(&Served) -> f64, to: fn(&Served) -> f64| {
+            let n = requests.iter().filter(|r| from(r) <= at && at < to(r));
+            n.count() as f64
+        };
         [
+            (RUNNING, between(|r| r.scheduled, |r| r.finished)),
+            (WAITING, between(|r| r.arrived, |r| r.scheduled)),
             (GENERATION_TOKENS, sum(|r| r.tokens)),
             (PROMPT_TOKENS, sum(|_| 20.0)),
             (FINISHED, sum(|_| 1.0)),
@@ -1271,24 +1466,16 @@ mod tests {
     }
 
     /// Poll a server that serves `requests` every 1.04 s from `from` until
-    /// `until`. The polls that read a live rate above zero.
+    /// `until`. The polls that saw requests finish.
     async fn serve(polled: &mut Polled, requests: &[Served], from: f64, until: f64) -> Vec<Read> {
-        let mut reads = Vec::new();
+        let start = polled.reads.len();
         for at in (0..)
             .map(|n| from + 1.04 * n as f64)
             .take_while(|at| *at <= until)
         {
-            let counters = counters_at(requests, at);
-            let rate = polled.poll(at, &counters).await.tokens_per_sec;
-            if let Some(rate) = rate.filter(|rate| *rate > 0.0) {
-                reads.push(Read {
-                    at,
-                    tokens: counters[0].1,
-                    rate,
-                });
-            }
+            polled.poll(at, &series_at(requests, at)).await;
         }
-        reads
+        polled.finishes_from(start)
     }
 
     /// The requests of a client that sends one 50 ms after the last
@@ -1341,6 +1528,43 @@ mod tests {
         }
     }
 
+    /// One client sending a request as the last finishes reads its speed
+    /// on every poll from its first finish to its last, none zero: answers
+    /// whose lengths differ by less than a poll on any release, and of any
+    /// length where the gauges are live. Once it stops, the rate holds for as long as its last answer
+    /// took and is zero a poll later, or on the next poll where the gauges
+    /// are live.
+    #[tokio::test]
+    async fn a_client_sending_one_request_after_another_reads_no_zero_between_answers() {
+        let about_38 = || one_after_another(0.4, [38.0, 38.9].into_iter().cycle().take(8));
+        let mixed = one_after_another(0.4, [1.2, 30.0, 4.0, 2.3].into_iter().cycle().take(24));
+        for (name, mut polled, requests) in [
+            ("38 to 39 s answers, 1.3.0", Polled::new(), about_38()),
+            ("38 to 39 s answers, 1.4.0rc6", Polled::live(), about_38()),
+            ("mixed answers, 1.4.0rc6", Polled::live(), mixed),
+        ] {
+            let (first, last) = (requests[0], requests[requests.len() - 1]);
+            let tokens: f64 = requests.iter().map(|r| r.tokens).sum();
+            let wall = tokens / (last.finished - first.arrived);
+            serve(&mut polled, &requests, 0.0, last.finished + 60.0).await;
+            polled.assert_holds_between_finishes(name);
+            let k = polled.last_finish();
+            let first_finish = polled.finishes_from(0)[0].at;
+            for read in polled.reads[..=k].iter().filter(|r| r.at >= first_finish) {
+                assert_within(read.rate, wall, 0.02, &format!("{name}: {read:?}"));
+            }
+            let ran = last.finished - last.scheduled;
+            match polled
+                .adapter
+                .version_has_live_gauges
+                .load(Ordering::Relaxed)
+            {
+                true => polled.assert_ends(0.0, 0.0, name),
+                false => polled.assert_ends(ran, ran + 1.04, name),
+            }
+        }
+    }
+
     /// Requests that waited for a slot are read over the time they ran, not
     /// the time they waited: six against four slots, two run as the four
     /// finish. The four read 160 tok/s and the two 80, though the poll read
@@ -1382,8 +1606,8 @@ mod tests {
         let mut polled = Polled::new();
         let mut last = None;
         for at in 0..=13 {
-            let counters = counters_at(&requests, at as f64);
-            last = Some(polled.poll(at as f64, &counters).await);
+            let series = series_at(&requests, at as f64);
+            last = Some(polled.poll(at as f64, &series).await);
         }
         let last = last.unwrap();
         assert_close(last.avg_tokens_per_sec, 1200.0 / 13.0);
