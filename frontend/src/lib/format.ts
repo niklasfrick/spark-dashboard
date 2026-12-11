@@ -186,6 +186,7 @@ export function engineDisplayName(engineType: EngineType): string {
     Hibana: 'Hibana',
     Basalt: 'Basalt',
     TensorRtLlm: 'TensorRT-LLM',
+    TensorFold: 'TensorFold',
   }
   return names[engineType]
 }
@@ -202,6 +203,7 @@ export function engineIconPath(engineType: EngineType): string {
     Hibana: '/icons/hibana.svg',
     Basalt: '/icons/basalt.svg',
     TensorRtLlm: '/icons/tensorrt-llm.svg',
+    TensorFold: '/icons/tensorfold.svg',
   }
   return icons[engineType]
 }

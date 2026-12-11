@@ -179,6 +179,14 @@ describe('engineDisplayName and engineIconPath', () => {
     )
   })
 
+  it('names a TensorFold engine, points at its own icon and asks for its key', () => {
+    const engine = { engine_type: 'TensorFold', endpoint: 'http://localhost:8080' } as const
+    expect(engineDisplayName('TensorFold')).toBe('TensorFold')
+    expect(engineIconPath('TensorFold')).toBe('/icons/tensorfold.svg')
+    expect(engineDescription(engine)).toBe('TensorFold localhost:8080')
+    expect(metricsRefusedMessage(engine)).toContain('TensorFold localhost:8080')
+  })
+
   it('names a Hibana engine and points at its own icon', () => {
     expect(engineDisplayName('Hibana')).toBe('Hibana')
     expect(engineIconPath('Hibana')).toBe('/icons/hibana.svg')
