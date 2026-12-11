@@ -81,6 +81,7 @@ fn default_port(engine_type: &EngineType) -> u16 {
         EngineType::Hibana => super::hibana::DEFAULT_PORT,
         EngineType::Basalt => super::basalt::DEFAULT_PORT,
         EngineType::TensorRtLlm => super::trtllm::DEFAULT_PORT,
+        EngineType::TensorFold => super::tensorfold::DEFAULT_PORT,
     }
 }
 
@@ -697,6 +698,59 @@ fn is_trtllm_server(args: &[&str]) -> bool {
     }
 }
 
+/// Whether `arg` is TensorFold's program by any path: `tensorfold-native`,
+/// the release archive's and the official image's; `tensorfold`, the name
+/// Homebrew links to the same binary too; or a family build,
+/// `tensorfold-<family>` (`tensorfold-dsv41`, `tensorfold-xpu`); `.exe` on
+/// Windows. Another program named so is no TensorFold the probe finds
+/// (`tensorfold::identify`).
+fn is_tensorfold_program(arg: &str) -> bool {
+    let name = arg.rsplit(&['/', '\\'][..]).next().unwrap_or(arg);
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    name == "tensorfold"
+        || name
+            .strip_prefix("tensorfold-")
+            .is_some_and(|family| !family.is_empty())
+}
+
+/// Where TensorFold's server starts among a command's words: the word after
+/// `serve`, right after the first TensorFold program by any path or
+/// `python -m tensorfold`. Nothing goes between: the server refuses a flag
+/// before its subcommand. Every other subcommand (`start`, `chat`,
+/// `benchmark`, `pull`, `models`, ...) is not the server, nor is `serve
+/// --router`, which fronts servers of its own.
+fn tensorfold_serve_args<S: AsRef<str>>(args: &[S]) -> Option<usize> {
+    let program = args
+        .iter()
+        .position(|arg| is_tensorfold_program(arg.as_ref()))?;
+    let start = program + 2;
+    let serves = args.get(program + 1).map(AsRef::as_ref) == Some("serve")
+        && !args[start..].iter().any(|arg| arg.as_ref() == "--router");
+    serves.then_some(start)
+}
+
+/// Whether a command line runs TensorFold's server: `tensorfold-native
+/// serve`, `tensorfold serve` or a family build's by any path, or the
+/// Python server's `python -m tensorfold serve` and its `tensorfold` script
+/// as its interpreter runs it; each behind `sudo` too.
+fn is_tensorfold_server(args: &[&str]) -> bool {
+    let program = args
+        .first()
+        .map(|arg| arg.rsplit(&['/', '\\'][..]).next().unwrap_or(arg));
+    match program {
+        Some("sudo") => is_tensorfold_server(sudo_command(args)),
+        Some(program) if program.starts_with("python") => {
+            let module = args.get(1..3) == Some(&["-m", "tensorfold"][..]);
+            let script = args.get(1).is_some_and(|arg| is_tensorfold_program(arg));
+            (module || script) && tensorfold_serve_args(args).is_some()
+        }
+        _ => {
+            args.first().is_some_and(|arg| is_tensorfold_program(arg))
+                && tensorfold_serve_args(args).is_some()
+        }
+    }
+}
+
 /// The command a `sudo` command line runs: its words after `sudo`'s own
 /// options (`-u hibana`, `--user=hibana`, `-E`) and the `NAME=value`
 /// settings it passes on.
@@ -747,8 +801,9 @@ fn sudo_command<'a, 'b>(args: &'a [&'b str]) -> &'a [&'b str] {
 /// The engine a command line's program is, when the program alone says:
 /// `ollama serve` (`is_ollama_server`), `llama-server` (`is_llama_server`),
 /// `infernix-serve` (`is_infernix_serve`), `hibana serve`
-/// (`is_hibana_server`), Basalt's server (`is_basalt_server`) or
-/// `trtllm-serve` (`is_trtllm_server`).
+/// (`is_hibana_server`), Basalt's server (`is_basalt_server`),
+/// `trtllm-serve` (`is_trtllm_server`) or `tensorfold-native serve`
+/// (`is_tensorfold_server`).
 fn engine_of_program(args: &[&str]) -> Option<EngineType> {
     if is_ollama_server(args) {
         Some(EngineType::Ollama)
@@ -762,6 +817,8 @@ fn engine_of_program(args: &[&str]) -> Option<EngineType> {
         Some(EngineType::Basalt)
     } else if is_trtllm_server(args) {
         Some(EngineType::TensorRtLlm)
+    } else if is_tensorfold_server(args) {
+        Some(EngineType::TensorFold)
     } else {
         None
     }
@@ -825,6 +882,9 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::TensorRtLlm => {
             trtllm_launch(&cmd.split_whitespace().collect::<Vec<_>>()).served_model()
         }
+        EngineType::TensorFold => {
+            tensorfold_launch(&cmd.split_whitespace().collect::<Vec<_>>())?.served_model()
+        }
     }
 }
 
@@ -848,6 +908,9 @@ fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::Hibana | EngineType::Basalt => None,
         EngineType::TensorRtLlm => {
             trtllm_launch(&cmd.split_whitespace().collect::<Vec<_>>()).hf_repo()
+        }
+        EngineType::TensorFold => {
+            tensorfold_launch(&cmd.split_whitespace().collect::<Vec<_>>())?.hf_repo()
         }
     }
 }
@@ -947,7 +1010,11 @@ fn is_trtllm_image(image: &str) -> bool {
 ///      publishes none, and a locally built one is named as its builder
 ///      likes. TensorRT-LLM's image (`nvcr.io/nvidia/tensorrt-llm/release`)
 ///      is as weak as a name: it runs benchmarks, builds and shells as much
-///      as servers, so a `trtllm-serve` process must confirm it.
+///      as servers, so a `trtllm-serve` process must confirm it. So is
+///      TensorFold's (`ghcr.io/ashhart/tensorfold`), whose entrypoint is
+///      `tensorfold-native` for every subcommand: its command says
+///      whether it serves (`tensorfold-native serve ...`), else a
+///      `tensorfold-native serve` process must.
 ///
 /// What stays tied — both engines named and no launch form to decide — goes
 /// to vLLM: no one builds a "vllm-sglang" image on purpose, and the
@@ -989,6 +1056,7 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     let hibana = hibana_serve_position(&words);
     let basalt = basalt_serve_position(&words);
     let trtllm = trtllm_serve_args(&words).map(|start| start - 1);
+    let tensorfold = tensorfold_serve_args(&words).map(|start| start - 2);
     if let Some(engine_type) = words.iter().enumerate().find_map(|(i, word)| {
         if is_infernix_serve_program(word) {
             Some(EngineType::Infernix)
@@ -998,6 +1066,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
             Some(EngineType::Basalt)
         } else if trtllm == Some(i) {
             Some(EngineType::TensorRtLlm)
+        } else if tensorfold == Some(i) {
+            Some(EngineType::TensorFold)
         } else {
             server_named_by(word)
         }
@@ -1015,6 +1085,9 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     }
     if is_trtllm_image(image) {
         return class(EngineType::TensorRtLlm, false);
+    }
+    if image_repository(image).contains("tensorfold") {
+        return class(EngineType::TensorFold, false);
     }
 
     let named = |needle: &str| names.iter().any(|n| n.to_lowercase().contains(needle));
@@ -1042,6 +1115,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
         .any(|spelling| named(spelling))
     {
         class(EngineType::TensorRtLlm, false)
+    } else if named("tensorfold") {
+        class(EngineType::TensorFold, false)
     } else {
         None
     }
@@ -1825,6 +1900,116 @@ fn trtllm_launch<S: AsRef<str>>(args: &[S]) -> TrtllmLaunch {
     launch
 }
 
+/// What a `tensorfold serve` launch says, from its arguments: the model,
+/// `--host`, `--port` and `--name`, each either as `--port N` or
+/// `--port=N`, the last of a repeated one counting, and whether it listens
+/// on a Unix socket or an inherited descriptor instead.
+#[derive(Debug, Default, PartialEq)]
+struct TensorFoldLaunch {
+    /// The model: a directory, or an HF repo id, possibly `@revision`.
+    model: Option<String>,
+    /// `--host`; TensorFold's default is the loopback.
+    host: Option<String>,
+    /// `--port`; 0 is a port the kernel picks.
+    port: Option<u16>,
+    /// `--name`: the name the API serves the model under.
+    name: Option<String>,
+    /// `--unix-socket` or `--listen-fd`.
+    off_tcp: bool,
+}
+
+impl TensorFoldLaunch {
+    /// The TCP port it listens on: its `--port`, else TensorFold's default.
+    /// `None` on a port no command line shows: `--port 0` (what the router,
+    /// `tensorfold start`, `chat` and `benchmark` give the servers they
+    /// spawn), a Unix socket or an inherited descriptor.
+    fn port(&self) -> Option<u16> {
+        match self.port {
+            _ if self.off_tcp => None,
+            Some(0) => None,
+            port => Some(port.unwrap_or(super::tensorfold::DEFAULT_PORT)),
+        }
+    }
+
+    /// Where it listens, probed on localhost when bound to every interface
+    /// or the default loopback; `None` on no port (`port`).
+    fn endpoint(&self) -> Option<String> {
+        Some(llamacpp_endpoint(self.host.as_deref(), self.port()?))
+    }
+
+    /// The model without a repo's `@revision`.
+    fn model(&self) -> Option<&str> {
+        let model = self.model.as_deref()?;
+        Some(model.split_once('@').map_or(model, |(model, _)| model))
+    }
+
+    /// The name the API serves the model under: `--name`, else the model's
+    /// own name, the last part of its directory or repo id.
+    fn served_model(&self) -> Option<String> {
+        if self.name.is_some() {
+            return self.name.clone();
+        }
+        let model = self.model()?.trim_end_matches('/');
+        model.rsplit('/').next().map(str::to_string)
+    }
+
+    /// The HF repo it loaded: a model of the `org/name` shape that is not a
+    /// path.
+    fn hf_repo(&self) -> Option<String> {
+        self.model()
+            .filter(|model| !model.starts_with(['/', '.', '~']) && model.matches('/').count() == 1)
+            .map(str::to_string)
+    }
+}
+
+/// Read a `tensorfold serve` launch off a command's words, from `serve` on
+/// (`tensorfold_serve_args`); `None` for a command that runs no server.
+/// The model is the word right after `serve`, where every launcher of
+/// TensorFold's puts it. A word starting with `-` is never taken for a
+/// value, so a flag that takes none costs nothing.
+fn tensorfold_launch<S: AsRef<str>>(args: &[S]) -> Option<TensorFoldLaunch> {
+    let mut launch = TensorFoldLaunch::default();
+    let args = &args[tensorfold_serve_args(args)?..];
+    launch.model = args
+        .first()
+        .map(AsRef::as_ref)
+        .filter(|word| !word.starts_with('-'))
+        .map(str::to_string);
+    for (i, word) in args.iter().enumerate() {
+        let (flag, inline) = match word.as_ref().split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (word.as_ref(), None),
+        };
+        let value = inline.or_else(|| {
+            args.get(i + 1)
+                .map(AsRef::as_ref)
+                .filter(|next| !next.starts_with('-'))
+        });
+        match flag {
+            "--host" => launch.host = value.map(str::to_string),
+            "--port" => launch.port = value.and_then(|v| v.parse().ok()),
+            "--name" => launch.name = value.map(str::to_string),
+            "--unix-socket" | "--listen-fd" => launch.off_tcp = true,
+            _ => {}
+        }
+    }
+    Some(launch)
+}
+
+/// The port a containerized TensorFold server listens on inside its
+/// container: that of the serve launch on the container's command, else of
+/// the first of its processes that serves on a port its launch names
+/// (`TensorFoldLaunch::port`). `None` when no server in it names one: the
+/// router's children and those `tensorfold start`, `chat` and `benchmark`
+/// spawn listen on `--port 0`, so the container has no endpoint to probe.
+#[cfg(any(target_os = "linux", test))]
+fn tensorfold_container_port(container_command: &str, commands: &[String]) -> Option<u16> {
+    std::iter::once(container_command)
+        .chain(commands.iter().map(String::as_str))
+        .filter_map(|command| tensorfold_launch(&command.split_whitespace().collect::<Vec<_>>()))
+        .find_map(|launch| launch.port())
+}
+
 /// What a `hibana serve` launch says, from its arguments (`hibana/cli.py`):
 /// the target, the one positional argument, and `--host` and `--port`,
 /// either as `--port N` or `--port=N`, the last of a repeated one counting.
@@ -2115,6 +2300,23 @@ fn engines_from_processes(
                 let launch = trtllm_launch(&args);
                 (
                     launch.endpoint(),
+                    Vec::new(),
+                    launch.served_model(),
+                    launch.hf_repo(),
+                )
+            }
+            EngineType::TensorFold => {
+                let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
+                let launch = tensorfold_launch(&args).unwrap_or_default();
+                let Some(endpoint) = launch.endpoint() else {
+                    tracing::debug!(
+                        "tensorfold serve (pid {pid}) listens on no TCP port its launch names \
+                         (--port 0, a Unix socket or an inherited descriptor); not an endpoint"
+                    );
+                    continue;
+                };
+                (
+                    endpoint,
                     Vec::new(),
                     launch.served_model(),
                     launch.hf_repo(),
@@ -2658,7 +2860,8 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             | EngineType::Sglang
             | EngineType::Infernix
             | EngineType::Basalt
-            | EngineType::TensorRtLlm => Vec::new(),
+            | EngineType::TensorRtLlm
+            | EngineType::TensorFold => Vec::new(),
         };
         let env_var = |name: &str| env_var_in(env.iter().map(|e| e.as_bytes()), name);
 
@@ -2741,6 +2944,21 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                 // its target's port (`HibanaLaunch::port`).
                 EngineType::Hibana => {
                     Some(hibana_container_launch(container_cmd, &commands).port(env_var))
+                }
+                // TensorFold's server on its command or among its processes
+                // (`tensorfold_container_port`): none on a port its launch
+                // names, and there is no endpoint.
+                EngineType::TensorFold => {
+                    let Some(port) = tensorfold_container_port(container_cmd, &commands) else {
+                        tracing::debug!(
+                            "TensorFold container (image={}) serves on no TCP port its launch \
+                             names (the router's children, or those of tensorfold start, chat \
+                             or benchmark, on --port 0); not an endpoint",
+                            container.image.as_deref().unwrap_or("?"),
+                        );
+                        continue;
+                    };
+                    Some(port)
                 }
                 _ => listen_port(&engine_type, container_cmd, &commands),
             };
@@ -2932,6 +3150,9 @@ async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
         // By a model `/v1/models` lists as owned by `tensorrt_llm`
         // (`trtllm::identify`).
         EngineType::TensorRtLlm => super::trtllm::identify(http).await,
+        // By the `Server: TensorFold` header every answer carries, a parked
+        // engine's 503 too (`tensorfold::identify`).
+        EngineType::TensorFold => super::tensorfold::identify(http).await,
     }
 }
 
@@ -6742,6 +6963,7 @@ mod tests {
                 EngineType::Infernix,
                 EngineType::Hibana,
                 EngineType::TensorRtLlm,
+                EngineType::TensorFold,
             ] {
                 assert!(
                     !probe_engine(&http, &engine_type).await,
@@ -7040,5 +7262,408 @@ mod tests {
             listen_port(&EngineType::TensorRtLlm, "/bin/bash", &strings(&[server])),
             Some(9000)
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // TensorFold
+    // -----------------------------------------------------------------------
+
+    /// The captured servers, as `/proc` holds them: v1.4.2's release archive
+    /// on `--port 18110`, on no `--port` at all, with a key file, and the
+    /// official image's `tensorfold-native`, bare.
+    const TENSORFOLD_SERVER: &[u8] = include_bytes!("fixtures/tensorfold_proc_serve.cmdline");
+    const TENSORFOLD_DEFAULT_PORT: &[u8] =
+        include_bytes!("fixtures/tensorfold_proc_default_port.cmdline");
+    const TENSORFOLD_KEYED: &[u8] = include_bytes!("fixtures/tensorfold_proc_keyed.cmdline");
+    const TENSORFOLD_CONTAINER: &[u8] =
+        include_bytes!("fixtures/tensorfold_proc_container.cmdline");
+
+    /// `tensorfold-native serve`, `tensorfold serve` and a family build's
+    /// by any path, the Python server's `python -m tensorfold serve` and its
+    /// script as the interpreter runs it, and each behind `sudo`.
+    #[test]
+    fn tensorfold_serve_is_the_server_by_any_launch_form() {
+        for captured in [
+            TENSORFOLD_SERVER,
+            TENSORFOLD_DEFAULT_PORT,
+            TENSORFOLD_KEYED,
+            TENSORFOLD_CONTAINER,
+        ] {
+            assert_eq!(
+                engine_of_process(&cmdline(captured)),
+                Some(EngineType::TensorFold)
+            );
+        }
+        for line in [
+            "tensorfold-native serve /srv/models/qwen35-2b",
+            "tensorfold-native serve --config /etc/tensorfold/serve.toml",
+            "/opt/homebrew/bin/tensorfold serve org/m --port 9000",
+            "C:\\TensorFold\\bin\\tensorfold-native.exe serve m",
+            "/opt/tensorfold/bin/tensorfold-dsv41 serve /srv/models/dsv41 --port 8000",
+            "tensorfold-xpu serve m",
+            "python -m tensorfold serve m",
+            "/usr/bin/python3 -m tensorfold serve m --port 8001",
+            "/usr/bin/python3 /usr/local/bin/tensorfold serve m",
+            "sudo -u llm tensorfold-native serve m",
+        ] {
+            assert_eq!(
+                engine_of_process(&argv(line)),
+                Some(EngineType::TensorFold),
+                "{line}"
+            );
+            assert!(runs_engine(line, &EngineType::TensorFold), "{line}");
+        }
+    }
+
+    /// TensorFold's other subcommands are not its server, the router in
+    /// front of servers is not either, nor is a flag before `serve`, which
+    /// the server refuses; nor a program that names it, Python running
+    /// anything but TensorFold, or a vLLM serving a model named after it.
+    #[test]
+    fn nothing_else_named_tensorfold_is_the_server() {
+        for line in [
+            "tensorfold-native pull org/m",
+            "tensorfold benchmark m",
+            "tensorfold-native info",
+            "tensorfold models",
+            "tensorfold start m",
+            "tensorfold chat m",
+            "tensorfold-native mcp",
+            "tensorfold web",
+            "tensorfold launch m",
+            "tensorfold device",
+            "tensorfold rm m",
+            "tensorfold tfq3 m",
+            "tensorfold log",
+            "tensorfold slide",
+            "tensorfold-native capabilities --json",
+            "tensorfold-native --version",
+            "tensorfold-native serve --router --port 8080",
+            "tensorfold-native --config f.toml serve",
+            "tensorfold-dsv41 pull org/m",
+            "tensorfold- serve m",
+            "python -m tensorfold.tools serve m",
+            "python3 -m pytest tests/tensorfold serve",
+            "/usr/bin/python3 /usr/local/bin/tensorfold chat m",
+            "journalctl -u tensorfold",
+            "tail -f /var/log/tensorfold-native serve",
+        ] {
+            assert_eq!(engine_of_process(&argv(line)), None, "{line}");
+        }
+        assert_eq!(
+            engine_of_process(&argv("vllm serve x --served-model-name tensorfold")),
+            Some(EngineType::Vllm)
+        );
+    }
+
+    /// The captured servers are probed where they listen and named by
+    /// `--name`: `--host 127.0.0.1 --port 18110`, and TensorFold's default,
+    /// the loopback's 8080, without either.
+    #[test]
+    fn the_captured_tensorfold_servers_are_probed_where_they_listen() {
+        for (captured, endpoint) in [
+            (TENSORFOLD_SERVER, "http://127.0.0.1:18110"),
+            (TENSORFOLD_DEFAULT_PORT, "http://localhost:8080"),
+            (TENSORFOLD_KEYED, "http://127.0.0.1:18111"),
+        ] {
+            let found = scan_argvs(&[(100, Some(1), cmdline(captured))], unreadable);
+            assert_eq!(found.len(), 1, "{endpoint}");
+            let engine = &found[0];
+            assert_eq!(engine.engine_type, EngineType::TensorFold);
+            assert_eq!(engine.endpoint, endpoint);
+            assert_eq!(engine.served_model.as_deref(), Some("qwen3.5-2b"));
+            assert_eq!(engine.hf_repo, None);
+        }
+    }
+
+    /// The server `tensorfold start`, `chat` and `benchmark` spawn listens
+    /// on `--port 0`, a port the kernel picks and no command line shows; one
+    /// on a Unix socket or an inherited descriptor has none. None of them is
+    /// an endpoint to probe (`--engine tensorfold --engine-url` names one).
+    #[test]
+    fn a_tensorfold_server_on_no_port_its_launch_names_is_not_probed() {
+        for line in [
+            "/opt/tensorfold/bin/tensorfold-native serve /srv/models/m --host 127.0.0.1 \
+             --port 0 --name m",
+            "tensorfold-native serve m --port=0",
+            "tensorfold-native serve m --unix-socket /run/tensorfold.sock",
+            "tensorfold-native serve m --listen-fd 3",
+        ] {
+            assert_eq!(engine_of_process(&argv(line)), Some(EngineType::TensorFold));
+            assert!(
+                scan_argvs(&[(100, Some(1), argv(line))], unreadable).is_empty(),
+                "{line}"
+            );
+        }
+    }
+
+    /// Its launch, as `tensorfold serve` reads it: the loopback's 8080 by
+    /// default, `--flag=value`, the last of a repeated flag, `--name` over
+    /// the model, a directory or repo id named by its last part, and an HF
+    /// repo without its `@revision`.
+    #[test]
+    fn a_tensorfold_launch_reads_like_its_server_reads_it() {
+        let read = |line: &str| {
+            let launch = tensorfold_launch(&line.split(' ').collect::<Vec<_>>()).expect(line);
+            (launch.endpoint(), launch.served_model(), launch.hf_repo())
+        };
+        assert_eq!(
+            read("tensorfold-native serve /srv/models/qwen35-2b/"),
+            (
+                Some("http://localhost:8080".into()),
+                Some("qwen35-2b".into()),
+                None
+            )
+        );
+        assert_eq!(
+            read("tensorfold serve org/m@abc123 --host 0.0.0.0 --port=9000"),
+            (
+                Some("http://localhost:9000".into()),
+                Some("m".into()),
+                Some("org/m".into())
+            )
+        );
+        assert_eq!(
+            read("tensorfold serve org/m --host 203.0.113.5 --port 9000 --port 9001 --name qwen"),
+            (
+                Some("http://203.0.113.5:9001".into()),
+                Some("qwen".into()),
+                Some("org/m".into())
+            )
+        );
+        // A flag that takes no value is not read as taking `--port`.
+        assert_eq!(
+            read("tensorfold serve m --metrics-open --port 9002").0,
+            Some("http://localhost:9002".into())
+        );
+        assert_eq!(read("tensorfold serve --port 9003").1, None);
+        assert_eq!(default_port(&EngineType::TensorFold), 8080);
+        assert_eq!(
+            parse_model_for(
+                &EngineType::TensorFold,
+                "tensorfold serve org/m --port 8001"
+            ),
+            Some("m".into())
+        );
+        assert_eq!(
+            parse_repo_for(&EngineType::TensorFold, "tensorfold serve ./m"),
+            None
+        );
+    }
+
+    /// The captured container: the official image runs `tensorfold-native`
+    /// as its entrypoint, `serve` and the rest its command, a strong signal;
+    /// on the default port, published on the loopback's 18112.
+    #[test]
+    fn the_captured_tensorfold_container_is_found_by_its_command() {
+        let container = inspected(include_str!("fixtures/tensorfold_docker.json"));
+        assert_eq!(
+            classify_container(
+                &strings(&["/tensorfold-smoke"]),
+                "ghcr.io/ashhart/tensorfold:v1.4.2",
+                &container.command.to_lowercase()
+            ),
+            Some(ContainerClass {
+                engine_type: EngineType::TensorFold,
+                strong_signal: true,
+            })
+        );
+        assert_eq!(
+            engine_of_process(&cmdline(TENSORFOLD_CONTAINER)),
+            Some(EngineType::TensorFold)
+        );
+        assert_eq!(
+            tensorfold_container_port(&container.command, &[]),
+            Some(8080)
+        );
+        let published: Vec<PublishedPort<'_>> = container
+            .published
+            .iter()
+            .map(|(port, host, ip)| published(*port, Some(*host), ip))
+            .collect();
+        assert_eq!(
+            vllm_container_endpoints(
+                default_port(&EngineType::TensorFold),
+                container.network_mode.as_deref(),
+                &published,
+                &[]
+            ),
+            strings(&["http://localhost:18112"])
+        );
+        assert_eq!(
+            parse_model_for(&EngineType::TensorFold, &container.command).as_deref(),
+            Some("qwen3.5-2b")
+        );
+    }
+
+    /// The official image runs every subcommand through the same
+    /// entrypoint: on its own it is a weak signal, as a name is, which a
+    /// `tensorfold-native serve` process must confirm. A tag alone names
+    /// nothing, and a server named by command decides over a name.
+    #[test]
+    fn tensorfold_containers_are_told_by_command_then_image_and_name() {
+        let class = |names: &[&str], image: &str, command: &str| {
+            classify_container(&strings(names), image, command)
+        };
+        let weak = Some(ContainerClass {
+            engine_type: EngineType::TensorFold,
+            strong_signal: false,
+        });
+        assert_eq!(
+            class(
+                &["/x"],
+                "ghcr.io/ashhart/tensorfold:v1.4.2",
+                "tensorfold-native --version"
+            ),
+            weak
+        );
+        assert_eq!(
+            class(&["/tensorfold"], "ubuntu:24.04", "sleep infinity"),
+            weak
+        );
+        assert_eq!(
+            class(&["/x"], "local/runner:tensorfold", "sleep infinity"),
+            None
+        );
+        assert_eq!(
+            class(
+                &["/x"],
+                "local:dev",
+                "/opt/nvidia/nvidia_entrypoint.sh tensorfold-native serve /m --port 9000"
+            ),
+            Some(ContainerClass {
+                engine_type: EngineType::TensorFold,
+                strong_signal: true,
+            })
+        );
+        assert_eq!(
+            class(
+                &["/tensorfold-proxy"],
+                "local:dev",
+                "vllm serve x --served-model-name tensorfold"
+            ),
+            Some(ContainerClass {
+                engine_type: EngineType::Vllm,
+                strong_signal: true,
+            })
+        );
+        let server = "tensorfold-native serve /m --host 0.0.0.0 --port 9000";
+        assert!(runs_engine(server, &EngineType::TensorFold));
+        assert_eq!(
+            tensorfold_container_port("/bin/bash", &strings(&["/bin/bash", server])),
+            Some(9000)
+        );
+    }
+
+    /// In the official image, the router and `tensorfold start`, `chat` and
+    /// `benchmark` serve through children on `--port 0`, a port the kernel
+    /// picks and no command line shows: such a container is TensorFold's, a
+    /// serve process confirms it, but it has no port to probe, as the same
+    /// launches outside a container have none. Beside them, a server on a
+    /// port its launch names is where the container serves.
+    #[test]
+    fn a_tensorfold_container_serving_on_no_named_port_has_no_endpoint() {
+        let image = "ghcr.io/ashhart/tensorfold:v1.4.2";
+        let child = |model: &str| {
+            format!(
+                "/opt/tensorfold/bin/tensorfold-native serve /huggingface/{model} --host \
+                 127.0.0.1 --port 0 --name {model}"
+            )
+        };
+        for command in [
+            "tensorfold-native serve --router --host 0.0.0.0 --port 8080",
+            "tensorfold-native start",
+            "tensorfold-native chat qwen3.5-2b",
+            "tensorfold-native benchmark qwen3.5-2b",
+        ] {
+            let processes = [
+                command.replace("tensorfold-native", "/opt/tensorfold/bin/tensorfold-native"),
+                child("a"),
+                child("b"),
+            ];
+            assert_eq!(
+                classify_container(&strings(&["/x"]), image, command),
+                Some(ContainerClass {
+                    engine_type: EngineType::TensorFold,
+                    strong_signal: false,
+                }),
+                "{command}"
+            );
+            assert!(processes
+                .iter()
+                .any(|c| runs_engine(c, &EngineType::TensorFold)));
+            assert_eq!(
+                tensorfold_container_port(command, &processes),
+                None,
+                "{command}"
+            );
+            let mut serving = processes.to_vec();
+            serving.push("tensorfold-native serve /huggingface/c --port 9000".to_string());
+            assert_eq!(
+                tensorfold_container_port(command, &serving),
+                Some(9000),
+                "{command}"
+            );
+        }
+        for command in [
+            "tensorfold-native serve m --port 0",
+            "tensorfold-native serve m --unix-socket /run/tensorfold.sock",
+        ] {
+            assert_eq!(tensorfold_container_port(command, &[]), None, "{command}");
+        }
+    }
+
+    /// TensorFold and llama-server share the port 8080, and each probe
+    /// claims only its own: TensorFold's answers name their server, open,
+    /// keyed or parked, and llama-server's name theirs. No other probe but
+    /// vLLM's, which takes any 2xx `/health`, claims TensorFold's.
+    #[tokio::test]
+    async fn the_tensorfold_probe_tells_tensorfold_from_llama_cpp_on_one_port() {
+        use super::super::test_server::TestServer;
+        fn body(capture: &'static str) -> (u16, String) {
+            let (head, body) = capture.split_once("\r\n\r\n").expect("a curl -i capture");
+            let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+            (status, body.to_string())
+        }
+        for health in [
+            include_str!("fixtures/tensorfold_health.txt"),
+            include_str!("fixtures/tensorfold_keyed_health.txt"),
+            include_str!("fixtures/tensorfold_parked_health.txt"),
+        ] {
+            let server = TestServer::start_with_headers(move |r| {
+                let (status, body) = match r.path.as_str() {
+                    "/health" => body(health),
+                    "/v1/models" => body(include_str!("fixtures/tensorfold_v1_models.txt")),
+                    "/metrics" | "/v1/metrics" => {
+                        body(include_str!("fixtures/tensorfold_metrics_fresh.txt"))
+                    }
+                    _ => (404, String::new()),
+                };
+                (status, body, vec![("Server", "TensorFold".to_string())])
+            })
+            .await;
+            let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
+            for engine_type in [
+                EngineType::LlamaCpp,
+                EngineType::Sglang,
+                EngineType::Ollama,
+                EngineType::Infernix,
+                EngineType::Hibana,
+                EngineType::Basalt,
+                EngineType::TensorRtLlm,
+            ] {
+                assert!(!probe_engine(&http, &engine_type).await, "{engine_type:?}");
+            }
+            assert!(probe_engine(&http, &EngineType::TensorFold).await);
+        }
+
+        let llama = TestServer::start_with_headers(|_| {
+            let headers = vec![("Server", "llama.cpp".to_string())];
+            (200, r#"{"status":"ok"}"#.to_string(), headers)
+        })
+        .await;
+        let http = EngineHttp::new(reqwest::Client::new(), llama.url.clone(), None);
+        assert!(probe_engine(&http, &EngineType::LlamaCpp).await);
+        assert!(!probe_engine(&http, &EngineType::TensorFold).await);
     }
 }

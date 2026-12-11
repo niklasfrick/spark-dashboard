@@ -138,7 +138,7 @@ struct RunArgs {
     demo: bool,
 
     /// Manually specify engine type: vllm, sglang, llamacpp, infernix, hibana,
-    /// basalt, tensorrt-llm or ollama (use with --engine-url).
+    /// basalt, tensorrt-llm, tensorfold or ollama (use with --engine-url).
     ///
     /// llama.cpp's llama-server is also accepted as llama.cpp or llama-cpp.
     /// It serves metrics only when started with --metrics; without it the
@@ -165,6 +165,16 @@ struct RunArgs {
     /// waiting, KV cache and request slots need enable_iter_perf_stats: true
     /// as well, and are reported from 1.4 on: 1.3 refreshes them only as a
     /// request finishes.
+    ///
+    /// tensorfold is TensorFold's tensorfold-native serve. Its metrics are
+    /// always on. Started with an API key (--api-key-file, or
+    /// TENSORFOLD_API_KEY, which tensorfold start requires), it serves them
+    /// only to requests carrying a key: give the dashboard one with
+    /// --engine-api-key, or --provider-api-key, or launch it with
+    /// --metrics-open. Queue time needs TENSORFOLD_PHASE_METRICS=1. A server
+    /// started on --port 0 (the children of the router and of tensorfold
+    /// start, chat and benchmark, in a container too), a --unix-socket or a
+    /// port set in --config is not detected: name it here.
     ///
     /// Ollama has no metric panels: it exposes no server-side metrics, so the
     /// dashboard shows only whether its server is up and which models it has
@@ -262,6 +272,7 @@ fn engine_overrides(args: &RunArgs, api_keys: &ApiKeyResolver) -> Vec<EngineOver
                 "hibana" => EngineType::Hibana,
                 "basalt" => EngineType::Basalt,
                 "tensorrt-llm" | "tensorrtllm" | "trtllm" | "trt-llm" => EngineType::TensorRtLlm,
+                "tensorfold" => EngineType::TensorFold,
                 unknown => {
                     tracing::warn!("Unknown engine type '{}', ignoring override", unknown);
                     return None;
@@ -526,13 +537,13 @@ mod tests {
         let args = parse(&[
             "--engine",
             "vllm,SGLang,ollama,llamacpp,llama.cpp,Llama-CPP,Infernix,Hibana,Basalt,\
-             TensorRT-LLM,tensorrtllm,trtllm,TRT-LLM,llamafile",
+             TensorRT-LLM,tensorrtllm,trtllm,TRT-LLM,TensorFold,llamafile",
             "--engine-url",
             "http://127.0.0.1:8000,http://127.0.0.1:30000,http://127.0.0.1:11434,\
              http://127.0.0.1:9931,http://127.0.0.1:8080,http://127.0.0.1:8081,\
              http://127.0.0.1:8090,http://127.0.0.1:30007,http://127.0.0.1:8070,\
              http://127.0.0.1:8010,http://127.0.0.1:8011,http://127.0.0.1:8012,\
-             http://127.0.0.1:8013,http://127.0.0.1:8082",
+             http://127.0.0.1:8013,http://127.0.0.1:8083,http://127.0.0.1:8082",
         ]);
         let overrides: Vec<_> = engine_overrides(&args, &ApiKeyResolver::default())
             .into_iter()
@@ -556,6 +567,7 @@ mod tests {
                 (EngineType::TensorRtLlm, "http://127.0.0.1:8011".to_string()),
                 (EngineType::TensorRtLlm, "http://127.0.0.1:8012".to_string()),
                 (EngineType::TensorRtLlm, "http://127.0.0.1:8013".to_string()),
+                (EngineType::TensorFold, "http://127.0.0.1:8083".to_string()),
             ]
         );
     }

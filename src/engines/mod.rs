@@ -3,6 +3,7 @@ mod common;
 mod cumulative;
 pub mod demo;
 pub mod detector;
+mod finished_rates;
 pub mod hibana;
 pub mod histogram;
 pub mod infernix;
@@ -12,6 +13,7 @@ pub mod ollama;
 pub mod prometheus;
 pub mod retention;
 pub mod sglang;
+pub mod tensorfold;
 #[cfg(test)]
 pub(crate) mod test_server;
 pub mod trtllm;
@@ -44,6 +46,8 @@ pub enum EngineType {
     Basalt,
     /// NVIDIA TensorRT-LLM's `trtllm-serve`.
     TensorRtLlm,
+    /// TensorFold's `tensorfold-native serve`.
+    TensorFold,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
@@ -63,6 +67,7 @@ impl std::fmt::Display for EngineType {
             EngineType::Hibana => write!(f, "Hibana"),
             EngineType::Basalt => write!(f, "Basalt"),
             EngineType::TensorRtLlm => write!(f, "TensorRT-LLM"),
+            EngineType::TensorFold => write!(f, "TensorFold"),
         }
     }
 }
@@ -1119,6 +1124,10 @@ pub fn create_adapter(
         )),
         EngineType::TensorRtLlm => Box::new(
             trtllm::TrtllmAdapter::new(client, endpoint, model_hint, api_key).with_hf_repo(hf_repo),
+        ),
+        EngineType::TensorFold => Box::new(
+            tensorfold::TensorFoldAdapter::new(client, endpoint, model_hint, api_key)
+                .with_hf_repo(hf_repo),
         ),
     }
 }
@@ -2373,6 +2382,7 @@ mod tests {
             EngineType::Hibana,
             EngineType::Basalt,
             EngineType::TensorRtLlm,
+            EngineType::TensorFold,
         ] {
             let adapter = create_adapter(
                 engine_type.clone(),
