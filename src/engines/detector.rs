@@ -80,6 +80,7 @@ fn default_port(engine_type: &EngineType) -> u16 {
         EngineType::Infernix => super::infernix::DEFAULT_PORT,
         EngineType::Hibana => super::hibana::DEFAULT_PORT,
         EngineType::Basalt => super::basalt::DEFAULT_PORT,
+        EngineType::TensorRtLlm => super::trtllm::DEFAULT_PORT,
     }
 }
 
@@ -622,6 +623,80 @@ fn is_basalt_server(args: &[&str]) -> bool {
     }
 }
 
+/// Whether `arg` is TensorRT-LLM's server program, `trtllm-serve`, by any
+/// path (`/usr/local/bin/trtllm-serve`, the console script its images
+/// install). Token-exact: `trtllm-bench` and `trtllm-eval` are other
+/// programs.
+fn is_trtllm_serve_program(arg: &str) -> bool {
+    arg.rsplit(&['/', '\\'][..]).next() == Some("trtllm-serve")
+}
+
+/// `trtllm-serve`'s subcommands other than its OpenAI server (`serve`, the
+/// default): a disaggregated router and its workers, a multimodal encoder,
+/// an embeddings server.
+const TRTLLM_OTHER_SUBCOMMANDS: [&str; 4] = [
+    "disaggregated",
+    "disaggregated_mpi_worker",
+    "mm_embedding_serve",
+    "embeddings",
+];
+
+/// Whether the words after `trtllm-serve` run its OpenAI server over HTTP:
+/// no other subcommand, and no `--grpc`, which serves no HTTP API.
+fn trtllm_serves_http<S: AsRef<str>>(rest: &[S]) -> bool {
+    let other_subcommand = rest
+        .first()
+        .is_some_and(|word| TRTLLM_OTHER_SUBCOMMANDS.contains(&word.as_ref()));
+    let grpc = rest.iter().any(|word| {
+        let word = word.as_ref();
+        word == "--grpc" || word.starts_with("--grpc=")
+    });
+    !other_subcommand && !grpc
+}
+
+/// Where TensorRT-LLM's server starts among a command's words: the word
+/// after the first `trtllm-serve` by any path, or after `-m
+/// tensorrt_llm.commands.serve`, when the words from there run the OpenAI
+/// server (`trtllm_serves_http`).
+fn trtllm_serve_args<S: AsRef<str>>(args: &[S]) -> Option<usize> {
+    let start = args
+        .iter()
+        .position(|arg| is_trtllm_serve_program(arg.as_ref()))
+        .map(|i| i + 1)
+        .or_else(|| {
+            args.windows(2)
+                .position(|pair| {
+                    pair[0].as_ref() == "-m" && pair[1].as_ref() == "tensorrt_llm.commands.serve"
+                })
+                .map(|i| i + 2)
+        })?;
+    trtllm_serves_http(&args[start..]).then_some(start)
+}
+
+/// Whether a command line runs TensorRT-LLM's OpenAI server: `trtllm-serve`
+/// as the program, or as the script of a Python interpreter — the console
+/// script's own form, `python3 /usr/local/bin/trtllm-serve` — or `python -m
+/// tensorrt_llm.commands.serve`; each behind `sudo` too. Behind any other
+/// launcher it is not (`mpirun`, `srun`, `trtllm-llmapi-launch`, `ssh`,
+/// `docker exec`): the server it starts is a process of its own.
+fn is_trtllm_server(args: &[&str]) -> bool {
+    let program = args
+        .first()
+        .map(|arg| arg.rsplit(&['/', '\\'][..]).next().unwrap_or(arg));
+    match program {
+        Some("sudo") => is_trtllm_server(sudo_command(args)),
+        Some(program) if program.starts_with("python") => {
+            let script = args.get(1).is_some_and(|arg| is_trtllm_serve_program(arg));
+            let module = args.get(1..3) == Some(&["-m", "tensorrt_llm.commands.serve"][..]);
+            (script || module) && trtllm_serve_args(args).is_some()
+        }
+        _ => {
+            args.first().is_some_and(|arg| is_trtllm_serve_program(arg))
+                && trtllm_serve_args(args).is_some()
+        }
+    }
+}
+
 /// The command a `sudo` command line runs: its words after `sudo`'s own
 /// options (`-u hibana`, `--user=hibana`, `-E`) and the `NAME=value`
 /// settings it passes on.
@@ -672,7 +747,8 @@ fn sudo_command<'a, 'b>(args: &'a [&'b str]) -> &'a [&'b str] {
 /// The engine a command line's program is, when the program alone says:
 /// `ollama serve` (`is_ollama_server`), `llama-server` (`is_llama_server`),
 /// `infernix-serve` (`is_infernix_serve`), `hibana serve`
-/// (`is_hibana_server`) or Basalt's server (`is_basalt_server`).
+/// (`is_hibana_server`), Basalt's server (`is_basalt_server`) or
+/// `trtllm-serve` (`is_trtllm_server`).
 fn engine_of_program(args: &[&str]) -> Option<EngineType> {
     if is_ollama_server(args) {
         Some(EngineType::Ollama)
@@ -684,6 +760,8 @@ fn engine_of_program(args: &[&str]) -> Option<EngineType> {
         Some(EngineType::Hibana)
     } else if is_basalt_server(args) {
         Some(EngineType::Basalt)
+    } else if is_trtllm_server(args) {
+        Some(EngineType::TensorRtLlm)
     } else {
         None
     }
@@ -744,6 +822,9 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         // lists the model.
         EngineType::Hibana => None,
         EngineType::Basalt => basalt_launch(&cmd.split_whitespace().collect::<Vec<_>>()).alias,
+        EngineType::TensorRtLlm => {
+            trtllm_launch(&cmd.split_whitespace().collect::<Vec<_>>()).served_model()
+        }
     }
 }
 
@@ -765,6 +846,9 @@ fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         }
         // A `.basalt` model file names no repo.
         EngineType::Hibana | EngineType::Basalt => None,
+        EngineType::TensorRtLlm => {
+            trtllm_launch(&cmd.split_whitespace().collect::<Vec<_>>()).hf_repo()
+        }
     }
 }
 
@@ -819,6 +903,23 @@ fn is_llamacpp_image(image: &str) -> bool {
         .any(|spelling| repository.contains(spelling))
 }
 
+/// How TensorRT-LLM is spelled where people name things after it. A
+/// container name may also say `trtllm`, after its programs.
+#[cfg(any(target_os = "linux", test))]
+const TRTLLM_SPELLINGS: [&str; 2] = ["tensorrt-llm", "tensorrt_llm"];
+
+/// Whether an image is a TensorRT-LLM build: its repository — not its tag —
+/// names TensorRT-LLM, as NVIDIA's `nvcr.io/nvidia/tensorrt-llm/release`
+/// does. Triton's `tritonserver:<x>-trtllm-python-py3` names it only in its
+/// tag.
+#[cfg(any(target_os = "linux", test))]
+fn is_trtllm_image(image: &str) -> bool {
+    let repository = image_repository(image);
+    TRTLLM_SPELLINGS
+        .iter()
+        .any(|spelling| repository.contains(spelling))
+}
+
 /// Rank the signals by how much they say:
 ///   1. the **image** is what was pulled to run here — Ollama's own image is
 ///      Ollama, one whose repository names llama.cpp is llama.cpp, and an
@@ -834,7 +935,8 @@ fn is_llamacpp_image(image: &str) -> bool {
 ///      /src/build-native/apps/infernix-serve ...`, the CUDA images'), as
 ///      one more word naming a server: the first of them decides, so
 ///      `vllm serve ... --served-model-name infernix-serve` stays vLLM.
-///      `hibana serve` counts behind a wrapper the same way.
+///      `hibana serve` counts behind a wrapper the same way, and so does
+///      `trtllm-serve` (`/opt/nvidia/nvidia_entrypoint.sh trtllm-serve ...`).
 ///      Failing a launch form, a
 ///      command that mentions exactly one engine anywhere (a shell wrapper's
 ///      quoted `"vllm serve ..."`) still names it.
@@ -843,7 +945,9 @@ fn is_llamacpp_image(image: &str) -> bool {
 ///      "ollama". An image is never infernix's: it is built locally
 ///      (`infernix-deps:local`) and names nothing. Nor Hibana's: it
 ///      publishes none, and a locally built one is named as its builder
-///      likes.
+///      likes. TensorRT-LLM's image (`nvcr.io/nvidia/tensorrt-llm/release`)
+///      is as weak as a name: it runs benchmarks, builds and shells as much
+///      as servers, so a `trtllm-serve` process must confirm it.
 ///
 /// What stays tied — both engines named and no launch form to decide — goes
 /// to vLLM: no one builds a "vllm-sglang" image on purpose, and the
@@ -884,6 +988,7 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     // path) make vLLM's or SGLang's launch infernix.
     let hibana = hibana_serve_position(&words);
     let basalt = basalt_serve_position(&words);
+    let trtllm = trtllm_serve_args(&words).map(|start| start - 1);
     if let Some(engine_type) = words.iter().enumerate().find_map(|(i, word)| {
         if is_infernix_serve_program(word) {
             Some(EngineType::Infernix)
@@ -891,6 +996,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
             Some(EngineType::Hibana)
         } else if basalt == Some(i) {
             Some(EngineType::Basalt)
+        } else if trtllm == Some(i) {
+            Some(EngineType::TensorRtLlm)
         } else {
             server_named_by(word)
         }
@@ -905,6 +1012,9 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     // An image naming both engines, with a command naming neither: the tie.
     if image.contains("vllm") {
         return class(EngineType::Vllm, true);
+    }
+    if is_trtllm_image(image) {
+        return class(EngineType::TensorRtLlm, false);
     }
 
     let named = |needle: &str| names.iter().any(|n| n.to_lowercase().contains(needle));
@@ -926,6 +1036,12 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
         class(EngineType::Hibana, false)
     } else if named("basalt") {
         class(EngineType::Basalt, false)
+    } else if TRTLLM_SPELLINGS
+        .iter()
+        .chain(&["trtllm"])
+        .any(|spelling| named(spelling))
+    {
+        class(EngineType::TensorRtLlm, false)
     } else {
         None
     }
@@ -1034,6 +1150,11 @@ fn listen_port(
         }
         // Basalt's server takes its last `--port`, of either spelling.
         EngineType::Basalt => basalt_launch(&command.split_whitespace().collect::<Vec<_>>()).port,
+        // trtllm-serve takes its last `--port`, possibly behind an
+        // entrypoint wrapper.
+        EngineType::TensorRtLlm => {
+            trtllm_launch(&command.split_whitespace().collect::<Vec<_>>()).port
+        }
         _ => parse_port_from_command_str(command),
     };
     port_of(container_command)
@@ -1593,6 +1714,117 @@ fn basalt_launch<S: AsRef<str>>(args: &[S]) -> BasaltLaunch {
     launch
 }
 
+/// What a `trtllm-serve` launch says, from its arguments: the model, the
+/// one positional argument, before or after the options, and `--host`,
+/// `--port` and `--served_model_name`, each either as `--port N` or
+/// `--port=N`, the last of a repeated one counting.
+#[derive(Debug, Default, PartialEq)]
+struct TrtllmLaunch {
+    /// The model: an HF repo id or a local directory.
+    model: Option<String>,
+    /// `--host`; TensorRT-LLM's default is `localhost`.
+    host: Option<String>,
+    /// `--port`.
+    port: Option<u16>,
+    /// `--served_model_name`: the name the API reports the model under.
+    served_model_name: Option<String>,
+}
+
+impl TrtllmLaunch {
+    /// Where it listens, probed on localhost when bound to every interface
+    /// or the default `localhost`.
+    fn endpoint(&self) -> String {
+        llamacpp_endpoint(
+            self.host.as_deref(),
+            self.port.unwrap_or(super::trtllm::DEFAULT_PORT),
+        )
+    }
+
+    /// The name the API reports the model under: `--served_model_name`,
+    /// else the repo id, else a local directory's own name.
+    fn served_model(&self) -> Option<String> {
+        if self.served_model_name.is_some() {
+            return self.served_model_name.clone();
+        }
+        let model = self.model.as_deref()?;
+        if !model.starts_with(['/', '.', '~']) {
+            return Some(model.to_string());
+        }
+        let directory = model.trim_end_matches('/');
+        directory.rsplit('/').next().map(str::to_string)
+    }
+
+    /// The HF repo it loaded: a model of the `org/name` shape that is not a
+    /// path.
+    fn hf_repo(&self) -> Option<String> {
+        self.model
+            .clone()
+            .filter(|model| !model.starts_with(['/', '.', '~']) && model.matches('/').count() == 1)
+    }
+}
+
+/// The `trtllm-serve` options that take no value (`serve` in
+/// `tensorrt_llm/commands/serve.py`, 1.3.0 and 1.4.0rc6), so the word after
+/// one can be the model. Every other option takes the next word.
+const TRTLLM_FLAGS: [&str; 12] = [
+    "--trust_remote_code",
+    "--telemetry",
+    "--no-telemetry",
+    "--enable_chunked_prefill",
+    "--enable_attention_dp",
+    "--enable_locality_domains",
+    "--allow_request_chat_template",
+    "--openengine-enable-load-metrics",
+    "--enable_visual_gen",
+    "--enable_checkpoint_mode",
+    "--enable_sleep_mode",
+    "--grpc",
+];
+
+/// Read a `trtllm-serve` launch off a command's words, from the first
+/// `trtllm-serve` on (`trtllm_serve_args`): `trtllm-serve <model>` and
+/// `trtllm-serve serve <model>` are the same command. The model is the
+/// first word that is neither an option nor an option's value. A word
+/// starting with `-` is never taken for a value, so a flag `TRTLLM_FLAGS`
+/// misses costs at most the model, never `--host` or `--port`.
+fn trtllm_launch<S: AsRef<str>>(args: &[S]) -> TrtllmLaunch {
+    let mut launch = TrtllmLaunch::default();
+    let Some(start) = trtllm_serve_args(args) else {
+        return launch;
+    };
+    let args = &args[start..];
+    let args = match args.first().map(AsRef::as_ref) {
+        Some("serve") => &args[1..],
+        _ => args,
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let word = args[i].as_ref();
+        if !word.starts_with('-') {
+            launch.model.get_or_insert_with(|| word.to_string());
+            i += 1;
+            continue;
+        }
+        let (flag, inline) = match word.split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (word, None),
+        };
+        let next = args.get(i + 1).map(AsRef::as_ref);
+        let value = inline.or(next);
+        match flag {
+            "--host" => launch.host = value.map(str::to_string),
+            "--port" => launch.port = value.and_then(|v| v.parse().ok()),
+            "--served_model_name" => launch.served_model_name = value.map(str::to_string),
+            _ => {}
+        }
+        let takes_next = inline.is_none()
+            && !TRTLLM_FLAGS.contains(&flag)
+            && next.is_some_and(|next| !next.starts_with('-'));
+        i += if takes_next { 2 } else { 1 };
+    }
+    launch
+}
+
 /// What a `hibana serve` launch says, from its arguments (`hibana/cli.py`):
 /// the target, the one positional argument, and `--host` and `--port`,
 /// either as `--port N` or `--port=N`, the last of a repeated one counting.
@@ -1877,6 +2109,16 @@ fn engines_from_processes(
                 let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
                 let launch = basalt_launch(&args);
                 (launch.endpoint(), Vec::new(), launch.alias, None)
+            }
+            EngineType::TensorRtLlm => {
+                let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
+                let launch = trtllm_launch(&args);
+                (
+                    launch.endpoint(),
+                    Vec::new(),
+                    launch.served_model(),
+                    launch.hf_repo(),
+                )
             }
             EngineType::Vllm | EngineType::Sglang => {
                 let default_endpoint = format!("http://localhost:{}", default_port(&engine_type));
@@ -2412,9 +2654,11 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             EngineType::Ollama | EngineType::LlamaCpp | EngineType::Hibana => {
                 container_env(&docker, container_id).await
             }
-            EngineType::Vllm | EngineType::Sglang | EngineType::Infernix | EngineType::Basalt => {
-                Vec::new()
-            }
+            EngineType::Vllm
+            | EngineType::Sglang
+            | EngineType::Infernix
+            | EngineType::Basalt
+            | EngineType::TensorRtLlm => Vec::new(),
         };
         let env_var = |name: &str| env_var_in(env.iter().map(|e| e.as_bytes()), name);
 
@@ -2685,6 +2929,9 @@ async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
         // By the public `/health`, which names the service `basalt`
         // (`basalt::identify`).
         EngineType::Basalt => super::basalt::identify(http).await,
+        // By a model `/v1/models` lists as owned by `tensorrt_llm`
+        // (`trtllm::identify`).
+        EngineType::TensorRtLlm => super::trtllm::identify(http).await,
     }
 }
 
@@ -6494,6 +6741,7 @@ mod tests {
                 EngineType::Ollama,
                 EngineType::Infernix,
                 EngineType::Hibana,
+                EngineType::TensorRtLlm,
             ] {
                 assert!(
                     !probe_engine(&http, &engine_type).await,
@@ -6532,5 +6780,265 @@ mod tests {
             .requests()
             .iter()
             .all(|r| r.authorization.as_deref() == Some("Bearer k")));
+    }
+
+    // -----------------------------------------------------------------------
+    // TensorRT-LLM
+    // -----------------------------------------------------------------------
+
+    /// The captured 1.3.0 server, as `/proc` holds it: the console script
+    /// run by its interpreter.
+    const TRTLLM_SERVER: &[u8] = include_bytes!("fixtures/trtllm_proc_serve.cmdline");
+    /// One of the seven children 1.4.0rc6's server runs: its own argv with
+    /// `--gpus_per_node 1` added.
+    const TRTLLM_RC6_CHILD: &[u8] = include_bytes!("fixtures/trtllm_rc6_proc_child.cmdline");
+
+    /// `trtllm-serve` by any path, its `serve` subcommand, the interpreter
+    /// running its console script or its module, and either behind `sudo`.
+    #[test]
+    fn trtllm_serve_is_the_server_by_any_launch_form() {
+        assert_eq!(
+            engine_of_process(&cmdline(TRTLLM_SERVER)),
+            Some(EngineType::TensorRtLlm)
+        );
+        for line in [
+            "trtllm-serve nvidia/Qwen3-8B-NVFP4",
+            "/usr/local/bin/trtllm-serve serve /models/qwen --port 8001",
+            "/usr/bin/python3 /usr/local/bin/trtllm-serve nvidia/Qwen3-8B-NVFP4 --host 0.0.0.0",
+            "python -m tensorrt_llm.commands.serve nvidia/Qwen3-8B-NVFP4",
+            "sudo -u llm trtllm-serve nvidia/Qwen3-8B-NVFP4",
+        ] {
+            assert_eq!(
+                engine_of_process(&argv(line)),
+                Some(EngineType::TensorRtLlm),
+                "{line}"
+            );
+            assert!(runs_engine(line, &EngineType::TensorRtLlm), "{line}");
+        }
+    }
+
+    /// TensorRT-LLM's other programs and subcommands, a gRPC server, a load
+    /// generator, a launcher's command line and Triton are not its OpenAI
+    /// server; nor is vLLM serving a model named after it.
+    #[test]
+    fn nothing_else_named_trtllm_is_the_server() {
+        for line in [
+            "trtllm-bench --model m throughput",
+            "trtllm-eval --model m mmlu",
+            "trtllm-build --checkpoint_dir /c",
+            "trtllm-serve disaggregated -c disagg.yaml",
+            "trtllm-serve disaggregated_mpi_worker -c disagg.yaml",
+            "trtllm-serve mm_embedding_serve m",
+            "trtllm-serve embeddings m",
+            "trtllm-serve m --grpc --port 50051",
+            "python -m tensorrt_llm.serve.scripts.benchmark_serving --model m",
+            "bash /usr/local/bin/trtllm-llmapi-launch trtllm-serve m",
+            "mpirun -n 2 trtllm-serve m",
+            "ssh spark trtllm-serve m",
+            "docker exec c trtllm-serve m",
+            "tritonserver --model-repository /models",
+            "journalctl -u trtllm-serve",
+        ] {
+            assert_eq!(engine_of_process(&argv(line)), None, "{line}");
+        }
+        assert_eq!(
+            engine_of_process(&argv("vllm serve x --served-model-name trtllm-serve")),
+            Some(EngineType::Vllm)
+        );
+    }
+
+    /// The captured server is probed where `--host 0.0.0.0 --port 8000`
+    /// listens and named by its model. Its descendants are its PIDs, not
+    /// engines: 1.4.0rc6's seven children carry its argv, so they read as
+    /// the same endpoint, and nothing claims `prte` or the Python process
+    /// under it that holds the GPU memory.
+    #[test]
+    fn the_captured_trtllm_server_is_one_engine_with_its_descendants() {
+        let found = scan_argvs(
+            &[
+                (100, Some(1), cmdline(TRTLLM_SERVER)),
+                (
+                    101,
+                    Some(100),
+                    argv("prte --prtemca schizo prte --no-ready-msg"),
+                ),
+                (
+                    102,
+                    Some(101),
+                    argv("/usr/bin/python3 -R -c import -m mpi4py.futures.server"),
+                ),
+                (103, Some(100), cmdline(TRTLLM_RC6_CHILD)),
+                (104, Some(100), cmdline(TRTLLM_RC6_CHILD)),
+            ],
+            unreadable,
+        );
+        assert_eq!(found.len(), 1);
+        let engine = &found[0];
+        assert_eq!(engine.engine_type, EngineType::TensorRtLlm);
+        assert_eq!(engine.endpoint, "http://localhost:8000");
+        assert_eq!(
+            engine.served_model.as_deref(),
+            Some("nvidia/Qwen3-8B-NVFP4")
+        );
+        assert_eq!(engine.hf_repo.as_deref(), Some("nvidia/Qwen3-8B-NVFP4"));
+        let mut pids = engine.pids.clone();
+        pids.sort_unstable();
+        assert_eq!(pids, [100, 101, 102, 103, 104]);
+    }
+
+    /// Its launch, as `trtllm-serve` reads it: its defaults (localhost:8000),
+    /// `serve`, `--flag=value`, the last of a repeated flag, a served name
+    /// over the model, and a local directory named by its basename.
+    #[test]
+    fn a_trtllm_launch_reads_like_its_server_reads_it() {
+        let read = |line: &str| {
+            let launch = trtllm_launch(&line.split(' ').collect::<Vec<_>>());
+            (launch.endpoint(), launch.served_model(), launch.hf_repo())
+        };
+        assert_eq!(
+            read("trtllm-serve nvidia/Qwen3-8B-NVFP4"),
+            (
+                "http://localhost:8000".into(),
+                Some("nvidia/Qwen3-8B-NVFP4".into()),
+                Some("nvidia/Qwen3-8B-NVFP4".into())
+            )
+        );
+        assert_eq!(
+            read("trtllm-serve serve /models/qwen3/ --host 192.168.1.5 --port=9000"),
+            ("http://192.168.1.5:9000".into(), Some("qwen3".into()), None)
+        );
+        assert_eq!(
+            read("trtllm-serve org/m --port 9000 --port 9001 --served_model_name qwen"),
+            (
+                "http://localhost:9001".into(),
+                Some("qwen".into()),
+                Some("org/m".into())
+            )
+        );
+        assert_eq!(read("trtllm-serve --config c.yaml").1, None);
+        // The model after the options, or between them.
+        assert_eq!(
+            read("trtllm-serve --host 0.0.0.0 org/m"),
+            (
+                "http://localhost:8000".into(),
+                Some("org/m".into()),
+                Some("org/m".into())
+            )
+        );
+        assert_eq!(
+            read("trtllm-serve serve --trust_remote_code --config c.yaml org/m --port 9000"),
+            (
+                "http://localhost:9000".into(),
+                Some("org/m".into()),
+                Some("org/m".into())
+            )
+        );
+        assert_eq!(default_port(&EngineType::TensorRtLlm), 8000);
+        assert_eq!(
+            parse_model_for(&EngineType::TensorRtLlm, "trtllm-serve org/m --port 8001"),
+            Some("org/m".into())
+        );
+        assert_eq!(
+            parse_repo_for(&EngineType::TensorRtLlm, "trtllm-serve ./m"),
+            None
+        );
+    }
+
+    /// The captured container: `trtllm-serve` behind NVIDIA's entrypoint, a
+    /// strong signal; probed on the port that publishes its `--port`.
+    #[test]
+    fn the_captured_trtllm_container_is_found_by_its_command() {
+        let container = inspected(include_str!("fixtures/trtllm_docker.json"));
+        let image = "nvcr.io/nvidia/tensorrt-llm/release:1.3.0";
+        assert_eq!(
+            classify_container(
+                &strings(&["/trtllm-smoke"]),
+                image,
+                &container.command.to_lowercase()
+            ),
+            Some(ContainerClass {
+                engine_type: EngineType::TensorRtLlm,
+                strong_signal: true,
+            })
+        );
+        let port = listen_port(&EngineType::TensorRtLlm, &container.command, &[]);
+        assert_eq!(port, Some(8000));
+        let published: Vec<PublishedPort<'_>> = container
+            .published
+            .iter()
+            .map(|(port, host, ip)| published(*port, Some(*host), ip))
+            .collect();
+        assert_eq!(
+            vllm_container_endpoints(8000, container.network_mode.as_deref(), &published, &[]),
+            strings(&["http://localhost:8010"])
+        );
+        assert_eq!(
+            parse_model_for(&EngineType::TensorRtLlm, &container.command).as_deref(),
+            Some("nvidia/Qwen3-8B-NVFP4")
+        );
+    }
+
+    /// NVIDIA's image runs benchmarks, builds and shells as much as servers:
+    /// on its own it is a weak signal, as a name is, which a `trtllm-serve`
+    /// process must confirm. Triton's TensorRT-LLM image names it only in
+    /// its tag. A server named by command decides over a name.
+    #[test]
+    fn trtllm_containers_are_told_by_command_then_image_and_name() {
+        let class = |names: &[&str], image: &str, command: &str| {
+            classify_container(&strings(names), image, command)
+        };
+        let weak = Some(ContainerClass {
+            engine_type: EngineType::TensorRtLlm,
+            strong_signal: false,
+        });
+        assert_eq!(
+            class(
+                &["/x"],
+                "nvcr.io/nvidia/tensorrt-llm/release:1.3.0",
+                "/bin/bash"
+            ),
+            weak
+        );
+        assert_eq!(
+            class(&["/x"], "tensorrt_llm/release:dev", "sleep infinity"),
+            weak
+        );
+        assert_eq!(
+            class(&["/trtllm-qwen"], "local:dev", "sleep infinity"),
+            weak
+        );
+        assert_eq!(
+            class(
+                &["/x"],
+                "nvcr.io/nvidia/tritonserver:25.10-trtllm-python-py3",
+                "tritonserver --model-repository /models"
+            ),
+            None
+        );
+        assert_eq!(
+            class(
+                &["/x"],
+                "nvcr.io/nvidia/tensorrt-llm/release:1.3.0",
+                "trtllm-serve disaggregated -c c.yaml"
+            ),
+            weak
+        );
+        assert_eq!(
+            class(
+                &["/trtllm-proxy"],
+                "local:dev",
+                "vllm serve x --served-model-name trtllm-serve"
+            ),
+            Some(ContainerClass {
+                engine_type: EngineType::Vllm,
+                strong_signal: true,
+            })
+        );
+        let server = "/usr/bin/python3 /usr/local/bin/trtllm-serve m --host 0.0.0.0 --port 9000";
+        assert!(runs_engine(server, &EngineType::TensorRtLlm));
+        assert_eq!(
+            listen_port(&EngineType::TensorRtLlm, "/bin/bash", &strings(&[server])),
+            Some(9000)
+        );
     }
 }
