@@ -1,0 +1,9 @@
+HTTP/1.1 403 Forbidden
+Server: TensorFold
+Date: Fri, 11 Dec 2026 14:35:31 GMT
+X-Request-Id: req_70067885fff25fa3eea1c0e79859db33
+Content-Type: application/json
+Content-Length: 142
+Connection: close
+
+{"error": {"message": "This API key does not permit this operation", "type": "permission_error", "param": null, "code": "insufficient_scope"}}
