@@ -1,0 +1,41 @@
+{
+  "Name": "/tensorfold-smoke",
+  "Config": {
+    "Image": "ghcr.io/ashhart/tensorfold:v1.4.2",
+    "Entrypoint": [
+      "tensorfold-native"
+    ],
+    "Cmd": [
+      "serve",
+      "/models/qwen35-2b",
+      "--host",
+      "0.0.0.0",
+      "--name",
+      "qwen3.5-2b",
+      "--context",
+      "8192",
+      "--parallel",
+      "2",
+      "--prompt-cache-gib",
+      "1"
+    ]
+  },
+  "HostConfig": {
+    "NetworkMode": "bridge"
+  },
+  "NetworkSettings": {
+    "Ports": {
+      "8080/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "18112"
+        }
+      ]
+    },
+    "Networks": {
+      "bridge": {
+        "IPAddress": "172.17.0.3"
+      }
+    }
+  }
+}

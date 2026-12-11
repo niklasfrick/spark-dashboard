@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Server: TensorFold
+Date: Fri, 11 Dec 2026 14:40:40 GMT
+X-Request-Id: req_58dd721adaee126abc13db2c8463d101
+Content-Type: application/json
+Content-Length: 346
+
+{"status": "ok", "model": "qwen3.5-2b", "model_ids": ["qwen3.5-2b"], "max_batch_size": 2, "warming": false, "memory": {"active": 2040176160, "cache": 0, "peak": 2040176160}, "live": {"connections": 0, "waiting": 0, "decode_tokens_per_second": 0.0, "prefill_tokens_per_second": 0.0}, "version": "1.4.2", "backend": "cuda", "device": "NVIDIA GB10"}

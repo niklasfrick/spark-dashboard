@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Server: TensorFold
+Date: Fri, 11 Dec 2026 14:35:31 GMT
+X-Request-Id: req_29f91382c0812219918b1660e112e50c
+Content-Type: application/json
+Content-Length: 16
+
+{"status": "ok"}

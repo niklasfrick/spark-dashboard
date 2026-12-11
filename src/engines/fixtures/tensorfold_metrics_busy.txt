@@ -1,0 +1,406 @@
+HTTP/1.1 200 OK
+Server: TensorFold
+Date: Fri, 11 Dec 2026 14:32:14 GMT
+X-Request-Id: req_badd1af23351051cb908a82e87e22a34
+Content-Type: text/plain; version=0.0.4; charset=utf-8
+Content-Length: 25293
+
+# HELP tensorfold:requests_running Requests in prefill or decode.
+# TYPE tensorfold:requests_running gauge
+tensorfold:requests_running 4
+# HELP tensorfold:requests_waiting Requests queued or held until a lane is free.
+# TYPE tensorfold:requests_waiting gauge
+tensorfold:requests_waiting 2
+# HELP tensorfold:generation_tokens_running Generated tokens held by live streams.
+# TYPE tensorfold:generation_tokens_running gauge
+tensorfold:generation_tokens_running 176
+# HELP tensorfold:prompt_tokens_total Prompt tokens of finished requests.
+# TYPE tensorfold:prompt_tokens_total counter
+tensorfold:prompt_tokens_total 328
+# HELP tensorfold:prompt_cache_states All retained prompt states, including long-message interior cuts.
+# TYPE tensorfold:prompt_cache_states gauge
+tensorfold:prompt_cache_states 0
+# HELP tensorfold:prompt_cache_bytes Storage held by retained prompt states and spare buffers, inside their budget.
+# TYPE tensorfold:prompt_cache_bytes gauge
+tensorfold:prompt_cache_bytes 69869568
+tensorfold:prompt_cache_miss_total{reason="cold"} 16
+# HELP tensorfold:prompt_tokens_cached_total Prompt tokens of finished requests restored from kept prompt states.
+# TYPE tensorfold:prompt_tokens_cached_total counter
+tensorfold:prompt_tokens_cached_total 0
+# HELP tensorfold:prompt_cache_lookups_total Finished requests by why their prompt resumed no further.
+# TYPE tensorfold:prompt_cache_lookups_total counter
+tensorfold:prompt_cache_lookups_total{reason="none"} 0
+tensorfold:prompt_cache_lookups_total{reason="cold"} 16
+tensorfold:prompt_cache_lookups_total{reason="too_short"} 0
+tensorfold:prompt_cache_lookups_total{reason="bypass"} 0
+tensorfold:prompt_cache_lookups_total{reason="prompt_changed"} 0
+tensorfold:prompt_cache_lookups_total{reason="reply_changed"} 0
+tensorfold:prompt_cache_lookups_total{reason="image_changed"} 0
+tensorfold:prompt_cache_lookups_total{reason="frame_changed"} 0
+tensorfold:prompt_cache_lookups_total{reason="rows_changed"} 0
+tensorfold:prompt_cache_lookups_total{reason="ends_inside"} 0
+tensorfold:prompt_cache_lookups_total{reason="off_grid"} 0
+tensorfold:prompt_cache_lookups_total{reason="between_marks"} 0
+tensorfold:prompt_cache_lookups_total{reason="evicted"} 0
+tensorfold:prompt_cache_lookups_total{reason="shed"} 0
+tensorfold:prompt_cache_lookups_total{reason="expired"} 0
+tensorfold:prompt_cache_lookups_total{reason="cleared"} 0
+tensorfold:prompt_cache_lookups_total{reason="not_kept"} 0
+tensorfold:prompt_cache_lookups_total{reason="restore_failed"} 0
+# HELP tensorfold:prompt_cache_lost_tokens_total Prompt tokens shared with a kept prompt but prefilled again, by reason.
+# TYPE tensorfold:prompt_cache_lost_tokens_total counter
+tensorfold:prompt_cache_lost_tokens_total{reason="none"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="cold"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="too_short"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="bypass"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="prompt_changed"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="reply_changed"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="image_changed"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="frame_changed"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="rows_changed"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="ends_inside"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="off_grid"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="between_marks"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="evicted"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="shed"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="expired"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="cleared"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="not_kept"} 0
+tensorfold:prompt_cache_lost_tokens_total{reason="restore_failed"} 0
+# HELP tensorfold:generation_tokens_total Generated tokens of finished requests.
+# TYPE tensorfold:generation_tokens_total counter
+tensorfold:generation_tokens_total 25216
+# HELP tensorfold:kv_cache_usage_ratio Tokens in a stream cache divided by that stream's context window.
+# TYPE tensorfold:kv_cache_usage_ratio gauge
+tensorfold:kv_cache_usage_ratio{pool="0"} 0.008179
+tensorfold:kv_cache_usage_ratio{pool="1"} 0.008179
+tensorfold:kv_cache_usage_ratio{pool="2"} 0.008423
+tensorfold:kv_cache_usage_ratio{pool="3"} 0.008423
+# HELP tensorfold:mtp_drafted_total Draft tokens verified on finished requests.
+# TYPE tensorfold:mtp_drafted_total counter
+tensorfold:mtp_drafted_total 31867
+# HELP tensorfold:mtp_accepted_total Draft tokens kept on finished requests.
+# TYPE tensorfold:mtp_accepted_total counter
+tensorfold:mtp_accepted_total 12543
+# HELP tensorfold:kept_tool_calls_unoffered_total Tool-call envelopes kept as text because they named a tool the request did not offer.
+# TYPE tensorfold:kept_tool_calls_unoffered_total counter
+tensorfold:kept_tool_calls_unoffered_total 0
+# HELP tensorfold:kept_tool_calls_malformed_total Tool-call envelopes kept as text because their markup did not parse.
+# TYPE tensorfold:kept_tool_calls_malformed_total counter
+tensorfold:kept_tool_calls_malformed_total 0
+# HELP tensorfold:request_latency_seconds Seconds from arrival to the reply leaving.
+# TYPE tensorfold:request_latency_seconds histogram
+tensorfold:request_latency_seconds_bucket{le="0.01"} 0
+tensorfold:request_latency_seconds_bucket{le="0.05"} 2
+tensorfold:request_latency_seconds_bucket{le="0.1"} 2
+tensorfold:request_latency_seconds_bucket{le="0.25"} 2
+tensorfold:request_latency_seconds_bucket{le="0.5"} 2
+tensorfold:request_latency_seconds_bucket{le="1"} 2
+tensorfold:request_latency_seconds_bucket{le="2.5"} 2
+tensorfold:request_latency_seconds_bucket{le="5"} 10
+tensorfold:request_latency_seconds_bucket{le="10"} 14
+tensorfold:request_latency_seconds_bucket{le="30"} 16
+tensorfold:request_latency_seconds_bucket{le="60"} 16
+tensorfold:request_latency_seconds_bucket{le="120"} 16
+tensorfold:request_latency_seconds_bucket{le="300"} 16
+tensorfold:request_latency_seconds_bucket{le="+Inf"} 16
+tensorfold:request_latency_seconds_sum 84.554139
+tensorfold:request_latency_seconds_count 16
+# HELP tensorfold:time_to_first_token_seconds Seconds from arrival to the first generated token.
+# TYPE tensorfold:time_to_first_token_seconds histogram
+tensorfold:time_to_first_token_seconds_bucket{le="0.01"} 2
+tensorfold:time_to_first_token_seconds_bucket{le="0.05"} 15
+tensorfold:time_to_first_token_seconds_bucket{le="0.1"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="0.25"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="0.5"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="1"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="2.5"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="5"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="10"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="30"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="60"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="120"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="300"} 16
+tensorfold:time_to_first_token_seconds_bucket{le="+Inf"} 16
+tensorfold:time_to_first_token_seconds_sum 0.36845
+tensorfold:time_to_first_token_seconds_count 16
+# HELP tensorfold:request_decode_seconds Seconds a finished request spent decoding. Its sum over generation_tokens_total is the decode rate.
+# TYPE tensorfold:request_decode_seconds histogram
+tensorfold:request_decode_seconds_bucket{le="0.01"} 0
+tensorfold:request_decode_seconds_bucket{le="0.05"} 2
+tensorfold:request_decode_seconds_bucket{le="0.1"} 2
+tensorfold:request_decode_seconds_bucket{le="0.25"} 2
+tensorfold:request_decode_seconds_bucket{le="0.5"} 2
+tensorfold:request_decode_seconds_bucket{le="1"} 2
+tensorfold:request_decode_seconds_bucket{le="2.5"} 2
+tensorfold:request_decode_seconds_bucket{le="5"} 10
+tensorfold:request_decode_seconds_bucket{le="10"} 14
+tensorfold:request_decode_seconds_bucket{le="30"} 16
+tensorfold:request_decode_seconds_bucket{le="60"} 16
+tensorfold:request_decode_seconds_bucket{le="120"} 16
+tensorfold:request_decode_seconds_bucket{le="300"} 16
+tensorfold:request_decode_seconds_bucket{le="+Inf"} 16
+tensorfold:request_decode_seconds_sum 84.185689
+tensorfold:request_decode_seconds_count 16
+# HELP tensorfold:request_time_per_output_token_seconds Seconds from the first generated token to the last, divided by the tokens less one.
+# TYPE tensorfold:request_time_per_output_token_seconds histogram
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.0025"} 4
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.005"} 6
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.0075"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.01"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.015"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.02"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.025"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.03"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.04"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.05"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.075"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.1"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.15"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.2"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.3"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="0.5"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="1"} 16
+tensorfold:request_time_per_output_token_seconds_bucket{le="+Inf"} 16
+tensorfold:request_time_per_output_token_seconds_sum 0.072993
+tensorfold:request_time_per_output_token_seconds_count 16
+# HELP tensorfold:decode_rounds_total Decode rounds used by finished requests.
+# TYPE tensorfold:decode_rounds_total counter
+tensorfold:decode_rounds_total 12657
+# HELP tensorfold:request_prefill_seconds Seconds a finished request's prompt pass took.
+# TYPE tensorfold:request_prefill_seconds histogram
+tensorfold:request_prefill_seconds_bucket{le="0.01"} 2
+tensorfold:request_prefill_seconds_bucket{le="0.05"} 16
+tensorfold:request_prefill_seconds_bucket{le="0.1"} 16
+tensorfold:request_prefill_seconds_bucket{le="0.25"} 16
+tensorfold:request_prefill_seconds_bucket{le="0.5"} 16
+tensorfold:request_prefill_seconds_bucket{le="1"} 16
+tensorfold:request_prefill_seconds_bucket{le="2.5"} 16
+tensorfold:request_prefill_seconds_bucket{le="5"} 16
+tensorfold:request_prefill_seconds_bucket{le="10"} 16
+tensorfold:request_prefill_seconds_bucket{le="30"} 16
+tensorfold:request_prefill_seconds_bucket{le="60"} 16
+tensorfold:request_prefill_seconds_bucket{le="120"} 16
+tensorfold:request_prefill_seconds_bucket{le="300"} 16
+tensorfold:request_prefill_seconds_bucket{le="+Inf"} 16
+tensorfold:request_prefill_seconds_sum 0.300439
+tensorfold:request_prefill_seconds_count 16
+# HELP tensorfold:process_resident_bytes Current resident set (VmRSS); device memory is not in it, so it is not a physical footprint (Linux).
+# TYPE tensorfold:process_resident_bytes gauge
+tensorfold:process_resident_bytes 1114365952
+# HELP tensorfold:process_resident_anon_bytes Current resident anonymous memory (RssAnon): heap, stacks and private maps (Linux).
+# TYPE tensorfold:process_resident_anon_bytes gauge
+tensorfold:process_resident_anon_bytes 360738816
+# HELP tensorfold:process_resident_file_bytes Current resident file-backed memory (RssFile): the binary, libraries and mapped files (Linux).
+# TYPE tensorfold:process_resident_file_bytes gauge
+tensorfold:process_resident_file_bytes 573853696
+# HELP tensorfold:process_resident_shmem_bytes Current resident shared memory (RssShmem): System V shared memory, tmpfs maps and shared anonymous maps (Linux).
+# TYPE tensorfold:process_resident_shmem_bytes gauge
+tensorfold:process_resident_shmem_bytes 179773440
+# HELP tensorfold:process_resident_peak_bytes Kernel lifetime peak resident set (VmHWM); never reset by health (Linux).
+# TYPE tensorfold:process_resident_peak_bytes gauge
+tensorfold:process_resident_peak_bytes 1114365952
+# HELP tensorfold:device_memory_bytes Device memory the engine holds now: weights, caches and live streams; only where the backend counts it (CUDA).
+# TYPE tensorfold:device_memory_bytes gauge
+tensorfold:device_memory_bytes 2393972256
+# HELP tensorfold:device_memory_peak_bytes The most device memory the engine has held since start or the last /health?reset_peak=1.
+# TYPE tensorfold:device_memory_peak_bytes gauge
+tensorfold:device_memory_peak_bytes 2393972256
+# HELP tensorfold:pinned_memory_bytes Pinned host memory the engine holds now: staging buffers and windows; only where the backend counts it (CUDA).
+# TYPE tensorfold:pinned_memory_bytes gauge
+tensorfold:pinned_memory_bytes 134442016
+# HELP tensorfold:num_requests_running Requests in prefill or decode. A mirror of tensorfold:requests_running.
+# TYPE tensorfold:num_requests_running gauge
+tensorfold:num_requests_running 4
+# HELP tensorfold:num_requests_waiting Requests queued or held until a lane is free. A mirror of tensorfold:requests_waiting.
+# TYPE tensorfold:num_requests_waiting gauge
+tensorfold:num_requests_waiting 2
+# HELP tensorfold:kv_cache_usage_perc A stream's cache occupancy under vLLM's name; same streams and ratios as tensorfold:kv_cache_usage_ratio.
+# TYPE tensorfold:kv_cache_usage_perc gauge
+tensorfold:kv_cache_usage_perc{stream="0"} 0.008179
+tensorfold:kv_cache_usage_perc{stream="1"} 0.008179
+tensorfold:kv_cache_usage_perc{stream="2"} 0.008423
+tensorfold:kv_cache_usage_perc{stream="3"} 0.008423
+# HELP tensorfold:spec_decode_num_draft_tokens_total Draft tokens verified on finished requests, this server's single draft counter.
+# TYPE tensorfold:spec_decode_num_draft_tokens_total counter
+tensorfold:spec_decode_num_draft_tokens_total 31867
+# HELP tensorfold:spec_decode_num_accepted_tokens_total Draft tokens kept on finished requests.
+# TYPE tensorfold:spec_decode_num_accepted_tokens_total counter
+tensorfold:spec_decode_num_accepted_tokens_total 12543
+# HELP tensorfold:prefix_cache_queries_total Prompt tokens of finished requests, looked up in the kept prompt states, under vLLM's name.
+# TYPE tensorfold:prefix_cache_queries_total counter
+tensorfold:prefix_cache_queries_total 328
+# HELP tensorfold:prefix_cache_hits_total Prompt tokens of finished requests restored from kept prompt states, under vLLM's name.
+# TYPE tensorfold:prefix_cache_hits_total counter
+tensorfold:prefix_cache_hits_total 0
+# HELP tensorfold:e2e_request_latency_seconds Seconds from arrival to the reply leaving, under vLLM's name.
+# TYPE tensorfold:e2e_request_latency_seconds histogram
+tensorfold:e2e_request_latency_seconds_bucket{le="0.01"} 0
+tensorfold:e2e_request_latency_seconds_bucket{le="0.05"} 2
+tensorfold:e2e_request_latency_seconds_bucket{le="0.1"} 2
+tensorfold:e2e_request_latency_seconds_bucket{le="0.25"} 2
+tensorfold:e2e_request_latency_seconds_bucket{le="0.5"} 2
+tensorfold:e2e_request_latency_seconds_bucket{le="1"} 2
+tensorfold:e2e_request_latency_seconds_bucket{le="2.5"} 2
+tensorfold:e2e_request_latency_seconds_bucket{le="5"} 10
+tensorfold:e2e_request_latency_seconds_bucket{le="10"} 14
+tensorfold:e2e_request_latency_seconds_bucket{le="30"} 16
+tensorfold:e2e_request_latency_seconds_bucket{le="60"} 16
+tensorfold:e2e_request_latency_seconds_bucket{le="120"} 16
+tensorfold:e2e_request_latency_seconds_bucket{le="300"} 16
+tensorfold:e2e_request_latency_seconds_bucket{le="+Inf"} 16
+tensorfold:e2e_request_latency_seconds_sum 84.554139
+tensorfold:e2e_request_latency_seconds_count 16
+# HELP tensorfold:request_decode_time_seconds Seconds a finished request spent decoding, under vLLM's name.
+# TYPE tensorfold:request_decode_time_seconds histogram
+tensorfold:request_decode_time_seconds_bucket{le="0.01"} 0
+tensorfold:request_decode_time_seconds_bucket{le="0.05"} 2
+tensorfold:request_decode_time_seconds_bucket{le="0.1"} 2
+tensorfold:request_decode_time_seconds_bucket{le="0.25"} 2
+tensorfold:request_decode_time_seconds_bucket{le="0.5"} 2
+tensorfold:request_decode_time_seconds_bucket{le="1"} 2
+tensorfold:request_decode_time_seconds_bucket{le="2.5"} 2
+tensorfold:request_decode_time_seconds_bucket{le="5"} 10
+tensorfold:request_decode_time_seconds_bucket{le="10"} 14
+tensorfold:request_decode_time_seconds_bucket{le="30"} 16
+tensorfold:request_decode_time_seconds_bucket{le="60"} 16
+tensorfold:request_decode_time_seconds_bucket{le="120"} 16
+tensorfold:request_decode_time_seconds_bucket{le="300"} 16
+tensorfold:request_decode_time_seconds_bucket{le="+Inf"} 16
+tensorfold:request_decode_time_seconds_sum 84.185689
+tensorfold:request_decode_time_seconds_count 16
+# HELP tensorfold:request_prefill_time_seconds Seconds a finished request's prompt pass took, under vLLM's name.
+# TYPE tensorfold:request_prefill_time_seconds histogram
+tensorfold:request_prefill_time_seconds_bucket{le="0.01"} 2
+tensorfold:request_prefill_time_seconds_bucket{le="0.05"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="0.1"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="0.25"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="0.5"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="1"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="2.5"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="5"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="10"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="30"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="60"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="120"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="300"} 16
+tensorfold:request_prefill_time_seconds_bucket{le="+Inf"} 16
+tensorfold:request_prefill_time_seconds_sum 0.300439
+tensorfold:request_prefill_time_seconds_count 16
+# HELP tensorfold:request_prompt_tokens Prompt tokens of each finished request, cached ones included, under vLLM's name.
+# TYPE tensorfold:request_prompt_tokens histogram
+tensorfold:request_prompt_tokens_bucket{le="1"} 0
+tensorfold:request_prompt_tokens_bucket{le="2"} 0
+tensorfold:request_prompt_tokens_bucket{le="5"} 2
+tensorfold:request_prompt_tokens_bucket{le="10"} 2
+tensorfold:request_prompt_tokens_bucket{le="20"} 2
+tensorfold:request_prompt_tokens_bucket{le="50"} 16
+tensorfold:request_prompt_tokens_bucket{le="100"} 16
+tensorfold:request_prompt_tokens_bucket{le="200"} 16
+tensorfold:request_prompt_tokens_bucket{le="500"} 16
+tensorfold:request_prompt_tokens_bucket{le="1000"} 16
+tensorfold:request_prompt_tokens_bucket{le="2000"} 16
+tensorfold:request_prompt_tokens_bucket{le="5000"} 16
+tensorfold:request_prompt_tokens_bucket{le="10000"} 16
+tensorfold:request_prompt_tokens_bucket{le="20000"} 16
+tensorfold:request_prompt_tokens_bucket{le="50000"} 16
+tensorfold:request_prompt_tokens_bucket{le="100000"} 16
+tensorfold:request_prompt_tokens_bucket{le="200000"} 16
+tensorfold:request_prompt_tokens_bucket{le="500000"} 16
+tensorfold:request_prompt_tokens_bucket{le="1000000"} 16
+tensorfold:request_prompt_tokens_bucket{le="+Inf"} 16
+tensorfold:request_prompt_tokens_sum 328
+tensorfold:request_prompt_tokens_count 16
+# HELP tensorfold:client_disconnections_total Requests a client left before the reply left the server.
+# TYPE tensorfold:client_disconnections_total counter
+tensorfold:client_disconnections_total 0
+# HELP tensorfold:preemptions_total Requests that had to give a lane up to a later one.
+# TYPE tensorfold:preemptions_total counter
+tensorfold:preemptions_total 0
+# HELP tensorfold:server_info This server: its served model, backend, release and process instance; always 1.
+# TYPE tensorfold:server_info gauge
+tensorfold:server_info{model="qwen3.5-2b",backend="cuda",version="1.4.2",instance="103b3170d029407f3d7448743eaccf2e"} 1
+# HELP tensorfold:process_start_time_seconds Unix time the server process started.
+# TYPE tensorfold:process_start_time_seconds gauge
+tensorfold:process_start_time_seconds 1796999380
+# HELP tensorfold:engine_parked 1 while the idle unload has closed the engine: no engine value is shown then.
+# TYPE tensorfold:engine_parked gauge
+tensorfold:engine_parked 0
+# HELP tensorfold:lanes Lanes the engine serves at once.
+# TYPE tensorfold:lanes gauge
+tensorfold:lanes 4
+# HELP tensorfold:http_requests_active Model requests from the end of their headers to the end of their reply, by route group.
+# TYPE tensorfold:http_requests_active gauge
+tensorfold:http_requests_active{route="chat_completions"} 0
+tensorfold:http_requests_active{route="completions"} 6
+tensorfold:http_requests_active{route="responses"} 0
+tensorfold:http_requests_active{route="messages"} 0
+tensorfold:http_requests_active{route="embeddings"} 0
+tensorfold:http_requests_active{route="speech"} 0
+tensorfold:http_requests_active{route="other"} 0
+# HELP tensorfold:request_refusals_total Requests refused with a client code: capacity, the engine's invalid_request, admission.
+# TYPE tensorfold:request_refusals_total counter
+tensorfold:request_refusals_total{reason="engine_busy"} 0
+tensorfold:request_refusals_total{reason="engine_unavailable"} 0
+tensorfold:request_refusals_total{reason="memory_pressure"} 0
+tensorfold:request_refusals_total{reason="invalid_request"} 0
+tensorfold:request_refusals_total{reason="max_inflight_exceeded"} 0
+tensorfold:request_refusals_total{reason="max_inflight_per_key_exceeded"} 0
+tensorfold:request_refusals_total{reason="admission_capacity_exceeded"} 0
+tensorfold:request_refusals_total{reason="requests_per_second_exceeded"} 0
+# HELP tensorfold:request_failures_total Requests that ended failed with no refusal code, by fixed reason.
+# TYPE tensorfold:request_failures_total counter
+tensorfold:request_failures_total{reason="backend_prompt"} 0
+tensorfold:request_failures_total{reason="backend_round"} 0
+tensorfold:request_failures_total{reason="lane_memory_alone"} 0
+tensorfold:request_failures_total{reason="prompt_too_large"} 0
+tensorfold:request_failures_total{reason="planner_refused"} 0
+tensorfold:request_failures_total{reason="engine_stale"} 0
+# HELP tensorfold:requests_waiting_by_reason Queued requests by the one wait reason each holds; they sum to requests_waiting.
+# TYPE tensorfold:requests_waiting_by_reason gauge
+tensorfold:requests_waiting_by_reason{reason="engine_busy"} 2
+tensorfold:requests_waiting_by_reason{reason="engine_unavailable"} 0
+tensorfold:requests_waiting_by_reason{reason="memory_pressure"} 0
+tensorfold:requests_waiting_by_reason{reason="kv_pool"} 0
+tensorfold:requests_waiting_by_reason{reason="memory_floor"} 0
+tensorfold:requests_waiting_by_reason{reason="prefill_concurrent"} 0
+tensorfold:requests_waiting_by_reason{reason="prefix_cut"} 0
+tensorfold:requests_waiting_by_reason{reason="state_read"} 0
+tensorfold:requests_waiting_by_reason{reason="remote_fill"} 0
+tensorfold:requests_waiting_by_reason{reason="ledger_bytes"} 0
+tensorfold:requests_waiting_by_reason{reason="pool_room"} 0
+# HELP tensorfold:restore_fallbacks_total Requests whose saved prefix could not be restored: they prefilled from zero and were served.
+# TYPE tensorfold:restore_fallbacks_total counter
+tensorfold:restore_fallbacks_total 0
+# HELP tensorfold:waiting_prompt_tokens Prompt tokens of the queued requests, before any kept prefix restores part of them.
+# TYPE tensorfold:waiting_prompt_tokens gauge
+tensorfold:waiting_prompt_tokens 50
+# HELP tensorfold:filling_prompt_tokens_left Prompt tokens still to prefill in the foreground passes filling now.
+# TYPE tensorfold:filling_prompt_tokens_left gauge
+tensorfold:filling_prompt_tokens_left 0
+# HELP tensorfold:requests_started_total Requests the engine accepted into its queue.
+# TYPE tensorfold:requests_started_total counter
+tensorfold:requests_started_total 22
+# HELP tensorfold:requests_requeued_total Admitted requests that lost their lane for memory before a first token and queued again.
+# TYPE tensorfold:requests_requeued_total counter
+tensorfold:requests_requeued_total 0
+# HELP tensorfold:background_yields_total Background prompt passes that gave their lane up because foreground work arrived.
+# TYPE tensorfold:background_yields_total counter
+tensorfold:background_yields_total 0
+# HELP tensorfold:scheduler_tokens_total Tokens the engine computed, restored or committed, by mode, as the work happened.
+# TYPE tensorfold:scheduler_tokens_total counter
+tensorfold:scheduler_tokens_total{mode="prefill_compute"} 424
+tensorfold:scheduler_tokens_total{mode="prefill_cache"} 0
+tensorfold:scheduler_tokens_total{mode="decode"} 25372
+# HELP tensorfold:prefill_busy_seconds_total Engine seconds in prompt calls whose work was counted in prefill_compute.
+# TYPE tensorfold:prefill_busy_seconds_total counter
+tensorfold:prefill_busy_seconds_total 0.235865859
+# HELP tensorfold:kv_capacity_mode How the engine holds KV state: a window a lane, one page pool, or both; always 1.
+# TYPE tensorfold:kv_capacity_mode gauge
+tensorfold:kv_capacity_mode{mode="window"} 1
+# HELP tensorfold:lanes_free Lanes with no admitted request.
+# TYPE tensorfold:lanes_free gauge
+tensorfold:lanes_free 0
+# HELP tensorfold:open_connections Client connections admitted and not yet closed, over TCP or the Unix socket, including the one serving this scrape; keep-alive idle connections count.
+# TYPE tensorfold:open_connections gauge
+tensorfold:open_connections 7

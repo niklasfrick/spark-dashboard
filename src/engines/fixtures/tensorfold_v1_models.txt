@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Server: TensorFold
+Date: Fri, 11 Dec 2026 14:30:09 GMT
+X-Request-Id: req_d282c631e74b8e8a8a31c7c6779deca2
+Content-Type: application/json
+Content-Length: 1158
+
+{"object": "list", "data": [{"id": "qwen3.5-2b", "object": "model", "created": 1796999409, "owned_by": "tensorfold", "capabilities": {"text_generation": true, "context_fitted": false, "call_gates": false, "loop_guard": true, "thinking_budget": true, "reasoning": true, "reasoning_optional": false, "answer_limit": true, "structures": true, "logprobs": false, "penalties": true, "repetition_penalty": false, "prompt_logprobs": false, "prompt_cache": true, "cache_salt": true, "confidential_keep": false, "warm_turns": true, "plain_only": false, "decides": false, "pictures": false, "video": false, "greedy_only": false, "slide_conversations": false, "folded_memory": false, "pocket_usage": false, "vision": false, "speech": false, "embeddings": false, "readouts": false, "rerank": false, "thinking_switch": true, "thinking_applicable": true, "limits": {"max_images_per_request": null, "max_videos_per_request": null, "context_window": 8192, "max_output_tokens": 8191, "default_output_tokens": 4096, "tools": true, "tool_choice_required": true}}, "context_length": 8192, "max_model_len": 8192, "reasoning": {"default_enabled": true}, "input_types": ["text"]}]}
