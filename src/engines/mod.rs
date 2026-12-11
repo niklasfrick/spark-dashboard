@@ -14,6 +14,7 @@ pub mod retention;
 pub mod sglang;
 #[cfg(test)]
 pub(crate) mod test_server;
+pub mod trtllm;
 pub mod vllm;
 pub mod warmup;
 
@@ -41,6 +42,8 @@ pub enum EngineType {
     Hibana,
     /// Basalt's `basalt serve`: its Python server, which runs the engine.
     Basalt,
+    /// NVIDIA TensorRT-LLM's `trtllm-serve`.
+    TensorRtLlm,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
@@ -59,6 +62,7 @@ impl std::fmt::Display for EngineType {
             EngineType::Infernix => write!(f, "infernix"),
             EngineType::Hibana => write!(f, "Hibana"),
             EngineType::Basalt => write!(f, "Basalt"),
+            EngineType::TensorRtLlm => write!(f, "TensorRT-LLM"),
         }
     }
 }
@@ -1113,6 +1117,9 @@ pub fn create_adapter(
         EngineType::Basalt => Box::new(basalt::BasaltAdapter::new(
             client, endpoint, model_hint, api_key,
         )),
+        EngineType::TensorRtLlm => Box::new(
+            trtllm::TrtllmAdapter::new(client, endpoint, model_hint, api_key).with_hf_repo(hf_repo),
+        ),
     }
 }
 
@@ -2365,6 +2372,7 @@ mod tests {
             EngineType::Infernix,
             EngineType::Hibana,
             EngineType::Basalt,
+            EngineType::TensorRtLlm,
         ] {
             let adapter = create_adapter(
                 engine_type.clone(),

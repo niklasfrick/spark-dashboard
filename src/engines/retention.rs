@@ -41,23 +41,36 @@ impl Retained {
     }
 }
 
+/// A mean of rates, each weighed by the seconds it held: a poll's rate holds
+/// for one, the engine poll interval.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct RateMean {
     sum: f64,
-    samples: u64,
+    /// The seconds the rates held. Whole seconds are an integer in the
+    /// file, the count of polls an older build wrote and reads there.
+    #[serde(serialize_with = "integer_when_whole")]
+    samples: f64,
 }
 
 impl RateMean {
-    fn add(&mut self, rate: Option<f64>) {
-        if let Some(rate) = rate.filter(|r| r.is_finite() && *r > 0.0) {
-            self.sum += rate;
-            self.samples += 1;
+    fn add(&mut self, rate: Option<f64>, seconds: f64) {
+        if let Some(rate) = rate.filter(|r| r.is_finite() && *r > 0.0 && seconds > 0.0) {
+            self.sum += rate * seconds;
+            self.samples += seconds;
         }
     }
 
     /// `None` until a poll has seen throughput.
     fn mean(&self) -> Option<f64> {
-        (self.samples > 0).then(|| self.sum / self.samples as f64)
+        (self.samples > 0.0).then(|| self.sum / self.samples)
+    }
+}
+
+fn integer_when_whole<S: serde::Serializer>(seconds: &f64, s: S) -> Result<S::Ok, S::Error> {
+    if seconds.fract() == 0.0 {
+        s.serialize_u64(*seconds as u64)
+    } else {
+        s.serialize_f64(*seconds)
     }
 }
 
@@ -299,11 +312,23 @@ impl RetentionScope {
         generation: Option<f64>,
         prompt: Option<f64>,
     ) -> (Option<f64>, Option<f64>) {
+        self.mean_rates_over(1.0, generation, prompt)
+    }
+
+    /// As `mean_rates`, for rates that held for `seconds` rather than one
+    /// poll: an engine that counts a request's tokens as it finishes reads
+    /// them over the time the request ran.
+    pub(crate) fn mean_rates_over(
+        &self,
+        seconds: f64,
+        generation: Option<f64>,
+        prompt: Option<f64>,
+    ) -> (Option<f64>, Option<f64>) {
         let mut state = self.retention.state();
         let (session, retained) = state.slot(&self.engine, self.model.as_deref());
         if matches!(session, Session::Active { .. }) {
-            retained.generation_rate.add(generation);
-            retained.prompt_rate.add(prompt);
+            retained.generation_rate.add(generation, seconds);
+            retained.prompt_rate.add(prompt, seconds);
         }
         (retained.generation_rate.mean(), retained.prompt_rate.mean())
     }
@@ -607,6 +632,47 @@ mod tests {
             .await
             .expect("reset");
         assert_eq!(scope.mean_rates(None, None), (None, None));
+    }
+
+    /// A rate weighs by the seconds it held, a fraction of one too. The
+    /// file keeps whole seconds as the integer an older build reads there,
+    /// and a fraction as it is.
+    #[tokio::test]
+    async fn a_rate_weighs_by_the_seconds_it_held() {
+        const SHORT: &str = "http://127.0.0.1:8001";
+        let dir = tempfile::tempdir().unwrap();
+        let retention = Retention::open(dir.path(), false).await;
+        let scope = retention.scope(EngineType::TensorRtLlm, ENDPOINT, Some("a"));
+        scope.observe(&scrape(5), &NO_WARMUP);
+        let short = retention.scope(EngineType::TensorRtLlm, SHORT, Some("b"));
+        short.observe(&scrape(5), &NO_WARMUP);
+
+        scope.mean_rates_over(30.0, Some(40.0), None);
+        assert_eq!(
+            scope.mean_rates_over(10.0, Some(80.0), None),
+            (Some(50.0), None)
+        );
+        assert_eq!(
+            short.mean_rates_over(0.4, Some(50.0), None),
+            (Some(50.0), None)
+        );
+        retention.flush().await.expect("stored");
+        let stored = std::fs::read_to_string(file_in(dir.path())).unwrap();
+        assert!(
+            stored.contains(r#""generation_rate":{"sum":2000.0,"samples":40}"#),
+            "{stored}"
+        );
+        assert!(
+            stored.contains(r#""generation_rate":{"sum":20.0,"samples":0.4}"#),
+            "{stored}"
+        );
+        drop(retention);
+
+        let after = Retention::open(dir.path(), false).await;
+        let scope = after.scope(EngineType::TensorRtLlm, ENDPOINT, Some("a"));
+        assert_eq!(scope.mean_rates(None, None), (Some(50.0), None));
+        let short = after.scope(EngineType::TensorRtLlm, SHORT, Some("b"));
+        assert_eq!(short.mean_rates(None, None), (Some(50.0), None));
     }
 
     #[test]
