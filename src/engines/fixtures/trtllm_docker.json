@@ -1,0 +1,39 @@
+{
+  "Name": "/trtllm-smoke",
+  "Config": {
+    "Image": "nvcr.io/nvidia/tensorrt-llm/release:1.3.0",
+    "Entrypoint": [
+      "/opt/nvidia/nvidia_entrypoint.sh"
+    ],
+    "Cmd": [
+      "trtllm-serve",
+      "nvidia/Qwen3-8B-NVFP4",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8000",
+      "--config",
+      "/config/metrics-on.yaml"
+    ]
+  },
+  "HostConfig": {
+    "NetworkMode": "bridge"
+  },
+  "NetworkSettings": {
+    "Ports": {
+      "6006/tcp": null,
+      "8000/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "8010"
+        }
+      ],
+      "8888/tcp": null
+    },
+    "Networks": {
+      "bridge": {
+        "IPAddress": "172.17.0.2"
+      }
+    }
+  }
+}
