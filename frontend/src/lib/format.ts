@@ -185,6 +185,7 @@ export function engineDisplayName(engineType: EngineType): string {
     Infernix: 'infernix',
     Hibana: 'Hibana',
     Basalt: 'Basalt',
+    TensorRtLlm: 'TensorRT-LLM',
   }
   return names[engineType]
 }
@@ -200,6 +201,7 @@ export function engineIconPath(engineType: EngineType): string {
     Infernix: '/icons/infernix.svg',
     Hibana: '/icons/hibana.svg',
     Basalt: '/icons/basalt.svg',
+    TensorRtLlm: '/icons/tensorrt-llm.svg',
   }
   return icons[engineType]
 }

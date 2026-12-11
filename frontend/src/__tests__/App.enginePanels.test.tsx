@@ -23,6 +23,8 @@ import {
   HIBANA_GROUPS,
   INFERNIX_GROUPS,
   LLAMA_CPP_GROUPS,
+  TENSORRT_LLM_1_3_GROUPS,
+  TENSORRT_LLM_GROUPS,
   SGLANG_GROUPS,
 } from '../test/engineGroups'
 import { HF_QWEN, OLLAMA_ENDPOINT, QWEN_AVATAR, TINYLLAMA, ollamaEngine } from '../test/ollama'
@@ -427,6 +429,7 @@ describe('the engine panels on a grid page', () => {
     ['Infernix', 'infernix', '/icons/infernix.svg'],
     ['Hibana', 'Hibana', '/icons/hibana.svg'],
     ['Basalt', 'Basalt', '/icons/basalt.svg'],
+    ['TensorRtLlm', 'TensorRT-LLM', '/icons/tensorrt-llm.svg'],
   ] as const)('shows a %s engine under its own name and icon', async (engineType, name, icon) => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
@@ -1327,6 +1330,52 @@ describe('a tile whose metric group is not reported', () => {
     expect(within(tile(experts, 'On GPU')).getByText('of 10240 experts')).toBeInTheDocument()
     expect(within(tile(experts, 'GPU Cache')).getByText('16.9')).toBeInTheDocument()
     expect(within(tile(experts, 'Host RAM')).getByText('17.5')).toBeInTheDocument()
+  })
+
+  it('says which tiles a TensorRT-LLM 1.3 engine does not report, and shows the rest', async () => {
+    const trtllm = {
+      ...declaring(ALPHA, TENSORRT_LLM_1_3_GROUPS, { request_slots: 8 }),
+      engine_type: 'TensorRtLlm' as const,
+    }
+    await showEngine(trtllm)
+
+    const latency = region('Latency')
+    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(tile(latency, 'Queue')).getByText('12')).toBeInTheDocument()
+    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
+    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+
+    // 1.3 refreshes its iteration gauges only as a request finishes: no
+    // requests in flight, queued or KV cache, and no slots without them.
+    const requests = region('Requests')
+    expect(within(tile(requests, 'Active')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(requests, 'Active')).queryByText(/slots/)).not.toBeInTheDocument()
+    expect(within(tile(requests, 'Queued')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(tile(requests, 'Preempt')).getByText('not reported')).toBeInTheDocument()
+
+    const cache = region('Cache')
+    expect(within(tile(cache, 'KV Cache')).getByText('not reported')).toBeInTheDocument()
+    expect(within(tile(cache, 'Prefix Hit')).getByText('55')).toBeInTheDocument()
+  })
+
+  it('shows a TensorRT-LLM 1.4 engine its requests in flight against its slots, and its KV cache', async () => {
+    const trtllm = {
+      ...declaring(ALPHA, TENSORRT_LLM_GROUPS, { request_slots: 8 }),
+      engine_type: 'TensorRtLlm' as const,
+    }
+    await showEngine(trtllm)
+
+    const requests = region('Requests')
+    expect(within(tile(requests, 'Active')).getByText('of 8 slots')).toBeInTheDocument()
+    expect(within(tile(requests, 'Queued')).queryByText('not reported')).not.toBeInTheDocument()
+    expect(within(tile(requests, 'Preempt')).getByText('not reported')).toBeInTheDocument()
+
+    const cache = region('Cache')
+    expect(within(tile(cache, 'KV Cache')).queryByText('not reported')).not.toBeInTheDocument()
+    expect(within(tile(cache, 'KV Cache')).getByText('42')).toBeInTheDocument()
   })
 
   // Its latency mean is a mean in every mode: plain under the "avg" the header

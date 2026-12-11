@@ -18,6 +18,7 @@ import {
   formatUnloadTime,
   metricGroupName,
   metricGroupsPhrase,
+  metricsOffMessage,
   metricsRefusedMessage,
   modelMetadataWarning,
   NOT_REPORTED,
@@ -164,6 +165,17 @@ describe('engineDisplayName and engineIconPath', () => {
     expect(engineIconPath('Basalt')).toBe('/icons/basalt.svg')
     expect(engineDescription({ engine_type: 'Basalt', endpoint: 'http://localhost:8080' })).toBe(
       'Basalt localhost:8080',
+    )
+  })
+
+  it('names a TensorRT-LLM engine, points at its own icon and names its YAML key', () => {
+    const engine = { engine_type: 'TensorRtLlm', endpoint: 'http://localhost:8000' } as const
+    expect(engineDisplayName('TensorRtLlm')).toBe('TensorRT-LLM')
+    expect(engineIconPath('TensorRtLlm')).toBe('/icons/tensorrt-llm.svg')
+    expect(engineDescription(engine)).toBe('TensorRT-LLM localhost:8000')
+    expect(metricsOffMessage(engine, 'return_perf_metrics: true in its --config YAML')).toBe(
+      'TensorRT-LLM localhost:8000 is running with metrics off — relaunch it with ' +
+        'return_perf_metrics: true in its --config YAML.',
     )
   })
 

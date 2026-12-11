@@ -93,6 +93,7 @@ export type EngineType =
   | 'Infernix'
   | 'Hibana'
   | 'Basalt'
+  | 'TensorRtLlm'
 
 export type DeploymentMode = 'Docker' | 'Native'
 
