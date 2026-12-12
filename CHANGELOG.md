@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.1](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.20.0...spark-dashboard-v0.20.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **engines:** drop a tracked engine when another engine type takes over its endpoint ([a544bdd](https://github.com/niklasfrick/spark-dashboard/commit/a544bdd29c95c25215c357d62e8773f1c1271e9c))
+* **engines:** drop a tracked engine when another engine type takes over its endpoint ([b528b3f](https://github.com/niklasfrick/spark-dashboard/commit/b528b3f0f50fb8f7aaf7776df5da898f9c52f8dc))
+
 ## [0.20.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.19.0...spark-dashboard-v0.20.0) (2026-12-11)
 
 
