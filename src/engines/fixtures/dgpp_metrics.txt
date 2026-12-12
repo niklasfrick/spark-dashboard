@@ -1,0 +1,661 @@
+# HELP spec_decode_num_draft_tokens_total Cumulative MTP draft tokens verified.
+# TYPE spec_decode_num_draft_tokens_total counter
+spec_decode_num_draft_tokens_total 139350
+# HELP spec_decode_num_accepted_tokens_total Cumulative accepted draft tokens.
+# TYPE spec_decode_num_accepted_tokens_total counter
+spec_decode_num_accepted_tokens_total 109257
+# HELP spec_decode_num_drafts_total Cumulative verification rounds.
+# TYPE spec_decode_num_drafts_total counter
+spec_decode_num_drafts_total 69675
+# HELP spec_decode_num_lookup_fused_total Cumulative steps whose drafts a prompt-history match replaced.
+# TYPE spec_decode_num_lookup_fused_total counter
+spec_decode_num_lookup_fused_total 0
+# HELP spec_decode_num_lookup_agree_fused_total Cumulative fused steps taken below nstrong, on device-pick agreement.
+# TYPE spec_decode_num_lookup_agree_fused_total counter
+spec_decode_num_lookup_agree_fused_total 0
+# HELP spec_decode_num_lookup_sampled_fused_total Sampled lookup fusion is disabled; this counter stays zero.
+# TYPE spec_decode_num_lookup_sampled_fused_total counter
+spec_decode_num_lookup_sampled_fused_total 0
+# HELP dgpp_build_info The server's build and world; the value is always 1.
+# TYPE dgpp_build_info gauge
+dgpp_build_info{model_name="Qwen4-35B-A3B",version="0.4.0+gb3a0f9979b90.dirty",git_sha="b3a0f9979b90",world_size="1",admission="full"} 1
+# HELP dgpp_engine_failed 1 once the engine has failed (the service then refuses work).
+# TYPE dgpp_engine_failed gauge
+dgpp_engine_failed{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_max_concurrent_requests Engine request slots.
+# TYPE dgpp_max_concurrent_requests gauge
+dgpp_max_concurrent_requests{model_name="Qwen4-35B-A3B"} 8
+# HELP dgpp_preparation_workers Preparation workers, matching engine request slots.
+# TYPE dgpp_preparation_workers gauge
+dgpp_preparation_workers{model_name="Qwen4-35B-A3B"} 8
+# HELP dgpp_preparation_pending Requests preparing or awaiting preparation handoff.
+# TYPE dgpp_preparation_pending gauge
+dgpp_preparation_pending{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_preparation_payload_bytes Reserved input and prepared payload bytes, excluding transient scratch.
+# TYPE dgpp_preparation_payload_bytes gauge
+dgpp_preparation_payload_bytes{model_name="Qwen4-35B-A3B"} 498916
+# HELP dgpp_queue_limit Admission queue bound (beyond it, 503).
+# TYPE dgpp_queue_limit gauge
+dgpp_queue_limit{model_name="Qwen4-35B-A3B"} 8
+# HELP dgpp_kv_pool_tokens K/V pool capacity in tokens.
+# TYPE dgpp_kv_pool_tokens gauge
+dgpp_kv_pool_tokens{model_name="Qwen4-35B-A3B"} 1048576
+# HELP dgpp_admission_window_tokens Grow-on-demand reservation step.
+# TYPE dgpp_admission_window_tokens gauge
+dgpp_admission_window_tokens{model_name="Qwen4-35B-A3B"} 256
+# HELP dgpp_admission_prefill_budget_tokens Prefill tokens per tick with decode active (0: monolithic).
+# TYPE dgpp_admission_prefill_budget_tokens gauge
+dgpp_admission_prefill_budget_tokens{model_name="Qwen4-35B-A3B"} 256
+# HELP dgpp_admission_prefill_idle_budget_tokens Prefill tokens per tick without active decode.
+# TYPE dgpp_admission_prefill_idle_budget_tokens gauge
+dgpp_admission_prefill_idle_budget_tokens{model_name="Qwen4-35B-A3B"} 4096
+# HELP dgpp_admission_prefill_early_admission Queued short text may join an in-flight prefill.
+# TYPE dgpp_admission_prefill_early_admission gauge
+dgpp_admission_prefill_early_admission{model_name="Qwen4-35B-A3B"} 1
+# HELP dgpp_admission_decode_gap_target_ms Target gap between a request's token-producing passes; 0 disables.
+# TYPE dgpp_admission_decode_gap_target_ms gauge
+dgpp_admission_decode_gap_target_ms{model_name="Qwen4-35B-A3B"} 1000
+# HELP dgpp_admission_first_token_target_ms Target time from request arrival to first token, including queueing; 0 disables.
+# TYPE dgpp_admission_first_token_target_ms gauge
+dgpp_admission_first_token_target_ms{model_name="Qwen4-35B-A3B"} 3000
+# HELP dgpp_admission_prefill_latency_headroom_pct Fraction of latency target reserved for cost variation, percent.
+# TYPE dgpp_admission_prefill_latency_headroom_pct gauge
+dgpp_admission_prefill_latency_headroom_pct{model_name="Qwen4-35B-A3B"} 15
+# HELP dgpp_admission_prefill_growth_factor Maximum upward work probe relative to an observed quantum.
+# TYPE dgpp_admission_prefill_growth_factor gauge
+dgpp_admission_prefill_growth_factor{model_name="Qwen4-35B-A3B"} 2
+# HELP dgpp_admission_prefill_cost_recovery_pct Weight of a cheaper observation in cost recovery, percent.
+# TYPE dgpp_admission_prefill_cost_recovery_pct gauge
+dgpp_admission_prefill_cost_recovery_pct{model_name="Qwen4-35B-A3B"} 25
+# HELP dgpp_admission_prefill_initial_tokens Starting automatic budget before measuring any workload; adjusted to engine geometry.
+# TYPE dgpp_admission_prefill_initial_tokens gauge
+dgpp_admission_prefill_initial_tokens{model_name="Qwen4-35B-A3B"} 256
+# HELP dgpp_admission_prefill_idle_floor_tokens Smallest automatic quantum while nothing decodes or waits for a slot; 0 means the alignment.
+# TYPE dgpp_admission_prefill_idle_floor_tokens gauge
+dgpp_admission_prefill_idle_floor_tokens{model_name="Qwen4-35B-A3B"} 1024
+# HELP dgpp_prefill_adaptive_limit_tokens Last leader-selected prefill ceiling; 0 means fixed budgeting.
+# TYPE dgpp_prefill_adaptive_limit_tokens gauge
+dgpp_prefill_adaptive_limit_tokens{model_name="Qwen4-35B-A3B"} 1024
+# HELP dgpp_prefill_decode_pass_ms The decoders' own pass the controller takes out of the allowance before sizing a chunk, at the last tick's load; 0 with no decoders, none measured or fixed budgeting.
+# TYPE dgpp_prefill_decode_pass_ms gauge
+dgpp_prefill_decode_pass_ms{model_name="Qwen4-35B-A3B"} 33.969342624999996
+# HELP dgpp_first_token_target_misses_total Choices whose first token exceeded the configured latency target.
+# TYPE dgpp_first_token_target_misses_total counter
+dgpp_first_token_target_misses_total{model_name="Qwen4-35B-A3B"} 19
+# HELP dgpp_decode_gap_target_misses_total Token-producing passes exceeding a request's decode gap target.
+# TYPE dgpp_decode_gap_target_misses_total counter
+dgpp_decode_gap_target_misses_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_num_requests_running Requests holding an engine slot (prefilling included).
+# TYPE dgpp_num_requests_running gauge
+dgpp_num_requests_running{model_name="Qwen4-35B-A3B"} 1
+# HELP dgpp_num_requests_waiting Requests waiting for a slot.
+# TYPE dgpp_num_requests_waiting gauge
+dgpp_num_requests_waiting{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_num_requests_prefilling Requests in prefill now.
+# TYPE dgpp_num_requests_prefilling gauge
+dgpp_num_requests_prefilling{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_pending_admissions Admissions the engine thread has not applied yet.
+# TYPE dgpp_pending_admissions gauge
+dgpp_pending_admissions{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_pending_cancellations Cancellations the engine thread has not applied yet.
+# TYPE dgpp_pending_cancellations gauge
+dgpp_pending_cancellations{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_kv_pool_blocks_total K/V pool blocks.
+# TYPE dgpp_kv_pool_blocks_total gauge
+dgpp_kv_pool_blocks_total{model_name="Qwen4-35B-A3B"} 16384
+# HELP dgpp_kv_pool_blocks_in_use K/V pool blocks reserved by live requests and cache entries.
+# TYPE dgpp_kv_pool_blocks_in_use gauge
+dgpp_kv_pool_blocks_in_use{model_name="Qwen4-35B-A3B"} 3020
+# HELP dgpp_kv_cache_usage_perc K/V pool blocks in use over total (0-1).
+# TYPE dgpp_kv_cache_usage_perc gauge
+dgpp_kv_cache_usage_perc{model_name="Qwen4-35B-A3B"} 0.184326171875
+# HELP dgpp_scheduler_snapshot_age_seconds Age of the scheduler counters below (published per engine pass).
+# TYPE dgpp_scheduler_snapshot_age_seconds gauge
+dgpp_scheduler_snapshot_age_seconds{model_name="Qwen4-35B-A3B"} 0.015302416
+# HELP dgpp_prefill_inflight_prompt_tokens Prompt tokens of the prefills in progress.
+# TYPE dgpp_prefill_inflight_prompt_tokens gauge
+dgpp_prefill_inflight_prompt_tokens{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefill_inflight_remaining_tokens Prompt tokens those prefills have left.
+# TYPE dgpp_prefill_inflight_remaining_tokens gauge
+dgpp_prefill_inflight_remaining_tokens{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_requests_total Validated requests that reached admission.
+# TYPE dgpp_requests_total counter
+dgpp_requests_total{model_name="Qwen4-35B-A3B"} 250
+# HELP dgpp_requests_shed_total Requests refused with 503 at the door or at admission.
+# TYPE dgpp_requests_shed_total counter
+dgpp_requests_shed_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_requests_shed_pool_total Requests cut short at K/V pool exhaustion (grow-on-demand).
+# TYPE dgpp_requests_shed_pool_total counter
+dgpp_requests_shed_pool_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_requests_cancelled_total Client disconnects (and the stop).
+# TYPE dgpp_requests_cancelled_total counter
+dgpp_requests_cancelled_total{model_name="Qwen4-35B-A3B"} 1
+# HELP dgpp_requests_failed_total Live requests an engine failure cut off.
+# TYPE dgpp_requests_failed_total counter
+dgpp_requests_failed_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_requests_rejected_total 400-class refusals.
+# TYPE dgpp_requests_rejected_total counter
+dgpp_requests_rejected_total{model_name="Qwen4-35B-A3B"} 4
+# HELP dgpp_tool_calls_total Parsed tool calls returned.
+# TYPE dgpp_tool_calls_total counter
+dgpp_tool_calls_total{model_name="Qwen4-35B-A3B"} 326
+# HELP dgpp_reservations_grown_total Grow-on-demand reservation growth events.
+# TYPE dgpp_reservations_grown_total counter
+dgpp_reservations_grown_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_request_finished_total Retired requests (choices) by scheduler reason.
+# TYPE dgpp_request_finished_total counter
+dgpp_request_finished_total{model_name="Qwen4-35B-A3B",reason="none"} 0
+dgpp_request_finished_total{model_name="Qwen4-35B-A3B",reason="eos"} 248
+dgpp_request_finished_total{model_name="Qwen4-35B-A3B",reason="length"} 0
+dgpp_request_finished_total{model_name="Qwen4-35B-A3B",reason="cancelled"} 1
+dgpp_request_finished_total{model_name="Qwen4-35B-A3B",reason="pool_exhausted"} 0
+dgpp_request_finished_total{model_name="Qwen4-35B-A3B",reason="stop"} 0
+# HELP dgpp_prompt_tokens_total Prompt tokens prefilled, prefix-cache attaches included.
+# TYPE dgpp_prompt_tokens_total counter
+dgpp_prompt_tokens_total{model_name="Qwen4-35B-A3B"} 9445605
+# HELP dgpp_prompt_tokens_computed_total Prompt tokens actually computed (attached prefixes excluded).
+# TYPE dgpp_prompt_tokens_computed_total counter
+dgpp_prompt_tokens_computed_total{model_name="Qwen4-35B-A3B"} 514077
+# HELP dgpp_prompt_tokens_cached_total Prompt tokens served from the prefix cache.
+# TYPE dgpp_prompt_tokens_cached_total counter
+dgpp_prompt_tokens_cached_total{model_name="Qwen4-35B-A3B"} 8931528
+# HELP dgpp_generation_tokens_total Tokens generated.
+# TYPE dgpp_generation_tokens_total counter
+dgpp_generation_tokens_total{model_name="Qwen4-35B-A3B"} 179031
+# HELP dgpp_prompts_prefilled_total Prompts whose prefill completed.
+# TYPE dgpp_prompts_prefilled_total counter
+dgpp_prompts_prefilled_total{model_name="Qwen4-35B-A3B"} 250
+# HELP dgpp_prefill_seconds_total Wall time inside the engine's prefill calls.
+# TYPE dgpp_prefill_seconds_total counter
+dgpp_prefill_seconds_total{model_name="Qwen4-35B-A3B"} 259.98293400299997
+# HELP dgpp_prefill_request_seconds_total Per-request prefill waits, summed (a group credits each member).
+# TYPE dgpp_prefill_request_seconds_total counter
+dgpp_prefill_request_seconds_total{model_name="Qwen4-35B-A3B"} 260.05963462400007
+# HELP dgpp_decode_steps_total Decode passes.
+# TYPE dgpp_decode_steps_total counter
+dgpp_decode_steps_total{model_name="Qwen4-35B-A3B"} 69675
+# HELP dgpp_decode_rows_total Request-rows the decode passes carried.
+# TYPE dgpp_decode_rows_total counter
+dgpp_decode_rows_total{model_name="Qwen4-35B-A3B"} 69675
+# HELP dgpp_decode_step_seconds_total Wall time inside the engine's decode steps.
+# TYPE dgpp_decode_step_seconds_total counter
+dgpp_decode_step_seconds_total{model_name="Qwen4-35B-A3B"} 2290.8052172829834
+# HELP dgpp_prefill_chunk_steps_total Budgeted prefill advances; a grouped walk counts once.
+# TYPE dgpp_prefill_chunk_steps_total counter
+dgpp_prefill_chunk_steps_total{model_name="Qwen4-35B-A3B"} 1019
+# HELP dgpp_prefill_chunk_budget_tokens_total Reader token budgets offered to budgeted prefill advances.
+# TYPE dgpp_prefill_chunk_budget_tokens_total counter
+dgpp_prefill_chunk_budget_tokens_total{model_name="Qwen4-35B-A3B"} 4132096
+# HELP dgpp_prefill_chunk_available_tokens_total Reader budgets capped by remaining prompt tokens, before structural cuts.
+# TYPE dgpp_prefill_chunk_available_tokens_total counter
+dgpp_prefill_chunk_available_tokens_total{model_name="Qwen4-35B-A3B"} 985808
+# HELP dgpp_prefill_chunk_computed_tokens_total Reader tokens computed in budgeted prefill advances.
+# TYPE dgpp_prefill_chunk_computed_tokens_total counter
+dgpp_prefill_chunk_computed_tokens_total{model_name="Qwen4-35B-A3B"} 514077
+# HELP dgpp_mixed_steps_total Decode passes sharing a walk with prefill.
+# TYPE dgpp_mixed_steps_total counter
+dgpp_mixed_steps_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_mixed_seconds_total Shared wall time included in both prefill and decode seconds; subtract once when summing.
+# TYPE dgpp_mixed_seconds_total counter
+dgpp_mixed_seconds_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_decode_batch_last_slots Capacity of the last launched decode graph.
+# TYPE dgpp_decode_batch_last_slots gauge
+dgpp_decode_batch_last_slots{model_name="Qwen4-35B-A3B"} 1
+# HELP dgpp_decode_batch_last_active Requests in the last launched decode graph.
+# TYPE dgpp_decode_batch_last_active gauge
+dgpp_decode_batch_last_active{model_name="Qwen4-35B-A3B"} 1
+# HELP dgpp_decode_batch_last_rows_per_request Verification width of the last launch.
+# TYPE dgpp_decode_batch_last_rows_per_request gauge
+dgpp_decode_batch_last_rows_per_request{model_name="Qwen4-35B-A3B"} 3
+# HELP dgpp_decode_batch_replays_total Decode graph launches.
+# TYPE dgpp_decode_batch_replays_total counter
+dgpp_decode_batch_replays_total{model_name="Qwen4-35B-A3B"} 69675
+# HELP dgpp_decode_batch_rows_total Rows the decode graph launches carried.
+# TYPE dgpp_decode_batch_rows_total counter
+dgpp_decode_batch_rows_total{model_name="Qwen4-35B-A3B"} 209025
+# HELP dgpp_decode_batch_padded_rows_total Padded verification rows in those launches.
+# TYPE dgpp_decode_batch_padded_rows_total counter
+dgpp_decode_batch_padded_rows_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_decode_batch_replays_by_slots_total Decode graph launches by graph capacity.
+# TYPE dgpp_decode_batch_replays_by_slots_total counter
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="1"} 69675
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="2"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="3"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="4"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="5"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="6"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="7"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="8"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="9"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="10"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="11"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="12"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="13"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="14"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="15"} 0
+dgpp_decode_batch_replays_by_slots_total{model_name="Qwen4-35B-A3B",slots="16"} 0
+# HELP dgpp_spec_decode_depth Configured MTP draft depth (0: off).
+# TYPE dgpp_spec_decode_depth gauge
+dgpp_spec_decode_depth{model_name="Qwen4-35B-A3B"} 2
+# HELP dgpp_spec_decode_num_drafts_total Request verification rounds.
+# TYPE dgpp_spec_decode_num_drafts_total counter
+dgpp_spec_decode_num_drafts_total{model_name="Qwen4-35B-A3B"} 69675
+# HELP dgpp_spec_decode_num_draft_tokens_total Draft tokens verified.
+# TYPE dgpp_spec_decode_num_draft_tokens_total counter
+dgpp_spec_decode_num_draft_tokens_total{model_name="Qwen4-35B-A3B"} 139350
+# HELP dgpp_spec_decode_num_accepted_tokens_total Draft tokens accepted.
+# TYPE dgpp_spec_decode_num_accepted_tokens_total counter
+dgpp_spec_decode_num_accepted_tokens_total{model_name="Qwen4-35B-A3B"} 109257
+# HELP dgpp_spec_decode_num_lookup_fused_total Steps whose drafts a prompt-history match replaced.
+# TYPE dgpp_spec_decode_num_lookup_fused_total counter
+dgpp_spec_decode_num_lookup_fused_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_spec_decode_num_lookup_agree_fused_total Fused steps taken below nstrong, on device-pick agreement.
+# TYPE dgpp_spec_decode_num_lookup_agree_fused_total counter
+dgpp_spec_decode_num_lookup_agree_fused_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_spec_decode_num_lookup_sampled_fused_total Sampled lookup fusion is disabled; this counter stays zero.
+# TYPE dgpp_spec_decode_num_lookup_sampled_fused_total counter
+dgpp_spec_decode_num_lookup_sampled_fused_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_spec_decode_num_draft_tokens_per_pos_total Draft tokens verified at each draft position.
+# TYPE dgpp_spec_decode_num_draft_tokens_per_pos_total counter
+dgpp_spec_decode_num_draft_tokens_per_pos_total{model_name="Qwen4-35B-A3B",position="0"} 69675
+dgpp_spec_decode_num_draft_tokens_per_pos_total{model_name="Qwen4-35B-A3B",position="1"} 69675
+# HELP dgpp_spec_decode_num_accepted_tokens_per_pos_total Draft tokens accepted at each draft position.
+# TYPE dgpp_spec_decode_num_accepted_tokens_per_pos_total counter
+dgpp_spec_decode_num_accepted_tokens_per_pos_total{model_name="Qwen4-35B-A3B",position="0"} 59608
+dgpp_spec_decode_num_accepted_tokens_per_pos_total{model_name="Qwen4-35B-A3B",position="1"} 49649
+# HELP dgpp_prefix_cache_slots Prefix-cache snapshot slots (0: off).
+# TYPE dgpp_prefix_cache_slots gauge
+dgpp_prefix_cache_slots{model_name="Qwen4-35B-A3B"} 99
+# HELP dgpp_prefix_cache_entries Live prefix-cache entries.
+# TYPE dgpp_prefix_cache_entries gauge
+dgpp_prefix_cache_entries{model_name="Qwen4-35B-A3B"} 98
+# HELP dgpp_prefix_cache_blocks_pinned K/V pool blocks the entries pin.
+# TYPE dgpp_prefix_cache_blocks_pinned gauge
+dgpp_prefix_cache_blocks_pinned{model_name="Qwen4-35B-A3B"} 47378
+# HELP dgpp_prefix_cache_pinned Entries a prompt_cache_key pins against eviction.
+# TYPE dgpp_prefix_cache_pinned gauge
+dgpp_prefix_cache_pinned{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefix_cache_snapshot_bytes Bytes per arena snapshot.
+# TYPE dgpp_prefix_cache_snapshot_bytes gauge
+dgpp_prefix_cache_snapshot_bytes{model_name="Qwen4-35B-A3B"} 64564240
+# HELP dgpp_prefix_cache_hits_total Admissions that attached to an entry.
+# TYPE dgpp_prefix_cache_hits_total counter
+dgpp_prefix_cache_hits_total{model_name="Qwen4-35B-A3B"} 249
+# HELP dgpp_prefix_cache_partial_hits_total Of the hits, admissions that attached inside an entry.
+# TYPE dgpp_prefix_cache_partial_hits_total counter
+dgpp_prefix_cache_partial_hits_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefix_cache_misses_total Admissions that found no entry.
+# TYPE dgpp_prefix_cache_misses_total counter
+dgpp_prefix_cache_misses_total{model_name="Qwen4-35B-A3B"} 1
+# HELP dgpp_prefix_cache_queries_total Prefix-cache lookups (hits plus misses).
+# TYPE dgpp_prefix_cache_queries_total counter
+dgpp_prefix_cache_queries_total{model_name="Qwen4-35B-A3B"} 250
+# HELP dgpp_prefix_cache_tokens_saved_total Prompt tokens attaches skipped.
+# TYPE dgpp_prefix_cache_tokens_saved_total counter
+dgpp_prefix_cache_tokens_saved_total{model_name="Qwen4-35B-A3B"} 8931528
+# HELP dgpp_prefix_cache_snapshots_total Entries taken at prefill cuts.
+# TYPE dgpp_prefix_cache_snapshots_total counter
+dgpp_prefix_cache_snapshots_total{model_name="Qwen4-35B-A3B"} 267
+# HELP dgpp_prefix_cache_head_snapshots_total Entries taken at a prompt's first structural boundary.
+# TYPE dgpp_prefix_cache_head_snapshots_total counter
+dgpp_prefix_cache_head_snapshots_total{model_name="Qwen4-35B-A3B"} 1
+# HELP dgpp_prefix_cache_close_entries_total Rolling snapshots kept as entries at retire.
+# TYPE dgpp_prefix_cache_close_entries_total counter
+dgpp_prefix_cache_close_entries_total{model_name="Qwen4-35B-A3B"} 249
+# HELP dgpp_prefix_cache_rolling_snapshots_total Rolling snapshots of live requests.
+# TYPE dgpp_prefix_cache_rolling_snapshots_total counter
+dgpp_prefix_cache_rolling_snapshots_total{model_name="Qwen4-35B-A3B"} 32285
+# HELP dgpp_prefix_cache_hop_snapshots_total Hop snapshots.
+# TYPE dgpp_prefix_cache_hop_snapshots_total counter
+dgpp_prefix_cache_hop_snapshots_total{model_name="Qwen4-35B-A3B"} 14914
+# HELP dgpp_prefix_cache_tail_snapshots_total Snapshots taken at an answer's last token after its final step ran past it.
+# TYPE dgpp_prefix_cache_tail_snapshots_total counter
+dgpp_prefix_cache_tail_snapshots_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefix_cache_evictions_total Entries evicted.
+# TYPE dgpp_prefix_cache_evictions_total counter
+dgpp_prefix_cache_evictions_total{model_name="Qwen4-35B-A3B"} 418
+# HELP dgpp_prefix_cache_duplicates_total Snapshots dropped as duplicates.
+# TYPE dgpp_prefix_cache_duplicates_total counter
+dgpp_prefix_cache_duplicates_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefix_cache_skipped_no_block_total Snapshots skipped because the K/V pool had no block to pin (pool pressure).
+# TYPE dgpp_prefix_cache_skipped_no_block_total counter
+dgpp_prefix_cache_skipped_no_block_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefix_cache_skipped_no_slot_total Snapshots skipped for want of an arena slot.
+# TYPE dgpp_prefix_cache_skipped_no_slot_total counter
+dgpp_prefix_cache_skipped_no_slot_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefix_cache_skipped_hop_fallback_total Hops passed by sampled fallback after snapshot capture was skipped.
+# TYPE dgpp_prefix_cache_skipped_hop_fallback_total counter
+dgpp_prefix_cache_skipped_hop_fallback_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefix_cache_skipped_hop_mismatch_total Hop snapshots dropped for inconsistent outcomes or arena contents.
+# TYPE dgpp_prefix_cache_skipped_hop_mismatch_total counter
+dgpp_prefix_cache_skipped_hop_mismatch_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefix_cache_skipped_image_bytes_total Snapshots skipped over the image-bytes bound.
+# TYPE dgpp_prefix_cache_skipped_image_bytes_total counter
+dgpp_prefix_cache_skipped_image_bytes_total{model_name="Qwen4-35B-A3B"} 0
+# HELP dgpp_prefix_cache_arena_snapshots_total Arena snapshot copies.
+# TYPE dgpp_prefix_cache_arena_snapshots_total counter
+dgpp_prefix_cache_arena_snapshots_total{model_name="Qwen4-35B-A3B"} 32552
+# HELP dgpp_prefix_cache_arena_snapshot_seconds_total Time in arena snapshot copies.
+# TYPE dgpp_prefix_cache_arena_snapshot_seconds_total counter
+dgpp_prefix_cache_arena_snapshot_seconds_total{model_name="Qwen4-35B-A3B"} 46.051608774244784
+# HELP dgpp_prefix_cache_arena_attaches_total Arena attach copies.
+# TYPE dgpp_prefix_cache_arena_attaches_total counter
+dgpp_prefix_cache_arena_attaches_total{model_name="Qwen4-35B-A3B"} 249
+# HELP dgpp_prefix_cache_arena_attach_seconds_total Time in arena attach copies.
+# TYPE dgpp_prefix_cache_arena_attach_seconds_total counter
+dgpp_prefix_cache_arena_attach_seconds_total{model_name="Qwen4-35B-A3B"} 0.3092153601050377
+# HELP dgpp_time_to_first_token_seconds Door to first token, by prefix-cache attach.
+# TYPE dgpp_time_to_first_token_seconds histogram
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="0.001"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="0.005"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="0.01"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="0.025"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="0.05"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="0.1"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="0.25"} 26
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="0.5"} 106
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="0.75"} 148
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="1"} 173
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="2.5"} 219
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="5"} 243
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="7.5"} 249
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="10"} 249
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="20"} 249
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="40"} 249
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="80"} 249
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="160"} 249
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="320"} 249
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="640"} 249
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="hit",le="+Inf"} 249
+dgpp_time_to_first_token_seconds_sum{model_name="Qwen4-35B-A3B",prefix_cache="hit"} 262.3124299579999
+dgpp_time_to_first_token_seconds_count{model_name="Qwen4-35B-A3B",prefix_cache="hit"} 249
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="0.001"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="0.005"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="0.01"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="0.025"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="0.05"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="0.1"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="0.25"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="0.5"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="0.75"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="1"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="2.5"} 0
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="5"} 1
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="7.5"} 1
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="10"} 1
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="20"} 1
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="40"} 1
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="80"} 1
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="160"} 1
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="320"} 1
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="640"} 1
+dgpp_time_to_first_token_seconds_bucket{model_name="Qwen4-35B-A3B",prefix_cache="miss",le="+Inf"} 1
+dgpp_time_to_first_token_seconds_sum{model_name="Qwen4-35B-A3B",prefix_cache="miss"} 4.1957664459999995
+dgpp_time_to_first_token_seconds_count{model_name="Qwen4-35B-A3B",prefix_cache="miss"} 1
+# HELP dgpp_request_queue_time_seconds Door to engine slot.
+# TYPE dgpp_request_queue_time_seconds histogram
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.001"} 0
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.005"} 0
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.01"} 0
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.025"} 136
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.05"} 248
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.1"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.25"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.5"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.75"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="1"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="2.5"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="5"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="7.5"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="10"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="20"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="40"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="80"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="160"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="320"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="640"} 250
+dgpp_request_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 250
+dgpp_request_queue_time_seconds_sum{model_name="Qwen4-35B-A3B"} 6.430769330000001
+dgpp_request_queue_time_seconds_count{model_name="Qwen4-35B-A3B"} 250
+# HELP dgpp_preparation_queue_time_seconds Time waiting for a preparation worker, per stage.
+# TYPE dgpp_preparation_queue_time_seconds histogram
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.001"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.005"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.01"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.025"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.05"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.1"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.25"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.5"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.75"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="1"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="2.5"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="5"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="7.5"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="10"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="20"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="40"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="80"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="160"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="320"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="640"} 250
+dgpp_preparation_queue_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 250
+dgpp_preparation_queue_time_seconds_sum{model_name="Qwen4-35B-A3B"} 0.041027316
+dgpp_preparation_queue_time_seconds_count{model_name="Qwen4-35B-A3B"} 250
+# HELP dgpp_preparation_work_seconds Preparation worker time, per stage.
+# TYPE dgpp_preparation_work_seconds histogram
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.001"} 0
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.005"} 23
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.01"} 107
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.025"} 242
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.05"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.1"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.25"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.5"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.75"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="1"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="2.5"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="5"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="7.5"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="10"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="20"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="40"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="80"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="160"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="320"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="640"} 250
+dgpp_preparation_work_seconds_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 250
+dgpp_preparation_work_seconds_sum{model_name="Qwen4-35B-A3B"} 3.029404748
+dgpp_preparation_work_seconds_count{model_name="Qwen4-35B-A3B"} 250
+# HELP dgpp_request_prefill_time_seconds Engine slot to first token.
+# TYPE dgpp_request_prefill_time_seconds histogram
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.001"} 0
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.005"} 0
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.01"} 0
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.025"} 0
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.05"} 0
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.1"} 0
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.25"} 38
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.5"} 111
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.75"} 150
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="1"} 175
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="2.5"} 219
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="5"} 244
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="7.5"} 250
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="10"} 250
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="20"} 250
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="40"} 250
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="80"} 250
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="160"} 250
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="320"} 250
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="640"} 250
+dgpp_request_prefill_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 250
+dgpp_request_prefill_time_seconds_sum{model_name="Qwen4-35B-A3B"} 260.0774270739999
+dgpp_request_prefill_time_seconds_count{model_name="Qwen4-35B-A3B"} 250
+# HELP dgpp_request_decode_time_seconds First token to retire.
+# TYPE dgpp_request_decode_time_seconds histogram
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.001"} 0
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.005"} 0
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.01"} 0
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.025"} 0
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.05"} 0
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.1"} 0
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.25"} 0
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.5"} 0
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.75"} 0
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="1"} 5
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="2.5"} 94
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="5"} 156
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="7.5"} 181
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="10"} 193
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="20"} 218
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="40"} 239
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="80"} 246
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="160"} 249
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="320"} 249
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="640"} 249
+dgpp_request_decode_time_seconds_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 249
+dgpp_request_decode_time_seconds_sum{model_name="Qwen4-35B-A3B"} 2294.2111428780026
+dgpp_request_decode_time_seconds_count{model_name="Qwen4-35B-A3B"} 249
+# HELP dgpp_e2e_request_latency_seconds Door to retire.
+# TYPE dgpp_e2e_request_latency_seconds histogram
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.001"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.005"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.01"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.025"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.05"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.1"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.25"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.5"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.75"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="1"} 0
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="2.5"} 43
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="5"} 127
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="7.5"} 169
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="10"} 189
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="20"} 218
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="40"} 238
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="80"} 246
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="160"} 249
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="320"} 249
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="640"} 249
+dgpp_e2e_request_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 249
+dgpp_e2e_request_latency_seconds_sum{model_name="Qwen4-35B-A3B"} 2560.4714804939995
+dgpp_e2e_request_latency_seconds_count{model_name="Qwen4-35B-A3B"} 249
+# HELP dgpp_request_time_per_output_token_seconds Decode time per output token after the first.
+# TYPE dgpp_request_time_per_output_token_seconds histogram
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.001"} 0
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.0025"} 0
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.005"} 0
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.0075"} 0
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.01"} 0
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.015"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.02"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.03"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.04"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.05"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.075"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.1"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.15"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.2"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.3"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.5"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="1"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="2.5"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="5"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="10"} 249
+dgpp_request_time_per_output_token_seconds_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 249
+dgpp_request_time_per_output_token_seconds_sum{model_name="Qwen4-35B-A3B"} 3.116620452029192
+dgpp_request_time_per_output_token_seconds_count{model_name="Qwen4-35B-A3B"} 249
+# HELP dgpp_inter_token_latency_seconds Gap between engine passes that delivered a request's tokens (MTP lands several per pass).
+# TYPE dgpp_inter_token_latency_seconds histogram
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.001"} 0
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.0025"} 0
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.005"} 0
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.0075"} 0
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.01"} 0
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.015"} 0
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.02"} 0
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.03"} 1478
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.04"} 67076
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.05"} 69626
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.075"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.1"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.15"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.2"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.3"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.5"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="1"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="2.5"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="5"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="10"} 69675
+dgpp_inter_token_latency_seconds_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 69675
+dgpp_inter_token_latency_seconds_sum{model_name="Qwen4-35B-A3B"} 2296.687039947991
+dgpp_inter_token_latency_seconds_count{model_name="Qwen4-35B-A3B"} 69675
+# HELP dgpp_decode_step_duration_seconds Engine decode step time (each pass's mean, per step).
+# TYPE dgpp_decode_step_duration_seconds histogram
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.001"} 0
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.0025"} 0
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.005"} 0
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.0075"} 0
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.01"} 0
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.015"} 0
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.02"} 0
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.03"} 1497
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.04"} 67173
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.05"} 69631
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.075"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.1"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.15"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.2"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.3"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="0.5"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="1"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="2.5"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="5"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="10"} 69675
+dgpp_decode_step_duration_seconds_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 69675
+dgpp_decode_step_duration_seconds_sum{model_name="Qwen4-35B-A3B"} 2290.8052172829935
+dgpp_decode_step_duration_seconds_count{model_name="Qwen4-35B-A3B"} 69675
+# HELP dgpp_request_prompt_tokens Prompt tokens per request.
+# TYPE dgpp_request_prompt_tokens histogram
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="1"} 0
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="8"} 0
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="32"} 0
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="128"} 0
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="512"} 0
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="1024"} 0
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="2048"} 0
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="4096"} 0
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="8192"} 0
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="16384"} 34
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="32768"} 113
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="65536"} 227
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="131072"} 249
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="262144"} 249
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="524288"} 249
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="1048576"} 249
+dgpp_request_prompt_tokens_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 249
+dgpp_request_prompt_tokens_sum{model_name="Qwen4-35B-A3B"} 9414699
+dgpp_request_prompt_tokens_count{model_name="Qwen4-35B-A3B"} 249
+# HELP dgpp_request_generation_tokens Generated tokens per request.
+# TYPE dgpp_request_generation_tokens histogram
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="1"} 0
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="8"} 0
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="32"} 0
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="128"} 39
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="512"} 175
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="1024"} 204
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="2048"} 229
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="4096"} 241
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="8192"} 249
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="16384"} 249
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="32768"} 249
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="65536"} 249
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="131072"} 249
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="262144"} 249
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="524288"} 249
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="1048576"} 249
+dgpp_request_generation_tokens_bucket{model_name="Qwen4-35B-A3B",le="+Inf"} 249
+dgpp_request_generation_tokens_sum{model_name="Qwen4-35B-A3B"} 178846
+dgpp_request_generation_tokens_count{model_name="Qwen4-35B-A3B"} 249
