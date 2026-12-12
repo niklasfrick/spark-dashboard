@@ -113,3 +113,17 @@ export const TENSORFOLD_GROUPS: MetricGroup[] = METRIC_GROUPS.filter(
 export const TENSORFOLD_PHASE_GROUPS: MetricGroup[] = METRIC_GROUPS.filter((group) =>
   [...TENSORFOLD_GROUPS, 'QueueTime'].includes(group),
 )
+
+/** What a DGPP server reports with prefix caching enabled: every serving
+ *  group except batch size (no cross-phase iteration token histogram),
+ *  preemptions (no preemption/swap counter) and expert placement (weights stay
+ *  resident). */
+export const DGPP_GROUPS: MetricGroup[] = METRIC_GROUPS.filter(
+  (group) => !['BatchSize', 'Preemptions', 'ExpertPlacement'].includes(group),
+)
+
+/** What a DGPP server started with --no-prefix-cache reports: DGPP_GROUPS
+ *  without PrefixCache. */
+export const DGPP_NO_PREFIX_GROUPS: MetricGroup[] = DGPP_GROUPS.filter(
+  (group) => group !== 'PrefixCache',
+)

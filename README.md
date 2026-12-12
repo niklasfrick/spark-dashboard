@@ -4,7 +4,7 @@ Real-time hardware and LLM inference monitoring for Linux systems with NVIDIA
 GPUs. Developed and tested on the NVIDIA DGX Spark, but works on any Linux
 host with NVIDIA drivers — discrete-GPU workstations, DGX boxes, cloud VMs.
 A Rust backend collects GPU, CPU, memory, disk, and network metrics alongside
-vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt, TensorRT-LLM and TensorFold engine
+vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt, TensorRT-LLM, TensorFold and DGPP engine
 statistics (plus status and loaded models for Ollama) and streams them over WebSocket to
 a React frontend.
 
@@ -81,7 +81,7 @@ for details on what each script does.
   (e.g. DGX Spark GB10, GH200)
 - Disk and network I/O throughput
 
-**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt, TensorRT-LLM and TensorFold via Prometheus metrics)
+**LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt, TensorRT-LLM, TensorFold and DGPP via Prometheus metrics)
 - Tokens per second (generation + prompt)
 - Time to first token, inter-token latency, end-to-end latency, queue time
 - Active/queued requests, batch size, request slots in use
@@ -296,7 +296,7 @@ spark-dashboard service status
       --gpu-index <IDX>       Optional NVML GPU index to monitor [env: SPARK_DASHBOARD_GPU_INDEX]
       --simulate-gpus <N>     Append N fictive GPUs with simulated data (dev aid) [env: SPARK_DASHBOARD_SIMULATE_GPUS]
       --demo                  Run on simulated GPUs, engines and host metrics only (demos, screenshots) [env: SPARK_DASHBOARD_DEMO]
-      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix, hibana, basalt, tensorrt-llm, tensorfold or ollama [env: SPARK_DASHBOARD_ENGINE]
+      --engine <TYPE>         Manual engine type: vllm, sglang, llamacpp, infernix, hibana, basalt, tensorrt-llm, tensorfold, dgpp or ollama [env: SPARK_DASHBOARD_ENGINE]
       --engine-url <URL>      Manual engine endpoint (requires --engine) [env: SPARK_DASHBOARD_ENGINE_URL]
       --engine-api-key <KEY>  API key for an endpoint, paired by index with --engine-url [env: SPARK_DASHBOARD_ENGINE_API_KEY]
       --provider-api-key <KEY> Fallback API key for any endpoint [env: SPARK_DASHBOARD_PROVIDER_API_KEY]
@@ -306,8 +306,8 @@ spark-dashboard service status
 On multi-GPU hosts, Spark Dashboard monitors all available NVIDIA GPUs by
 default. Use `--gpu-index` to focus on one device. Engines are auto-detected via
 process scan and Docker API (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt,
-TensorRT-LLM, TensorFold and Ollama, on their default ports 8000, 30000, 9931 (8080
-before llama.cpp v0.7.0), 8080, one per Hibana target from 30001, 8080, 8000, 8080, and
+TensorRT-LLM, TensorFold, DGPP and Ollama, on their default ports 8000, 30000, 9931 (8080
+before llama.cpp v0.7.0), 8080, one per Hibana target from 30001, 8080, 8000, 8080, 8080, and
 11434).
 A containerized engine is probed on the host network, on the host port that
 publishes its listening port (then on any other port it publishes), or — on a
@@ -565,6 +565,24 @@ with rates, requests and KV cache 0 and its totals carrying on, never as
 restarted, and it reloads on the next request.
 Verified against v1.4.2. TensorFold has no `--demo` simulator. Notes on its
 routes and metrics are in [docs/engines/tensorfold.md](docs/engines/tensorfold.md).
+
+DGPP (`dgpp-serve`) is detected with no configuration: a host process running
+`dgpp-serve` (behind `sudo` too) at rank 0 (`--rank` absent or `--rank 0`), or
+a container whose command runs it, is found and confirmed as DGPP by `/health`
+(`"status": "ok"`) and `/v1/models` (`owned_by: "dgpp"`). Peer ranks
+(`--rank > 0`) and `--memory-plan` dry runs serve no OpenAI HTTP API and are
+ignored. When launched with `--config <cluster.json>`, the dashboard reads the
+resolved HTTP port (`http.port` or `ports.http`), bind host, HF repo (`model`),
+and `engine.model_alias` from that file, with CLI flags (`--port`, `--bind-host`,
+`--model`, `--model-alias`) overriding it; without either, it defaults to port
+8080. Each poll reads `/metrics/prometheus` (not `/metrics`, which returns JSON):
+it reports throughput, running and queued requests against `request_slots`
+(`dgpp_max_concurrent_requests`), request total, queue time, KV cache use,
+prefix cache (when `dgpp_prefix_cache_slots > 0`), speculative decoding (when
+`dgpp_spec_decode_depth > 0`), and all four latency distributions (TTFT, E2E,
+ITL, and TPOT means, percentiles, and SLO goodput). Batch size, preemptions,
+and expert placement read "not reported". Notes on its routes and metrics are in
+[docs/engines/dgpp.md](docs/engines/dgpp.md).
 
 Ollama has no metric panels, and unlike SGLang no flag changes that: it exposes
 no server-side metrics at all. The dashboard still shows the engine's status,
@@ -960,6 +978,7 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │       ├── basalt.rs           Basalt adapter (Prometheus + stats document)
 │       ├── trtllm.rs           TensorRT-LLM adapter (Prometheus parsing)
 │       ├── tensorfold.rs       TensorFold adapter (Prometheus parsing)
+│       ├── dgpp.rs             DGPP adapter (Prometheus parsing)
 │       └── prometheus.rs       Prometheus text-format parser
 ├── frontend/
 │   └── src/

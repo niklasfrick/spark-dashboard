@@ -371,7 +371,7 @@ async fn fetch_hf_model_info(
 ///   display name falls back to the containing directory instead of the hash.
 /// * Anything else — HF ids, custom serve names, plain paths — passes
 ///   through unchanged.
-fn normalize_model_id(id: &str) -> String {
+pub(super) fn normalize_model_id(id: &str) -> String {
     if !id.contains('/') {
         return id.to_string();
     }
