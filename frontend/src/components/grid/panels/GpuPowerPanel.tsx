@@ -10,9 +10,10 @@ import { useGpuPanelSeries } from './useGpuPanel'
 import type { PanelContentProps } from '../panelRegistry'
 
 /**
- * One GPU's power draw. The gauge fills against the GPU's power limit. A GPU
- * that reports no limit has no full scale to fill against, so its draw reads as
- * a number, the way the clock panel reads.
+ * One GPU's power draw. The gauge fills against the GPU's power limit, else
+ * against the highest draw the server has seen from it, which the panel names
+ * as the peak. A GPU with neither has no full scale to fill against, so its
+ * draw reads as a number, the way the clock panel reads.
  */
 export function GpuPowerPanel({ panel }: PanelContentProps) {
   const { resolution, data } = useGpuPanelSeries(panel, 'gpuPower')
@@ -25,7 +26,8 @@ export function GpuPowerPanel({ panel }: PanelContentProps) {
   const label = gpuLabel(resolution, 'GPU Power')
   const chart = <TimeSeriesChart data={data} unit="W" seriesLabel="Power" />
 
-  if (gpu.power_limit_watts === null) {
+  const fullScale = gpu.power_limit_watts ?? gpu.power_peak_watts ?? null
+  if (fullScale === null) {
     return (
       <HardwarePanelBody
         device={gpu.name}
@@ -43,7 +45,12 @@ export function GpuPowerPanel({ panel }: PanelContentProps) {
     )
   }
 
-  const percent = (gpu.power_watts / gpu.power_limit_watts) * 100
+  const percent = (gpu.power_watts / fullScale) * 100
+  // A GPU at its own peak is at no limit, so only a real limit gets the
+  // warning colours.
+  const byPeak = gpu.power_limit_watts === null
+  const thresholds = byPeak ? undefined : THRESHOLDS.gpuPower
+  const gaugeLabel = byPeak ? `${label} · ${Math.round(fullScale)} W peak` : label
 
   return (
     <HardwarePanelBody
@@ -51,18 +58,18 @@ export function GpuPowerPanel({ panel }: PanelContentProps) {
       compact={
         <HBar
           value={percent}
-          label={label}
+          label={gaugeLabel}
           unit="W"
-          thresholds={THRESHOLDS.gpuPower}
+          thresholds={thresholds}
           displayValue={watts}
         />
       }
       gauge={(sizePx) => (
         <ArcGauge
           value={percent}
-          label={label}
+          label={gaugeLabel}
           unit="W"
-          thresholds={THRESHOLDS.gpuPower}
+          thresholds={thresholds}
           displayValue={watts}
           size={sizePx}
         />
