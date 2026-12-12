@@ -1208,12 +1208,14 @@ fn engine_key(
 /// Fold one detection round into the engine map: an engine not yet tracked
 /// is added (`new_state` builds it), each detected engine's PIDs are
 /// refreshed — engines restart and fork workers over their lifetime — and
-/// its container adopted where it had none (`adopt_container`), and the
+/// its container adopted where it had none (`adopt_container`), an engine
+/// of another type on a detected engine's endpoint is dropped, and the
 /// PIDs of every engine this round did not see are cleared
 /// (`clear_stale_pids`).
 fn apply_detections(
     engine_map: &mut HashMap<(EngineType, String), EngineState>,
     detected: &[detector::DetectedEngine],
+    pinned: &std::collections::HashSet<(EngineType, String)>,
     mut new_state: impl FnMut(&detector::DetectedEngine) -> EngineState,
 ) {
     let mut detected_keys = std::collections::HashSet::new();
@@ -1235,6 +1237,32 @@ fn apply_detections(
         }
         detected_keys.insert(key);
     }
+
+    // One endpoint serves one server. An engine of another type tracked
+    // where this round found one, and not found itself, is the server that
+    // was there before: it goes now, not after the grace period, which it
+    // may never enter while its health check passes on its successor's
+    // answers (Basalt's on infernix's `/health`). Types found side by side
+    // on one endpoint all stay, and so does a manual override (`pinned`),
+    // which detection could never add back.
+    let found: Vec<_> = detected
+        .iter()
+        .map(|d| (&d.engine_type, endpoint_identity(&d.endpoint)))
+        .collect();
+    engine_map.retain(|key, _| {
+        if detected_keys.contains(key) || pinned.contains(key) {
+            return true;
+        }
+        let identity = endpoint_identity(&key.1);
+        let Some((successor, _)) = found
+            .iter()
+            .find(|(engine_type, at)| **engine_type != key.0 && *at == identity)
+        else {
+            return true;
+        };
+        tracing::info!("{successor} replaced {} at {}", key.0, key.1);
+        false
+    });
 
     // Engines absent from this pass (stopped, restarting, probe blip) keep
     // emitting snapshots through the grace period, but their PIDs are stale
@@ -1365,7 +1393,7 @@ pub async fn engine_collector_loop(
                     continue;
                 };
 
-                apply_detections(&mut engine_map, &detected, |d| {
+                apply_detections(&mut engine_map, &detected, &pinned, |d| {
                     let adapter = create_adapter(
                         d.engine_type.clone(),
                         d.endpoint.clone(),
@@ -1403,6 +1431,7 @@ pub async fn engine_collector_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     /// Minimal adapter so `EngineState` can be constructed in tests. Only the
     /// identity and the declared metric groups are read; the probes are never
@@ -2214,7 +2243,7 @@ mod tests {
         let mut map: HashMap<(EngineType, String), EngineState> = HashMap::new();
         let mut created = 0;
         let mut round = |map: &mut HashMap<_, _>, d: detector::DetectedEngine| {
-            apply_detections(map, &[d], |_| {
+            apply_detections(map, &[d], &HashSet::new(), |_| {
                 created += 1;
                 state()
             });
@@ -2238,7 +2267,12 @@ mod tests {
         let (a, b) = ("http://172.20.0.4:8000", "http://172.30.0.2:8000");
         let known = || {
             let mut map: HashMap<(EngineType, String), EngineState> = HashMap::new();
-            apply_detections(&mut map, &[detected(a, &[b], Some("c0ffee"))], |_| state());
+            apply_detections(
+                &mut map,
+                &[detected(a, &[b], Some("c0ffee"))],
+                &HashSet::new(),
+                |_| state(),
+            );
             map
         };
         for (d, why) in [
@@ -2262,7 +2296,7 @@ mod tests {
                 (d.engine_type.clone(), b.to_string()),
                 "{why}"
             );
-            apply_detections(&mut map, &[d], |_| state());
+            apply_detections(&mut map, &[d], &HashSet::new(), |_| state());
             assert_eq!(map.len(), 2, "{why}");
             assert!(
                 map[&(EngineType::Vllm, a.to_string())].pids.is_empty(),
@@ -2301,7 +2335,9 @@ mod tests {
 
         let mut map = seeded();
         let found = basalt_at(&format!("http://localhost:{port}"));
-        apply_detections(&mut map, &[found], |_| panic!("tracked as a second engine"));
+        apply_detections(&mut map, &[found], &HashSet::new(), |_| {
+            panic!("tracked as a second engine")
+        });
         let snapshots = poll_engines(&mut map).await;
         assert_eq!(snapshots.len(), 1);
         assert_eq!(snapshots[0].endpoint, server.url);
@@ -2323,7 +2359,94 @@ mod tests {
             (format!("http://192.168.1.20:{port}"), "another host"),
         ] {
             let mut map = seeded();
-            apply_detections(&mut map, &[basalt_at(&endpoint)], |_| state());
+            apply_detections(&mut map, &[basalt_at(&endpoint)], &HashSet::new(), |_| {
+                state()
+            });
+            assert_eq!(map.len(), 2, "{why}");
+        }
+    }
+
+    /// The Spark's swap: Basalt served a port, then infernix took it over.
+    /// Basalt's health check passes on infernix's public `/health`, so its
+    /// engine never expired, and the panels bound to the endpoint showed
+    /// its empty metrics. The round that finds infernix there drops it, by
+    /// any loopback name, and the poll shows infernix alone. A manual
+    /// override stays, as detection could never add it back, and so does
+    /// an engine this round found on the endpoint too.
+    #[tokio::test]
+    async fn an_engine_of_another_type_taking_over_an_endpoint_replaces_it() {
+        let server = test_server::TestServer::start(|r| match r.path.as_str() {
+            "/health" => (200, include_str!("fixtures/infernix_health.json").into()),
+            "/metrics" => (200, include_str!("fixtures/infernix_metrics.txt").into()),
+            _ => (404, String::new()),
+        })
+        .await;
+        let port = server.url.rsplit(':').next().unwrap();
+        let localhost = format!("http://localhost:{port}");
+        let at = |engine_type: EngineType, endpoint: &str| detector::DetectedEngine {
+            engine_type,
+            deployment_mode: DeploymentMode::Native,
+            ..detected(endpoint, &[], None)
+        };
+        let real = |d: &detector::DetectedEngine| {
+            let adapter = create_adapter(
+                d.engine_type.clone(),
+                d.endpoint.clone(),
+                reqwest::Client::new(),
+                None,
+                None,
+                None,
+            );
+            EngineState::new(adapter, DeploymentMode::Native)
+        };
+
+        let mut map = HashMap::new();
+        let basalt = at(EngineType::Basalt, &localhost);
+        apply_detections(
+            &mut map,
+            std::slice::from_ref(&basalt),
+            &HashSet::new(),
+            real,
+        );
+        let infernix = at(EngineType::Infernix, &server.url);
+        apply_detections(
+            &mut map,
+            std::slice::from_ref(&infernix),
+            &HashSet::new(),
+            real,
+        );
+        let snapshots = poll_engines(&mut map).await;
+        let engines: Vec<_> = snapshots
+            .iter()
+            .map(|s| {
+                (
+                    s.engine_type.clone(),
+                    s.endpoint.as_str(),
+                    s.metrics.is_some(),
+                )
+            })
+            .collect();
+        assert_eq!(engines, [(EngineType::Infernix, server.url.as_str(), true)]);
+
+        let basalt_key = (EngineType::Basalt, localhost.clone());
+        for (pinned, round, why) in [
+            (
+                HashSet::from([basalt_key.clone()]),
+                vec![infernix.clone()],
+                "a manual override",
+            ),
+            (
+                HashSet::new(),
+                vec![basalt.clone(), infernix.clone()],
+                "found this round too",
+            ),
+        ] {
+            let mut map = HashMap::new();
+            apply_detections(&mut map, std::slice::from_ref(&basalt), &pinned, |_| {
+                state()
+            });
+            apply_detections(&mut map, &round, &pinned, |_| state());
+            assert!(map.contains_key(&basalt_key), "{why}");
             assert_eq!(map.len(), 2, "{why}");
         }
     }
