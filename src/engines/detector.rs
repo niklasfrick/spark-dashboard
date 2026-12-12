@@ -82,6 +82,7 @@ fn default_port(engine_type: &EngineType) -> u16 {
         EngineType::Basalt => super::basalt::DEFAULT_PORT,
         EngineType::TensorRtLlm => super::trtllm::DEFAULT_PORT,
         EngineType::TensorFold => super::tensorfold::DEFAULT_PORT,
+        EngineType::Dgpp => super::dgpp::DEFAULT_PORT,
     }
 }
 
@@ -751,6 +752,35 @@ fn is_tensorfold_server(args: &[&str]) -> bool {
     }
 }
 
+/// Whether `arg` is DGPP's server program, `dgpp-serve`, by any path
+/// (`build-release/dgpp-serve`, `/usr/local/bin/dgpp-serve`, etc.).
+fn is_dgpp_serve_program(arg: &str) -> bool {
+    matches!(
+        arg.rsplit(&['/', '\\'][..]).next(),
+        Some("dgpp-serve" | "dgpp-serve.exe")
+    )
+}
+
+/// Position of `dgpp-serve` among a command's words, when launched directly
+/// or behind an entrypoint wrapper.
+#[cfg(any(target_os = "linux", test))]
+fn dgpp_serve_position<S: AsRef<str>>(args: &[S]) -> Option<usize> {
+    args.iter()
+        .position(|arg| is_dgpp_serve_program(arg.as_ref()))
+}
+
+/// Whether a command line runs DGPP's server (`dgpp-serve`), including behind
+/// `sudo`.
+fn is_dgpp_serve(args: &[&str]) -> bool {
+    let program = args
+        .first()
+        .map(|arg| arg.rsplit('/').next().unwrap_or(arg));
+    match program {
+        Some("sudo") => is_dgpp_serve(sudo_command(args)),
+        _ => args.first().is_some_and(|arg| is_dgpp_serve_program(arg)),
+    }
+}
+
 /// The command a `sudo` command line runs: its words after `sudo`'s own
 /// options (`-u hibana`, `--user=hibana`, `-E`) and the `NAME=value`
 /// settings it passes on.
@@ -819,6 +849,8 @@ fn engine_of_program(args: &[&str]) -> Option<EngineType> {
         Some(EngineType::TensorRtLlm)
     } else if is_tensorfold_server(args) {
         Some(EngineType::TensorFold)
+    } else if is_dgpp_serve(args) {
+        Some(EngineType::Dgpp)
     } else {
         None
     }
@@ -885,6 +917,9 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::TensorFold => {
             tensorfold_launch(&cmd.split_whitespace().collect::<Vec<_>>())?.served_model()
         }
+        EngineType::Dgpp => dgpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None)
+            .filter(DgppLaunch::serves_http)?
+            .served_model(),
     }
 }
 
@@ -912,6 +947,9 @@ fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::TensorFold => {
             tensorfold_launch(&cmd.split_whitespace().collect::<Vec<_>>())?.hf_repo()
         }
+        EngineType::Dgpp => dgpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None)
+            .filter(DgppLaunch::serves_http)?
+            .hf_repo(),
     }
 }
 
@@ -1057,6 +1095,7 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     let basalt = basalt_serve_position(&words);
     let trtllm = trtllm_serve_args(&words).map(|start| start - 1);
     let tensorfold = tensorfold_serve_args(&words).map(|start| start - 2);
+    let dgpp = dgpp_serve_position(&words);
     if let Some(engine_type) = words.iter().enumerate().find_map(|(i, word)| {
         if is_infernix_serve_program(word) {
             Some(EngineType::Infernix)
@@ -1068,6 +1107,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
             Some(EngineType::TensorRtLlm)
         } else if tensorfold == Some(i) {
             Some(EngineType::TensorFold)
+        } else if dgpp == Some(i) {
+            Some(EngineType::Dgpp)
         } else {
             server_named_by(word)
         }
@@ -1088,6 +1129,9 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     }
     if image_repository(image).contains("tensorfold") {
         return class(EngineType::TensorFold, false);
+    }
+    if image_repository(image).contains("dgpp") {
+        return class(EngineType::Dgpp, false);
     }
 
     let named = |needle: &str| names.iter().any(|n| n.to_lowercase().contains(needle));
@@ -1117,6 +1161,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
         class(EngineType::TensorRtLlm, false)
     } else if named("tensorfold") {
         class(EngineType::TensorFold, false)
+    } else if named("dgpp") {
+        class(EngineType::Dgpp, false)
     } else {
         None
     }
@@ -1230,6 +1276,8 @@ fn listen_port(
         EngineType::TensorRtLlm => {
             trtllm_launch(&command.split_whitespace().collect::<Vec<_>>()).port
         }
+        EngineType::Dgpp => dgpp_launch(&command.split_whitespace().collect::<Vec<_>>(), |_| None)
+            .and_then(|launch| launch.port),
         _ => parse_port_from_command_str(command),
     };
     port_of(container_command)
@@ -1996,6 +2044,196 @@ fn tensorfold_launch<S: AsRef<str>>(args: &[S]) -> Option<TensorFoldLaunch> {
     Some(launch)
 }
 
+/// What a `dgpp-serve` launch says, from its `--config` JSON (if readable)
+/// and its command-line overrides (`--port`, `--bind-host`, `--model`,
+/// `--model-alias`, `--checkpoint-dir`, `--rank`, `--memory-plan`).
+#[derive(Debug, Default, PartialEq)]
+struct DgppLaunch {
+    rank: Option<i64>,
+    memory_plan: bool,
+    has_config: bool,
+    host: Option<String>,
+    port: Option<u16>,
+    model: Option<String>,
+    model_alias: Option<String>,
+    checkpoint_dir: Option<String>,
+}
+
+impl DgppLaunch {
+    /// Only rank 0 (default when `--rank` is omitted) serves the OpenAI HTTP
+    /// API and `/metrics/prometheus`; `--memory-plan` exits after planning.
+    fn serves_http(&self) -> bool {
+        !self.memory_plan && self.rank.unwrap_or(0) == 0
+    }
+
+    /// The primary endpoint and any fallback endpoints to probe. When `--port`
+    /// is explicit or `--config` is readable, only that port is probed. When
+    /// `--config` is unreadable (for instance under systemd `ProtectHome=true`
+    /// when the config lives under `/home`), probe DGPP's cluster defaults
+    /// (`8000` from shipped templates, `18080` from `.env.example`, and `8080`
+    /// binary default).
+    fn endpoints(&self) -> (String, Vec<String>) {
+        let on = |port| llamacpp_endpoint(self.host.as_deref(), port);
+        if let Some(port) = self.port {
+            return (on(port), Vec::new());
+        }
+        let ports: [u16; 3] = if self.has_config {
+            [8000, 18080, super::dgpp::DEFAULT_PORT]
+        } else {
+            [super::dgpp::DEFAULT_PORT, 8000, 18080]
+        };
+        (on(ports[0]), ports[1..].iter().copied().map(on).collect())
+    }
+
+    fn served_model(&self) -> Option<String> {
+        if let Some(alias) = self.model_alias.as_deref().filter(|s| !s.is_empty()) {
+            return Some(alias.to_string());
+        }
+        if let Some(model) = self.model.as_deref().filter(|s| !s.is_empty()) {
+            return Some(model.to_string());
+        }
+        let dir = self.checkpoint_dir.as_deref()?.trim_end_matches('/');
+        dir.rsplit('/').next().map(str::to_string)
+    }
+
+    fn hf_repo(&self) -> Option<String> {
+        if let Some(model) = self
+            .model
+            .as_deref()
+            .filter(|m| !m.starts_with(['/', '.', '~']) && m.matches('/').count() == 1)
+        {
+            return Some(model.to_string());
+        }
+        let dir = self.checkpoint_dir.as_deref()?;
+        let normalized = super::model_info::normalize_model_id(dir);
+        (!normalized.starts_with(['/', '.', '~']) && normalized.matches('/').count() == 1)
+            .then_some(normalized)
+    }
+}
+
+/// Read a `dgpp-serve` launch off a command's words, loading `--config` first
+/// so CLI flags given before or after it override what the config set (as
+/// `dgpp_serve.cpp` does). Returns `None` if `args` does not name `dgpp-serve`.
+fn dgpp_launch<S: AsRef<str>>(
+    args: &[S],
+    read_config: impl Fn(&str) -> Option<String>,
+) -> Option<DgppLaunch> {
+    let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+    let pos = args.iter().position(|arg| is_dgpp_serve_program(arg))?;
+    let args = &args[pos + 1..];
+
+    let mut launch = DgppLaunch::default();
+    let mut config_path: Option<&str> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        let (flag, inline) = match args[i].split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (args[i], None),
+        };
+        if flag == "--config" {
+            if let Some(path) = inline.or_else(|| args.get(i + 1).copied()) {
+                config_path = Some(path);
+                launch.has_config = true;
+            }
+            i += if inline.is_some() { 1 } else { 2 };
+        } else {
+            i += 1;
+        }
+    }
+
+    if let Some(raw) = config_path.and_then(&read_config) {
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(model) = json.get("model").and_then(serde_json::Value::as_str) {
+                launch.model = Some(model.to_string());
+            }
+            if let Some(bind) = json
+                .pointer("/http/bind_host")
+                .and_then(serde_json::Value::as_str)
+            {
+                launch.host = Some(bind.to_string());
+            }
+            let port = json
+                .pointer("/http/port")
+                .and_then(serde_json::Value::as_u64)
+                .or_else(|| {
+                    json.pointer("/ports/http")
+                        .and_then(serde_json::Value::as_u64)
+                })
+                .and_then(|p| u16::try_from(p).ok())
+                .filter(|&p| p > 0);
+            if let Some(port) = port {
+                launch.port = Some(port);
+            }
+            if let Some(alias) = json
+                .pointer("/engine/model_alias")
+                .and_then(serde_json::Value::as_str)
+            {
+                launch.model_alias = Some(alias.to_string());
+            }
+        }
+    }
+
+    let mut i = 0;
+    while i < args.len() {
+        let (flag, inline) = match args[i].split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (args[i], None),
+        };
+        let next = args.get(i + 1).copied();
+        let value = inline.or(next);
+        match flag {
+            "--memory-plan" => {
+                launch.memory_plan = true;
+                i += 1;
+                continue;
+            }
+            "--rank" => launch.rank = value.and_then(|v| v.parse().ok()),
+            "--port" => launch.port = value.and_then(|v| v.parse().ok()),
+            "--bind-host" => launch.host = value.map(str::to_string),
+            "--model" => launch.model = value.map(str::to_string),
+            "--model-alias" => launch.model_alias = value.map(str::to_string),
+            "--checkpoint-dir" => launch.checkpoint_dir = value.map(str::to_string),
+            _ => {
+                i += 1;
+                continue;
+            }
+        }
+        i += if inline.is_some() { 1 } else { 2 };
+    }
+
+    Some(launch)
+}
+
+/// Read a DGPP `--config` file on the host (bounded to 1 MiB), resolving a
+/// relative path against `/proc/<pid>/cwd` on Linux.
+#[cfg(target_os = "linux")]
+fn read_dgpp_config(pid: u32, path: &str) -> Option<String> {
+    use std::io::Read;
+    const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+    let candidate = std::path::Path::new(path);
+    let resolved = if candidate.is_relative() {
+        std::fs::read_link(format!("/proc/{pid}/cwd"))
+            .ok()?
+            .join(candidate)
+    } else {
+        candidate.to_path_buf()
+    };
+    let file = std::fs::File::open(resolved).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_CONFIG_BYTES {
+        return None;
+    }
+    let mut buf = String::new();
+    file.take(MAX_CONFIG_BYTES).read_to_string(&mut buf).ok()?;
+    Some(buf)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_dgpp_config(_pid: u32, _path: &str) -> Option<String> {
+    None
+}
+
 /// The port a containerized TensorFold server listens on inside its
 /// container: that of the serve launch on the container's command, else of
 /// the first of its processes that serves on a port its launch names
@@ -2318,6 +2556,27 @@ fn engines_from_processes(
                 (
                     endpoint,
                     Vec::new(),
+                    launch.served_model(),
+                    launch.hf_repo(),
+                )
+            }
+            EngineType::Dgpp => {
+                let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
+                let Some(launch) = dgpp_launch(&args, |path| read_dgpp_config(pid, path)) else {
+                    continue;
+                };
+                if !launch.serves_http() {
+                    tracing::debug!(
+                        "dgpp-serve (pid {pid}) does not serve HTTP (rank={:?}, memory_plan={}); skipping",
+                        launch.rank,
+                        launch.memory_plan,
+                    );
+                    continue;
+                }
+                let (endpoint, fallback_endpoints) = launch.endpoints();
+                (
+                    endpoint,
+                    fallback_endpoints,
                     launch.served_model(),
                     launch.hf_repo(),
                 )
@@ -2861,7 +3120,8 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             | EngineType::Infernix
             | EngineType::Basalt
             | EngineType::TensorRtLlm
-            | EngineType::TensorFold => Vec::new(),
+            | EngineType::TensorFold
+            | EngineType::Dgpp => Vec::new(),
         };
         let env_var = |name: &str| env_var_in(env.iter().map(|e| e.as_bytes()), name);
 
@@ -3153,6 +3413,9 @@ async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
         // By the `Server: TensorFold` header every answer carries, a parked
         // engine's 503 too (`tensorfold::identify`).
         EngineType::TensorFold => super::tensorfold::identify(http).await,
+        // By a `/health` that says `ok` and a model `/v1/models` lists as
+        // owned by `dgpp` (`dgpp::identify`).
+        EngineType::Dgpp => super::dgpp::identify(http).await,
     }
 }
 
@@ -7665,5 +7928,178 @@ mod tests {
         let http = EngineHttp::new(reqwest::Client::new(), llama.url.clone(), None);
         assert!(probe_engine(&http, &EngineType::LlamaCpp).await);
         assert!(!probe_engine(&http, &EngineType::TensorFold).await);
+    }
+
+    #[test]
+    fn dgpp_process_detection_reads_config_overrides_and_skips_peer_ranks() {
+        let config_json = r#"{
+            "model": "example-org/example-model",
+            "http": { "bind_host": "0.0.0.0", "port": 8000 },
+            "ports": { "http": 18080 },
+            "engine": { "model_alias": "example-alias" }
+        }"#;
+
+        let rank0 = to_args(&[
+            "/home/user/dgpp/build-release/dgpp-serve",
+            "--config",
+            "/tmp/cluster.resolved.json",
+            "--rank",
+            "0",
+        ]);
+        let launch = dgpp_launch(
+            &[
+                "/home/user/dgpp/build-release/dgpp-serve",
+                "--config",
+                "/tmp/cluster.resolved.json",
+                "--rank",
+                "0",
+            ],
+            |_| Some(config_json.to_string()),
+        )
+        .unwrap();
+        assert!(launch.serves_http());
+        assert_eq!(
+            launch.endpoints(),
+            ("http://localhost:8000".to_string(), Vec::new())
+        );
+        assert_eq!(launch.served_model().as_deref(), Some("example-alias"));
+        assert_eq!(
+            launch.hf_repo().as_deref(),
+            Some("example-org/example-model")
+        );
+        assert_eq!(engine_of_process(&rank0), Some(EngineType::Dgpp));
+
+        // When --config is present but unreadable (e.g. systemd ProtectHome=true),
+        // fall back across DGPP's cluster/env/binary default ports.
+        let unreadable_config = dgpp_launch(
+            &[
+                "dgpp-serve",
+                "--config",
+                "/home/user/dgpp/cluster.resolved.json",
+                "--rank",
+                "0",
+            ],
+            |_| None,
+        )
+        .unwrap();
+        assert_eq!(
+            unreadable_config.endpoints(),
+            (
+                "http://localhost:8000".to_string(),
+                vec![
+                    "http://localhost:18080".to_string(),
+                    "http://localhost:8080".to_string(),
+                ]
+            )
+        );
+
+        // CLI --port and --model-alias override --config.
+        let override_launch = dgpp_launch(
+            &[
+                "dgpp-serve",
+                "--config",
+                "/tmp/cluster.resolved.json",
+                "--port=9090",
+                "--model-alias",
+                "custom-alias",
+            ],
+            |_| Some(config_json.to_string()),
+        )
+        .unwrap();
+        assert_eq!(
+            override_launch.endpoints(),
+            ("http://localhost:9090".to_string(), Vec::new())
+        );
+        assert_eq!(
+            override_launch.served_model().as_deref(),
+            Some("custom-alias")
+        );
+
+        // Peer rank (> 0) and --memory-plan do not serve HTTP.
+        let rank1 = dgpp_launch(
+            &[
+                "dgpp-serve",
+                "--config",
+                "/tmp/cluster.resolved.json",
+                "--rank",
+                "1",
+            ],
+            |_| Some(config_json.to_string()),
+        )
+        .unwrap();
+        assert!(!rank1.serves_http());
+
+        let memory_plan = dgpp_launch(
+            &["dgpp-serve", "--model", "org/model", "--memory-plan"],
+            |_| None,
+        )
+        .unwrap();
+        assert!(!memory_plan.serves_http());
+
+        // Without --port or --config, defaults to 8080 with cluster ports as fallbacks.
+        let default_launch =
+            dgpp_launch(&["dgpp-serve", "--model", "org/model"], |_| None).unwrap();
+        assert_eq!(
+            default_launch.endpoints(),
+            (
+                "http://localhost:8080".to_string(),
+                vec![
+                    "http://localhost:8000".to_string(),
+                    "http://localhost:18080".to_string(),
+                ]
+            )
+        );
+        assert_eq!(default_launch.served_model().as_deref(), Some("org/model"));
+        assert_eq!(default_launch.hf_repo().as_deref(), Some("org/model"));
+    }
+
+    #[test]
+    fn dgpp_container_classification_and_probe_matching() {
+        assert_eq!(
+            classify_container(&[], "custom/base:latest", "dgpp-serve --port 8000"),
+            Some(ContainerClass {
+                engine_type: EngineType::Dgpp,
+                strong_signal: true,
+            })
+        );
+        assert_eq!(
+            classify_container(
+                &["/dgpp-node0".to_string()],
+                "ubuntu:24.04",
+                "sleep infinity"
+            ),
+            Some(ContainerClass {
+                engine_type: EngineType::Dgpp,
+                strong_signal: false,
+            })
+        );
+        assert!(runs_engine(
+            "/opt/dgpp/dgpp-serve --config /etc/dgpp/cluster.json --rank 0",
+            &EngineType::Dgpp
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_dgpp_probe_requires_dgpp_owned_by() {
+        use super::super::test_server::TestServer;
+        let dgpp_health = include_str!("fixtures/dgpp_health.json");
+        let dgpp_models = include_str!("fixtures/dgpp_v1_models.json");
+        let server = TestServer::start(move |req| match req.path.as_str() {
+            "/health" => (200, dgpp_health.to_string()),
+            "/v1/models" => (200, dgpp_models.to_string()),
+            _ => (404, String::new()),
+        })
+        .await;
+        let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
+        assert!(probe_engine(&http, &EngineType::Dgpp).await);
+        for other in [
+            EngineType::Infernix,
+            EngineType::Hibana,
+            EngineType::Basalt,
+            EngineType::TensorRtLlm,
+            EngineType::TensorFold,
+        ] {
+            assert!(!probe_engine(&http, &other).await, "{other:?}");
+        }
     }
 }

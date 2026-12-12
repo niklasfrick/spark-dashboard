@@ -138,7 +138,8 @@ struct RunArgs {
     demo: bool,
 
     /// Manually specify engine type: vllm, sglang, llamacpp, infernix, hibana,
-    /// basalt, tensorrt-llm, tensorfold or ollama (use with --engine-url).
+    /// basalt, tensorrt-llm, tensorfold, dgpp or ollama (use with
+    /// --engine-url).
     ///
     /// llama.cpp's llama-server is also accepted as llama.cpp or llama-cpp.
     /// It serves metrics only when started with --metrics; without it the
@@ -175,6 +176,11 @@ struct RunArgs {
     /// started on --port 0 (the children of the router and of tensorfold
     /// start, chat and benchmark, in a container too), a --unix-socket or a
     /// port set in --config is not detected: name it here.
+    ///
+    /// dgpp is DGPP's dgpp-serve (rank 0). Its metrics are always on at
+    /// /metrics/prometheus. Launches with --config have their port and model
+    /// read from the resolved cluster JSON when readable; peer ranks
+    /// (--rank > 0) serve no OpenAI API and are ignored.
     ///
     /// Ollama has no metric panels: it exposes no server-side metrics, so the
     /// dashboard shows only whether its server is up and which models it has
@@ -273,6 +279,7 @@ fn engine_overrides(args: &RunArgs, api_keys: &ApiKeyResolver) -> Vec<EngineOver
                 "basalt" => EngineType::Basalt,
                 "tensorrt-llm" | "tensorrtllm" | "trtllm" | "trt-llm" => EngineType::TensorRtLlm,
                 "tensorfold" => EngineType::TensorFold,
+                "dgpp" => EngineType::Dgpp,
                 unknown => {
                     tracing::warn!("Unknown engine type '{}', ignoring override", unknown);
                     return None;
@@ -662,5 +669,15 @@ mod tests {
         assert_eq!(count(&["--demo", "--simulate-gpus", "3"]), 3);
         assert_eq!(count(&["--simulate-gpus", "1"]), 1);
         assert_eq!(count(&[]), 0);
+    }
+
+    #[test]
+    fn engine_overrides_recognizes_dgpp() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let args = parse(&["--engine", "dgpp", "--engine-url", "http://127.0.0.1:8000"]);
+        let overrides = engine_overrides(&args, &ApiKeyResolver::default());
+        assert_eq!(overrides.len(), 1);
+        assert_eq!(overrides[0].engine_type, EngineType::Dgpp);
+        assert_eq!(overrides[0].endpoint, "http://127.0.0.1:8000");
     }
 }

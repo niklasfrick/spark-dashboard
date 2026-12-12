@@ -3,6 +3,7 @@ mod common;
 mod cumulative;
 pub mod demo;
 pub mod detector;
+pub mod dgpp;
 mod finished_rates;
 pub mod hibana;
 pub mod histogram;
@@ -48,6 +49,8 @@ pub enum EngineType {
     TensorRtLlm,
     /// TensorFold's `tensorfold-native serve`.
     TensorFold,
+    /// DGPP's `dgpp-serve`.
+    Dgpp,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
@@ -68,6 +71,7 @@ impl std::fmt::Display for EngineType {
             EngineType::Basalt => write!(f, "Basalt"),
             EngineType::TensorRtLlm => write!(f, "TensorRT-LLM"),
             EngineType::TensorFold => write!(f, "TensorFold"),
+            EngineType::Dgpp => write!(f, "DGPP"),
         }
     }
 }
@@ -1128,6 +1132,9 @@ pub fn create_adapter(
         EngineType::TensorFold => Box::new(
             tensorfold::TensorFoldAdapter::new(client, endpoint, model_hint, api_key)
                 .with_hf_repo(hf_repo),
+        ),
+        EngineType::Dgpp => Box::new(
+            dgpp::DgppAdapter::new(client, endpoint, model_hint, api_key).with_hf_repo(hf_repo),
         ),
     }
 }
@@ -2383,6 +2390,7 @@ mod tests {
             EngineType::Basalt,
             EngineType::TensorRtLlm,
             EngineType::TensorFold,
+            EngineType::Dgpp,
         ] {
             let adapter = create_adapter(
                 engine_type.clone(),
