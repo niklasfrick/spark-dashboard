@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::metrics::GpuMetrics;
 
 #[cfg(target_os = "linux")]
@@ -65,6 +67,32 @@ fn power_limit_watts(nvml_limit_mw: Option<u32>, name: Option<&str>) -> Option<f
     }
 }
 
+/// The highest draw each GPU has reported, keyed by GPU index.
+///
+/// A GPU with no power limit and no known rating has no full scale for its
+/// power gauge. Its peak is the next best: the collector owns it for the life
+/// of the process, so it only grows, and a page reload or a page switch never
+/// resets it the way a scale taken from the browser's own history did.
+#[derive(Default)]
+pub struct PowerPeaks(HashMap<u32, f64>);
+
+impl PowerPeaks {
+    /// Records each GPU's draw and sends its peak with the GPUs that have no
+    /// power limit. A known limit always wins, and a zero peak is no scale.
+    pub fn observe(&mut self, gpus: &mut [GpuMetrics]) {
+        for gpu in gpus {
+            let (Some(index), Some(watts)) = (gpu.index, gpu.power_watts) else {
+                continue;
+            };
+            let peak = self.0.entry(index).or_insert(watts);
+            *peak = peak.max(watts);
+            if gpu.power_limit_watts.is_none() && *peak > 0.0 {
+                gpu.power_peak_watts = Some(*peak);
+            }
+        }
+    }
+}
+
 /// NVML's PCIe throughput counters, from KB/s to bytes per second.
 ///
 /// The two directions are one reading: if either is unsupported the pair is
@@ -102,6 +130,7 @@ pub fn empty_gpu_metrics() -> GpuMetrics {
         temperature_celsius: None,
         power_watts: None,
         power_limit_watts: None,
+        power_peak_watts: None,
         clock_graphics_mhz: None,
         clock_sm_mhz: None,
         clock_memory_mhz: None,
@@ -203,6 +232,7 @@ fn collect_gpu_metrics_for_device(index: u32, device: &nvml_wrapper::Device) -> 
         temperature_celsius,
         power_watts,
         power_limit_watts,
+        power_peak_watts: None,
         clock_graphics_mhz,
         clock_sm_mhz,
         clock_memory_mhz,
@@ -284,6 +314,7 @@ pub fn collect_gpu_metrics() -> GpuMetrics {
         temperature_celsius: None,
         power_watts: None,
         power_limit_watts: None,
+        power_peak_watts: None,
         clock_graphics_mhz: None,
         clock_sm_mhz: None,
         clock_memory_mhz: None,
