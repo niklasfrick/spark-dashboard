@@ -405,6 +405,61 @@ mod tests {
         }
     }
 
+    mod power_peak_tests {
+        use super::*;
+
+        fn gpu(index: u32, watts: f64, limit: Option<f64>) -> GpuMetrics {
+            GpuMetrics {
+                index: Some(index),
+                power_watts: Some(watts),
+                power_limit_watts: limit,
+                ..empty_gpu_metrics()
+            }
+        }
+
+        /// One collection tick: the peak each GPU is sent with.
+        fn tick(peaks: &mut PowerPeaks, mut gpus: Vec<GpuMetrics>) -> Vec<Option<f64>> {
+            peaks.observe(&mut gpus);
+            gpus.iter().map(|gpu| gpu.power_peak_watts).collect()
+        }
+
+        #[test]
+        fn grows_with_the_draw_and_never_shrinks() {
+            let mut peaks = PowerPeaks::default();
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 9.0, None)]), [Some(9.0)]);
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 60.0, None)]), [Some(60.0)]);
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 9.0, None)]), [Some(60.0)]);
+        }
+
+        #[test]
+        fn is_kept_per_gpu() {
+            let mut peaks = PowerPeaks::default();
+            tick(&mut peaks, vec![gpu(0, 80.0, None), gpu(1, 20.0, None)]);
+            assert_eq!(
+                tick(&mut peaks, vec![gpu(0, 10.0, None), gpu(1, 10.0, None)]),
+                [Some(80.0), Some(20.0)]
+            );
+        }
+
+        #[test]
+        fn is_unused_when_the_gpu_has_a_power_limit() {
+            let mut peaks = PowerPeaks::default();
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 300.0, Some(450.0))]), [None]);
+        }
+
+        #[test]
+        fn is_none_until_the_gpu_has_drawn_power() {
+            // A zero peak is no full scale: the gauge would divide by it.
+            let mut peaks = PowerPeaks::default();
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 0.0, None)]), [None]);
+            let no_reading = GpuMetrics {
+                power_watts: None,
+                ..gpu(1, 0.0, None)
+            };
+            assert_eq!(tick(&mut peaks, vec![no_reading]), [None]);
+        }
+    }
+
     #[cfg(not(target_os = "linux"))]
     mod non_linux_tests {
         use super::*;
