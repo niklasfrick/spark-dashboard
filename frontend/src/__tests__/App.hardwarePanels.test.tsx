@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
 import {
@@ -618,5 +618,71 @@ describe('the GPU PCIe panel', () => {
     expect(within(pinned).getByTestId('chart-series-RX')).toHaveAttribute('data-values', `${3 * MIB}`)
     expect(within(pinned).getByTestId('chart-series-TX')).toHaveAttribute('data-values', `${4 * MIB}`)
     expect(within(pinned).getByText('GPU 1')).toBeInTheDocument()
+  })
+})
+
+describe('the GPU power gauge', () => {
+  // The socket renders its first snapshot at once and batches the rest onto a
+  // two-second flush, so every snapshot after the first needs the clock moved.
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function openPowerPanel() {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'power', type: 'gpu-power', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+    render(<App />)
+    await act(() => configurationResponse(fetchMock))
+    await act(async () => {})
+  }
+
+  function receiveLater(snapshot: MetricsSnapshot) {
+    receive(snapshot)
+    act(() => void vi.advanceTimersByTime(2000))
+  }
+
+  /** The share of the gauge's arc that is drawn, from 0 to 1. */
+  function powerGaugeFill(): number {
+    const arc = within(region('GPU Power')).getByTestId('arc-value')
+    const length = Number.parseFloat(arc.getAttribute('stroke-dasharray')!)
+    return 1 - Number.parseFloat(arc.getAttribute('stroke-dashoffset')!) / length
+  }
+
+  const gb10 = (power_watts: number) =>
+    makeGpu(0, { name: 'NVIDIA GB10', power_watts, power_limit_watts: 120 })
+
+  it('fills against the power limit, so the same draw reads the same after a spike', async () => {
+    await openPowerPanel()
+
+    receive(makeSnapshot(1000, [gb10(60)]))
+    expect(powerGaugeFill()).toBeCloseTo(0.5)
+
+    receiveLater(makeSnapshot(2000, [gb10(110)]))
+    expect(powerGaugeFill()).toBeCloseTo(110 / 120)
+
+    receiveLater(makeSnapshot(3000, [gb10(60)]))
+    expect(powerGaugeFill()).toBeCloseTo(0.5)
+  })
+
+  it('shows the draw without a gauge when the GPU reports no power limit', async () => {
+    // A gauge needs a fixed full scale. Scaling by the highest draw seen made
+    // the same 9 W read nearly full on a fresh page and nearly empty while a
+    // spike was still in the chart window.
+    await openPowerPanel()
+
+    receive(makeSnapshot(1000, [makeGpu(0, { power_watts: 9.16, power_limit_watts: null })]))
+    receiveLater(makeSnapshot(2000, [makeGpu(0, { power_watts: 60, power_limit_watts: null })]))
+    receiveLater(makeSnapshot(3000, [makeGpu(0, { power_watts: 9.16, power_limit_watts: null })]))
+
+    const panel = region('GPU Power')
+    expect(within(panel).queryByTestId('arc-value')).not.toBeInTheDocument()
+    expect(within(panel).getByText('9 W')).toBeInTheDocument()
   })
 })
