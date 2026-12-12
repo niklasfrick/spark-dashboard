@@ -35,7 +35,8 @@ pub fn nvml_optional<T>(result: Result<T, NvmlError>) -> Option<T> {
 /// returns `NotSupported` (nvidia-smi shows `Pwr:Usage/Cap` as `"4W / N/A"`), so
 /// we fall through to the enforced/default/constraint limits. Some discrete GPUs
 /// or future firmware expose a cap through one of these even when the primary
-/// query is unsupported. Returns `None` when no source reports a usable limit.
+/// query is unsupported. Returns `None` when no source reports a usable limit,
+/// which on the GB10 is every source.
 #[cfg(target_os = "linux")]
 fn resolve_power_limit_mw(device: &nvml_wrapper::Device) -> Option<u32> {
     nvml_optional(device.power_management_limit())
@@ -43,6 +44,25 @@ fn resolve_power_limit_mw(device: &nvml_wrapper::Device) -> Option<u32> {
         .or_else(|| nvml_optional(device.power_management_limit_default()))
         .or_else(|| nvml_optional(device.power_management_limit_constraints()).map(|c| c.max_limit))
         .filter(|&mw| mw > 0)
+}
+
+/// The GPU's power limit in watts: the limit NVML reads, else the stated
+/// maximum of a GPU whose NVML reports none.
+///
+/// NVIDIA states the GB10's GPU draws at most 120 W, and NVML's power reading
+/// there is the GPU's alone, so 120 W is that reading's full scale. The 140 W
+/// GB10 TDP covers the CPU too.
+/// <https://forums.developer.nvidia.com/t/352253>
+///
+/// Platform-neutral so the policy is tested everywhere, though only the Linux
+/// collector calls it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn power_limit_watts(nvml_limit_mw: Option<u32>, name: Option<&str>) -> Option<f64> {
+    match (nvml_limit_mw, name) {
+        (Some(mw), _) => Some(f64::from(mw) / 1000.0),
+        (None, Some("NVIDIA GB10")) => Some(120.0),
+        (None, _) => None,
+    }
 }
 
 /// NVML's PCIe throughput counters, from KB/s to bytes per second.
@@ -150,7 +170,7 @@ fn collect_gpu_metrics_for_device(index: u32, device: &nvml_wrapper::Device) -> 
 
     // NVML returns milliwatts, convert to watts as f64
     let power_watts = nvml_optional(device.power_usage()).map(|mw| mw as f64 / 1000.0);
-    let power_limit_watts = resolve_power_limit_mw(device).map(|mw| mw as f64 / 1000.0);
+    let power_limit_watts = power_limit_watts(resolve_power_limit_mw(device), name.as_deref());
 
     // Each clock query wrapped individually -- memory clock may be N/A on some GPUs
     let clock_graphics_mhz =
