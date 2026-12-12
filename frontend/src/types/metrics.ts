@@ -99,6 +99,7 @@ export type EngineType =
   | 'Basalt'
   | 'TensorRtLlm'
   | 'TensorFold'
+  | 'Dgpp'
 
 export type DeploymentMode = 'Docker' | 'Native'
 

@@ -194,6 +194,14 @@ describe('engineDisplayName and engineIconPath', () => {
       'Hibana localhost:30007',
     )
   })
+
+  it('names a DGPP engine, points at its own icon and asks for its key', () => {
+    const engine = { engine_type: 'Dgpp', endpoint: 'http://localhost:8000' } as const
+    expect(engineDisplayName('Dgpp')).toBe('DGPP')
+    expect(engineIconPath('Dgpp')).toBe('/icons/dgpp.svg')
+    expect(engineDescription(engine)).toBe('DGPP localhost:8000')
+    expect(metricsRefusedMessage(engine)).toContain('DGPP localhost:8000')
+  })
 })
 
 describe('engineModelLabel', () => {

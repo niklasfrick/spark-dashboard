@@ -187,6 +187,7 @@ export function engineDisplayName(engineType: EngineType): string {
     Basalt: 'Basalt',
     TensorRtLlm: 'TensorRT-LLM',
     TensorFold: 'TensorFold',
+    Dgpp: 'DGPP',
   }
   return names[engineType]
 }
@@ -204,6 +205,7 @@ export function engineIconPath(engineType: EngineType): string {
     Basalt: '/icons/basalt.svg',
     TensorRtLlm: '/icons/tensorrt-llm.svg',
     TensorFold: '/icons/tensorfold.svg',
+    Dgpp: '/icons/dgpp.svg',
   }
   return icons[engineType]
 }
