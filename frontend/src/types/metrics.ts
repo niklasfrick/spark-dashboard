@@ -35,6 +35,10 @@ export interface GpuMetrics {
   temperature_celsius: number | null
   power_watts: number | null
   power_limit_watts: number | null
+  /** The highest draw the server has seen from this GPU since it started: the
+   *  power gauge's full scale when no power limit is known. Null when the GPU
+   *  has a limit or has not drawn power yet. */
+  power_peak_watts?: number | null
   clock_graphics_mhz: number | null
   clock_sm_mhz: number | null
   clock_memory_mhz: number | null

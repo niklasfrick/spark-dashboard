@@ -671,15 +671,34 @@ describe('the GPU power gauge', () => {
     expect(powerGaugeFill()).toBeCloseTo(0.5)
   })
 
-  it('shows the draw without a gauge when the GPU reports no power limit', async () => {
-    // A gauge needs a fixed full scale. Scaling by the highest draw seen made
-    // the same 9 W read nearly full on a fresh page and nearly empty while a
-    // spike was still in the chart window.
+  // A GPU with no power limit, as the collector sends it: the highest draw it
+  // has seen from this GPU since the server started rides along as the peak.
+  const unrated = (power_watts: number, power_peak_watts: number | null) =>
+    makeGpu(0, { power_watts, power_limit_watts: null, power_peak_watts })
+
+  it('fills against the server-side peak when the GPU reports no power limit', async () => {
+    // The scale used to be the peak of this page's own chart window, so the
+    // same 9 W read nearly full on a fresh page and nearly empty while a spike
+    // was still in the window. A fresh page now opens on the server's peak.
     await openPowerPanel()
 
-    receive(makeSnapshot(1000, [makeGpu(0, { power_watts: 9.16, power_limit_watts: null })]))
-    receiveLater(makeSnapshot(2000, [makeGpu(0, { power_watts: 60, power_limit_watts: null })]))
-    receiveLater(makeSnapshot(3000, [makeGpu(0, { power_watts: 9.16, power_limit_watts: null })]))
+    receive(makeSnapshot(1000, [unrated(40, 80)]))
+    expect(powerGaugeFill()).toBeCloseTo(0.5)
+
+    receiveLater(makeSnapshot(2000, [unrated(80, 80)]))
+    expect(powerGaugeFill()).toBeCloseTo(1)
+
+    receiveLater(makeSnapshot(3000, [unrated(40, 80)]))
+    expect(powerGaugeFill()).toBeCloseTo(0.5)
+    expect(within(region('GPU Power')).getByText(/80 W peak/)).toBeInTheDocument()
+  })
+
+  it('shows the draw without a gauge before the GPU has a peak to scale by', async () => {
+    await openPowerPanel()
+
+    receive(makeSnapshot(1000, [unrated(9.16, null)]))
+    receiveLater(makeSnapshot(2000, [unrated(60, null)]))
+    receiveLater(makeSnapshot(3000, [unrated(9.16, null)]))
 
     const panel = region('GPU Power')
     expect(within(panel).queryByTestId('arc-value')).not.toBeInTheDocument()
