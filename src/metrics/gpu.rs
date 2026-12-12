@@ -352,6 +352,39 @@ mod tests {
         }
     }
 
+    mod power_limit_tests {
+        use super::*;
+
+        #[test]
+        fn reports_the_limit_nvml_reads_in_watts() {
+            assert_eq!(
+                power_limit_watts(Some(450_000), Some("NVIDIA GeForce RTX 4090")),
+                Some(450.0)
+            );
+        }
+
+        #[test]
+        fn a_gb10_reports_its_rated_120_w_when_nvml_has_no_limit() {
+            // The DGX Spark answers every NVML power-limit query with
+            // NotSupported, so the gauge had no fixed scale to fill against.
+            assert_eq!(power_limit_watts(None, Some("NVIDIA GB10")), Some(120.0));
+        }
+
+        #[test]
+        fn a_limit_nvml_does_read_wins_over_the_rating() {
+            assert_eq!(
+                power_limit_watts(Some(100_000), Some("NVIDIA GB10")),
+                Some(100.0)
+            );
+        }
+
+        #[test]
+        fn an_unrated_gpu_with_no_nvml_limit_has_none() {
+            assert_eq!(power_limit_watts(None, Some("NVIDIA Unknown")), None);
+            assert_eq!(power_limit_watts(None, None), None);
+        }
+    }
+
     #[cfg(not(target_os = "linux"))]
     mod non_linux_tests {
         use super::*;
