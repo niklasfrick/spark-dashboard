@@ -46,10 +46,8 @@ export function GpuPowerPanel({ panel }: PanelContentProps) {
   }
 
   const percent = (gpu.power_watts / fullScale) * 100
-  // A GPU at its own peak is at no limit, so only a real limit gets the
-  // warning colours.
   const byPeak = gpu.power_limit_watts === null
-  const thresholds = byPeak ? undefined : THRESHOLDS.gpuPower
+  const thresholds = THRESHOLDS.gpuPower
   const gaugeLabel = byPeak ? `${label} · ${Math.round(fullScale)} W peak` : label
 
   return (

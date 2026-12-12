@@ -8,6 +8,7 @@ import {
 } from '../test/configurationServer'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
+import { NVIDIA_THEME } from '../lib/theme'
 import type { GpuEventData, GpuMetrics, MetricsSnapshot } from '../types/metrics'
 
 // The hardware panels through the application seam (#80): real routing, real
@@ -691,6 +692,21 @@ describe('the GPU power gauge', () => {
     receiveLater(makeSnapshot(3000, [unrated(40, 80)]))
     expect(powerGaugeFill()).toBeCloseTo(0.5)
     expect(within(region('GPU Power')).getByText(/80 W peak/)).toBeInTheDocument()
+  })
+
+  it('colours the peak-scaled gauge with the same warnings as the limit scale', async () => {
+    const arcColor = () => within(region('GPU Power')).getByTestId('arc-value').getAttribute('stroke')
+
+    await openPowerPanel()
+    receive(makeSnapshot(1000, [gb10(115)]))
+    const limitDanger = arcColor()
+    expect(limitDanger).toBe(NVIDIA_THEME.critical)
+
+    receiveLater(makeSnapshot(2000, [unrated(76, 80)]))
+    expect(arcColor()).toBe(limitDanger)
+
+    receiveLater(makeSnapshot(3000, [unrated(40, 80)]))
+    expect(arcColor()).toBe(NVIDIA_THEME.accent)
   })
 
   it('shows the draw without a gauge before the GPU has a peak to scale by', async () => {
