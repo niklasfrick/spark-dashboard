@@ -23,11 +23,21 @@ import type { GpuMetrics, MetricsSnapshot } from '../types/metrics'
 substituteWebSocket()
 
 vi.mock('@/components/charts/TimeSeriesChart', () => ({
-  TimeSeriesChart: (props: { data?: Array<{ value: number }> }) => (
-    // Values live in an attribute, not text, so text assertions only ever match
-    // what the panels themselves render.
-    <div data-testid="chart" data-values={props.data?.map((p) => p.value).join(',')} />
-  ),
+  TimeSeriesChart: (props: { data?: Array<{ timestamp: number; value: number }> }) => {
+    // The store serves 60 rows from the first snapshot on, so the spec reads
+    // the row count, the live edge and the first row's stamp — not every
+    // value. It lives in attributes, not text, so text assertions only ever
+    // match what the panels themselves render.
+    const rows = props.data ?? []
+    return (
+      <div
+        data-testid="chart"
+        data-rows={String(rows.length)}
+        data-last={String(rows.at(-1)?.value ?? '')}
+        data-first-ts={String(rows[0]?.timestamp ?? '')}
+      />
+    )
+  },
 }))
 
 const GIB = 1_073_741_824
@@ -743,10 +753,10 @@ describe('a panel’s own time window', () => {
     expect(savedPanels(fetchMock).map((panel) => panel.window)).toEqual(['5m', '15m'])
   })
 
-  it('gives two panels on one page charts of different spans', async () => {
-    // Ten minutes of history: the five-minute panel has dropped the first
-    // reading, the fifteen-minute panel still has it. Same series, same page,
-    // different windows.
+  it('gives two panels on one page charts of the same series at different widths', async () => {
+    // The window picks the bucket width, not the retention: both panels read
+    // the same 60 rows with the same live edge, but a closed slot is stamped
+    // at its own width's boundary, so the two panels' first rows disagree.
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetchMock = serveConfiguration({ document: storedDocument(gpuPanels()) })
     await openPage(fetchMock)
@@ -757,11 +767,12 @@ describe('a panel’s own time window', () => {
       vi.advanceTimersByTime(2000)
     })
 
-    const spans = screen
-      .getAllByTestId('chart')
-      .map((chart) => chart.getAttribute('data-values'))
-
-    expect(spans).toEqual(['22', '11,22'])
+    const [fiveMin, fifteenMin] = screen.getAllByTestId('chart')
+    for (const chart of [fiveMin, fifteenMin]) {
+      expect(chart).toHaveAttribute('data-rows', '60')
+      expect(chart).toHaveAttribute('data-last', '22')
+    }
+    expect(fiveMin.getAttribute('data-first-ts')).not.toBe(fifteenMin.getAttribute('data-first-ts'))
   })
 
   it('is not offered on a panel whose rendering has no window to cover', async () => {

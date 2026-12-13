@@ -351,8 +351,10 @@ describe('a read-only instance', () => {
 })
 
 describe('a page being edited holds still', () => {
-  // The socket renders its first snapshot at once and batches the rest onto a
-  // two-second flush, so every snapshot after the first needs the clock moved.
+  // Snapshots flush into React on receipt, so rendered data never waits for
+  // the clock. Fake timers exist for the watchdogs (stale after 5 s,
+  // silent-socket redial after 15 s): they keep the watchdogs from firing
+  // mid-test, and the tests advance them deterministically.
   beforeEach(() => {
     vi.useFakeTimers()
   })

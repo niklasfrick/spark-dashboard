@@ -2,7 +2,7 @@ import { CircularBuffer } from './circular-buffer'
 import { DEFAULT_TIME_WINDOW } from './dashboard/schema'
 import { aggregateEngineMetrics } from './engineAggregate'
 import { engineKey, gpuIndexOf, snapshotGpus } from './identity'
-import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
+import { TIME_WINDOWS, TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 import type { GpuEventData, InferenceRequestData, MetricsSnapshot } from '@/types/metrics'
 
 export interface DataPoint {
@@ -10,9 +10,38 @@ export interface DataPoint {
   value: number
 }
 
-const BUFFER_CAPACITY = 900 // 15 minutes at 1 sample/sec
 const EVENT_BUFFER_CAPACITY = 100
 const REQUEST_BUFFER_CAPACITY = 50
+
+// The chart's resolution and the accumulator's smoothing constants, moved
+// from TimeSeriesChart: the store owns bucket truth now, and the constants
+// travel with the algorithm they belong to.
+const CHART_POINTS = 60
+const ALPHA_UP = 0.5
+const ALPHA_DOWN = 0.2
+
+/** One chart row's bucket width: the window divided into CHART_POINTS. */
+function bucketMsFor(window: TimeWindow): number {
+  return (TIME_WINDOW_SECONDS[window] * 1000) / CHART_POINTS
+}
+
+/** One series' state at one window width. */
+interface WidthState {
+  /** The open bucket's live value: its own EMA once seeded, a carried
+   *  value between divisions (or across a gap). Never null once state
+   *  exists — state is created on the first non-null value. */
+  acc: number
+  /** Bucket index of the open bucket: floor(ts / bucketMs). */
+  bucket: number
+  /** False while `acc` is a carried value, not this bucket's own EMA. */
+  seeded: boolean
+  /** Closed buckets, oldest first, 60 deep (one slot of headroom: the
+   *  chart draws the newest 59 plus the live edge). */
+  slots: CircularBuffer<DataPoint>
+}
+
+/** All three widths of one series, fed unconditionally at ingest. */
+type SeriesWidths = Record<TimeWindow, WidthState>
 
 type MetricKey =
   | 'gpuUtil'
@@ -82,9 +111,9 @@ export function gpuSeries(metric: GpuSeriesMetric, gpuIndex: number, multiGpu: b
 type EngineMetricsShape = NonNullable<MetricsSnapshot['engines'][number]['metrics']>
 
 /**
- * Every engine series and where its sample comes from on a snapshot. The
- * buffer set is created from this table too, so the series names and the
- * field mapping cannot drift apart.
+ * Every engine series and where its sample comes from on a snapshot.
+ * `pushEngineSamples` folds every entry in at ingest, so the series names
+ * and the field mapping cannot drift apart.
  */
 const ENGINE_SERIES = [
   ['tps', (m) => m.tokens_per_sec],
@@ -132,7 +161,7 @@ export function engineSeries(name: EngineSeriesName, key: string): string {
 }
 
 /**
- * The engine-buffer key of the all-engines aggregate, ingested alongside the
+ * The series key of the all-engines aggregate, ingested alongside the
  * per-engine series so a page configured for all models has history to chart.
  * Cannot collide with `engineKey()`, whose keys always start with the engine
  * type (`Vllm-…`).
@@ -145,22 +174,6 @@ export const EVENTS_SERIES = 'events'
 /** The series key of one engine's request buffer (`requests` alone: all engines). */
 export function requestsSeries(key?: string): string {
   return key ? `requests:${key}` : 'requests'
-}
-
-function createBuffers(): Record<MetricKey, CircularBuffer<DataPoint>> {
-  const buffers = {} as Record<MetricKey, CircularBuffer<DataPoint>>
-  for (const key of SYSTEM_METRIC_KEYS) {
-    buffers[key] = new CircularBuffer<DataPoint>(BUFFER_CAPACITY)
-  }
-  return buffers
-}
-
-function createEngineBuffers(): Record<string, CircularBuffer<DataPoint>> {
-  const buffers: Record<string, CircularBuffer<DataPoint>> = {}
-  for (const [name] of ENGINE_SERIES) {
-    buffers[name] = new CircularBuffer<DataPoint>(BUFFER_CAPACITY)
-  }
-  return buffers
 }
 
 function extractGpuValue(gpu: MetricsSnapshot['gpu'], key: MetricKey): number | null {
@@ -229,26 +242,34 @@ function extractValue(metrics: MetricsSnapshot, key: MetricKey): number | null {
 }
 
 /**
- * The metrics history: every series the dashboard can chart, held in ring
- * buffers outside React, with per-series subscriptions.
+ * The metrics history store: every series the dashboard can chart, held in
+ * ring buffers outside React, with per-series subscriptions.
  *
- * This is the external store behind React's `useSyncExternalStore`. Ingesting
- * a snapshot appends to whichever series carry a value and notifies only those
- * series' subscribers, so a panel subscribed to one series does not re-render
- * when a snapshot changes a different one. The previous shape — one global
- * version counter inside a hook — invalidated every consumer on every flush.
+ * The store owns chart time. Each ingested snapshot advances every series'
+ * accumulator and closes buckets on wall-clock divisions, so a chart's 60
+ * points are *read*, never derived: getChartData returns 59 closed slots
+ * plus the live accumulator, and the slide between divisions is a function
+ * of the newest snapshot's timestamp alone.
  *
- * Series keys are the vocabulary `getChartData` always accepted:
- * system series (`gpuUtil`), per-GPU series (`gpu:<index>:gpuUtil`), engine
- * series (`<engineKey>:tps`), plus `events` and `requests[:<engineKey>]`.
+ * It deliberately does not retain raw sub-bucket samples or project at read
+ * time — the projection that used to live in TimeSeriesChart moved here, and
+ * its semantics (seed, upward-biased EMA, flat gap closes, back-fill) are
+ * unchanged, only earlier.
  *
- * Reads take a `TimeWindow`. The buffers retain the largest window (15 min);
- * the window is purely a read-side filter.
+ * Do not "fix" these back:
+ * - per-series slot timestamps: every closed slot's timestamp is its bucket
+ *   boundary, identical across all series — sumSeries and mergeSeries align
+ *   on it, and per-series stamps (the old "newest raw instant") tear both.
+ * - a read-side projection: there is no raw history left to project.
+ * - a wall-clock tick for the slide: the frame is anchored to the newest
+ *   ingested timestamp alone; a counter drifts under a non-1s poll_interval
+ *   (thoughts/02's lesson).
+ * - "bucket" here means a wall-clock time bin, not a Prometheus histogram
+ *   bucket (lib/slo.ts and friends); inferenceTimeline's timelineAxis
+ *   answers the same-sounding question for bars on purpose differently.
  */
 export class MetricsHistoryStore {
-  private buffers = createBuffers()
-  private gpuBuffers: Record<string, Record<MetricKey, CircularBuffer<DataPoint>>> = {}
-  private engineBuffers: Record<string, Record<string, CircularBuffer<DataPoint>>> = {}
+  private chartStates = new Map<string, SeriesWidths>()
   private eventBuffer = new CircularBuffer<GpuEventData>(EVENT_BUFFER_CAPACITY)
   /** The stored onset of each event still active in the last snapshot. */
   private activeEvents = new Map<string, GpuEventData>()
@@ -261,9 +282,12 @@ export class MetricsHistoryStore {
   private allListeners = new Set<() => void>()
 
   /**
-   * Append one snapshot to every series it carries a value for, then notify
-   * the changed series' subscribers. A snapshot with an already-seen timestamp
-   * is a re-render artifact, not new data, and is ignored.
+   * Fold one snapshot into every series the store charts, then notify the
+   * changed series' subscribers. Every series with state advances on every
+   * snapshot — a null value leaves its accumulator alone but still closes
+   * the open bucket flat — so the live edge rides the newest timestamp. A
+   * snapshot with an already-seen timestamp is a re-render artifact, not new
+   * data, and is ignored.
    */
   ingest(metrics: MetricsSnapshot): void {
     if (metrics.timestamp_ms === this.lastTimestamp) return
@@ -274,25 +298,17 @@ export class MetricsHistoryStore {
     const changed = new Set<string>()
 
     for (const key of SYSTEM_METRIC_KEYS) {
-      const val = extractValue(metrics, key)
-      if (val !== null) {
-        this.buffers[key].push({ timestamp: ts, value: val })
-        changed.add(key)
-      }
+      this.advance(key, ts, extractValue(metrics, key), changed)
     }
 
     for (const gpu of snapshotGpus(metrics)) {
       const gpuKey = String(gpuIndexOf(gpu))
-      if (!this.gpuBuffers[gpuKey]) {
-        this.gpuBuffers[gpuKey] = createBuffers()
-      }
-      const gb = this.gpuBuffers[gpuKey]
       for (const key of GPU_METRIC_KEYS) {
-        const val = extractGpuValue(gpu, key)
-        if (val !== null) {
-          gb[key].push({ timestamp: ts, value: val })
-          changed.add(`gpu:${gpuKey}:${key}`)
-        }
+        // Single-GPU hosts chart the bare system key (`gpuSeries()` returns
+        // `gpuUtil`), which the loop above already advanced from the same
+        // value — duplicate state, harmless, and it keeps the key vocabulary
+        // the panels already use.
+        this.advance(`gpu:${gpuKey}:${key}`, ts, extractGpuValue(gpu, key), changed)
       }
     }
 
@@ -318,8 +334,8 @@ export class MetricsHistoryStore {
 
     // The all-engines aggregate, as a series set of its own: a page configured
     // for all models charts history like any single engine's, and recomputing
-    // fifteen minutes of sums at read time from N per-engine buffers would not
-    // survive an engine's buffer starting later than another's.
+    // the aggregate at read time from N per-engine series would not survive an
+    // engine's history starting later than another's.
     const aggregate = aggregateEngineMetrics(metrics.engines)
     if (aggregate) {
       this.pushEngineSamples(ALL_ENGINES_KEY, aggregate, ts, changed)
@@ -352,7 +368,56 @@ export class MetricsHistoryStore {
     for (const listener of this.allListeners) listener()
   }
 
-  /** Append one tick of engine-shaped metrics to the buffer set under `key` —
+  /**
+   * Fold one value into every width of one series. A series with no state
+   * and no value stays stateless — nothing to slide, nothing drawn. A
+   * snapshot whose bucket index advanced closes the open bucket (flat, with
+   * the carried value, when the snapshot carried none) and every bucket the
+   * snapshot skipped; the first sample of a bucket seeds the accumulator,
+   * later ones EMA it, upward-biased. Every series with state bumps, even
+   * when its value was null: the live edge rides the newest timestamp, so
+   * its frame changed.
+   */
+  private advance(key: string, ts: number, value: number | null, changed: Set<string>): void {
+    let widths = this.chartStates.get(key)
+    if (value === null && !widths) return
+
+    if (!widths) {
+      widths = {} as SeriesWidths
+      for (const w of TIME_WINDOWS) {
+        widths[w] = {
+          acc: value as number,
+          bucket: Math.floor(ts / bucketMsFor(w)),
+          seeded: true,
+          slots: new CircularBuffer<DataPoint>(CHART_POINTS),
+        }
+      }
+      this.chartStates.set(key, widths)
+    }
+
+    for (const w of TIME_WINDOWS) {
+      const st = widths[w]
+      const bucketMs = bucketMsFor(w)
+      const bucket = Math.floor(ts / bucketMs)
+      while (st.bucket < bucket) {
+        st.slots.push({ timestamp: (st.bucket + 1) * bucketMs, value: st.acc })
+        st.bucket++
+        st.seeded = false
+      }
+      if (value !== null) {
+        if (!st.seeded) {
+          st.acc = value
+          st.seeded = true
+        } else {
+          const alpha = value > st.acc ? ALPHA_UP : ALPHA_DOWN
+          st.acc += alpha * (value - st.acc)
+        }
+      }
+    }
+    changed.add(key)
+  }
+
+  /** Fold one tick of engine-shaped metrics into every series under `key` —
    *  a real engine's, or the all-engines aggregate, which is what the shared
    *  shape is for. */
   private pushEngineSamples(
@@ -361,20 +426,13 @@ export class MetricsHistoryStore {
     ts: number,
     changed: Set<string>,
   ): void {
-    if (!this.engineBuffers[key]) {
-      this.engineBuffers[key] = createEngineBuffers()
-    }
-    const eb = this.engineBuffers[key]
     for (const [name, sample] of ENGINE_SERIES) {
-      const val = sample(metrics)
-      if (val !== null) {
-        eb[name].push({ timestamp: ts, value: val })
-        changed.add(`${key}:${name}`)
-      }
+      this.advance(`${key}:${name}`, ts, sample(metrics), changed)
     }
   }
 
-  /** Subscribe to one series. The listener fires when that series gains data. */
+  /** Subscribe to one series. The listener fires when that series advances:
+   *  every ingested snapshot once it has state, none before. */
   subscribe(series: string, listener: () => void): () => void {
     let listeners = this.seriesListeners.get(series)
     if (!listeners) {
@@ -415,38 +473,47 @@ export class MetricsHistoryStore {
     return this.lastSnapshot
   }
 
+  /**
+   * The event/request window filter, measured back from the newest ingested
+   * snapshot. Chart reads do not pass through here: the buffer depth *is*
+   * the window for them.
+   */
   private cutoff(window: TimeWindow): number {
     return this.lastTimestamp - TIME_WINDOW_SECONDS[window] * 1000
   }
 
-  /** The buffer a series key names: a system series (`gpuUtil`), a per-GPU
-   *  series (`gpu:<index>:gpuUtil`), or an engine series (`<engineKey>:tps`). */
-  private resolveBuffer(metric: string): CircularBuffer<DataPoint> | undefined {
-    const systemBuffer = this.buffers[metric as MetricKey]
-    if (systemBuffer) return systemBuffer
-
-    const gpuMatch = metric.match(
-      /^gpu:(\d+):(gpuUtil|gpuTemp|gpuPower|gpuClockGraphics|gpuMemory|gpuFan|gpuPcieRx|gpuPcieTx)$/,
-    )
-    if (gpuMatch) {
-      return this.gpuBuffers[gpuMatch[1]]?.[gpuMatch[2] as MetricKey]
-    }
-
-    const colonIndex = metric.lastIndexOf(':')
-    if (colonIndex > 0) {
-      return this.engineBuffers[metric.substring(0, colonIndex)]?.[
-        metric.substring(colonIndex + 1)
-      ]
-    }
-
-    return undefined
-  }
-
+  /**
+   * The series' chart rows: the newest 59 closed buckets plus the live
+   * accumulator, back-filled to exactly 60 rows for a young series, empty
+   * for a series that never carried a value. Closed-slot timestamps are
+   * bucket boundaries — a pure function of bucket index and width, identical
+   * across every series — and the live row's is the newest ingested
+   * timestamp, so multi-series consumers (sumSeries, mergeSeries) align by
+   * construction.
+   */
   getChartData(metric: string, window: TimeWindow = DEFAULT_TIME_WINDOW): DataPoint[] {
-    const buffer = this.resolveBuffer(metric)
-    if (!buffer) return []
-    const cutoff = this.cutoff(window)
-    return buffer.toArray().filter((dp) => dp.timestamp >= cutoff)
+    const widths = this.chartStates.get(metric)
+    if (!widths) return []
+    const st = widths[window]
+    if (!st) return []
+    const bucketMs = bucketMsFor(window)
+
+    const closed = st.slots.toArray()
+    const recent = closed.slice(Math.max(0, closed.length - (CHART_POINTS - 1)))
+    const rows: DataPoint[] = []
+
+    const backfill = CHART_POINTS - 1 - recent.length
+    if (backfill > 0) {
+      const firstValue = recent.length > 0 ? recent[0].value : st.acc
+      for (let i = 0; i < backfill; i++) {
+        const bucket = st.bucket - CHART_POINTS + 1 + i
+        rows.push({ timestamp: (bucket + 1) * bucketMs, value: firstValue })
+      }
+    }
+
+    rows.push(...recent)
+    rows.push({ timestamp: this.lastTimestamp, value: st.acc })
+    return rows
   }
 
   getEvents(window: TimeWindow = DEFAULT_TIME_WINDOW): GpuEventData[] {

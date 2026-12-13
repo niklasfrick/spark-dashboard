@@ -85,6 +85,7 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
       }
       chart={
         <TimeSeriesChart
+          window={panel.window}
           data={decode}
           unit="tok/s"
           seriesLabel="All engines"

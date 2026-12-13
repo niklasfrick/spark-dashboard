@@ -23,7 +23,7 @@ export function GpuUtilizationPanel({ panel }: PanelContentProps) {
       compact={<HBar value={value} label={label} unit="%" />}
       gauge={(sizePx) => <ArcGauge value={value} label={label} unit="%" size={sizePx} />}
       chart={
-        <TimeSeriesChart data={data} yDomain={[0, 100]} unit="%" seriesLabel="GPU" />
+        <TimeSeriesChart window={panel.window} data={data} yDomain={[0, 100]} unit="%" seriesLabel="GPU" />
       }
     />
   )

@@ -147,7 +147,7 @@ export function EngineLatencyPanel({ panel }: PanelContentProps) {
       }
       chart={
         chartSeries.length > 0 ? (
-          <TimeSeriesChart hideTooltipLabel series={chartSeries} unit="ms" />
+          <TimeSeriesChart window={panel.window} hideTooltipLabel series={chartSeries} unit="ms" />
         ) : undefined
       }
     />

@@ -3,6 +3,7 @@ import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart'
 import { formatRate } from '@/lib/format'
 import { sumSeries } from '@/lib/series'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
+import type { TimeWindow } from '@/types/events'
 import { HardwarePanelBody } from './HardwarePanelBody'
 import { PanelNotice } from './PanelNotice'
 
@@ -28,6 +29,7 @@ interface IoDirection {
 export function IoPanel({
   device,
   label,
+  window,
   inbound,
   outbound,
 }: {
@@ -36,6 +38,9 @@ export function IoPanel({
   /** A heading over the rate pair, where a gauge would carry its label — the
    *  per-GPU panels use it to say which GPU's link this is. */
   label?: string
+  /** The panel's time window — the same one its data was fetched under.
+   *  IoPanel has no window of its own; only its consumers have one. */
+  window: TimeWindow
   inbound: IoDirection
   outbound: IoDirection
 }) {
@@ -47,8 +52,12 @@ export function IoPanel({
     return <PanelNotice>Waiting for metrics</PanelNotice>
   }
 
+  // Bucketed slots keep a burst on screen for as long as its bucket is
+  // visible; Total is the summed rate reduced per bucket — the real total
+  // rate inside each bucket — not a max-of-sum.
   const chart = (
     <TimeSeriesChart
+      window={window}
       series={[
         { data: sumSeries(inbound.data, outbound.data), label: 'Total', color: TOTAL_COLOR },
         { data: inbound.data, label: inbound.label, color: inbound.color },

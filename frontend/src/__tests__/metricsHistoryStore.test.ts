@@ -6,6 +6,7 @@ import {
   gpuSeries,
   MetricsHistoryStore,
 } from '../lib/metricsHistoryStore'
+import { sumSeries } from '../lib/series'
 import type { EngineSnapshot, GpuMetrics, MetricsSnapshot } from '../types/metrics'
 
 /** The GPU the snapshots below carry, for the specs that read one field of it. */
@@ -32,14 +33,15 @@ function makeSnapshot(
   overrides: {
     util?: number | null
     temp?: number | null
+    fan?: number | null
     engines?: EngineSnapshot[]
     gpu_events?: MetricsSnapshot['gpu_events']
   } = {},
 ): MetricsSnapshot {
-  const { util = 11, temp = 40, engines = [], gpu_events = [] } = overrides
+  const { util = 11, temp = 40, fan = 30, engines = [], gpu_events = [] } = overrides
   return {
     timestamp_ms: ts,
-    gpu: { ...GPU, utilization_percent: util, temperature_celsius: temp },
+    gpu: { ...GPU, utilization_percent: util, temperature_celsius: temp, fan_speed_percent: fan },
     cpu: { name: 'CPU', aggregate_percent: 25, per_core: [] },
     memory: {
       total_bytes: 128,
@@ -57,6 +59,35 @@ function makeSnapshot(
     engines,
     gpu_events,
   }
+}
+
+/** A base timestamp aligned to every bucket width: divisible by 5000, 10000
+ *  and 15000, so no spec has to reason about a snapshot landing mid-
+ *  boundary at one width only. */
+const T0 = 1700000010000
+
+/** Ingest `n` snapshots `step` ms apart from `startTs`, carrying `valueAt(i)`
+ *  as gpuUtil. */
+function feed(
+  store: MetricsHistoryStore,
+  n: number,
+  valueAt: (i: number) => number | null,
+  startTs = T0,
+  step = 1000,
+): void {
+  for (let i = 0; i < n; i++) {
+    store.ingest(makeSnapshot(startTs + i * step, { util: valueAt(i) }))
+  }
+}
+
+/** The accumulator the store's EMA produces over the values 0..n-1, recomputed
+ *  here so a spec pins the algorithm, not a remembered number. */
+function ema(n: number): number {
+  let acc = 0
+  for (let i = 1; i < n; i++) {
+    acc += (i > acc ? 0.5 : 0.2) * (i - acc)
+  }
+  return acc
 }
 
 /** An engine whose only live series is tokens/sec; everything else is null. */
@@ -122,34 +153,17 @@ function makeEngine(tps: number | null): EngineSnapshot {
 }
 
 describe('MetricsHistoryStore windowed reads', () => {
-  it('returns more retained samples for a fifteen-minute window than a five-minute one', () => {
+  it('omitting the window reads the default five minutes', () => {
     const store = new MetricsHistoryStore()
-    // 601 samples one second apart; the buffers retain all of them.
-    for (let i = 1; i <= 601; i++) {
-      store.ingest(makeSnapshot(i * 1000))
-    }
-
-    const fiveMin = store.getChartData('gpuUtil', '5m')
-    const fifteenMin = store.getChartData('gpuUtil', '15m')
-    expect(fiveMin.length).toBe(301) // now − 300s, inclusive
-    expect(fifteenMin.length).toBe(601) // window exceeds retained history
-    expect(fifteenMin.length).toBeGreaterThan(fiveMin.length)
-
-    // The window applies to every series family the same way.
-    expect(store.getChartData('gpu:0:gpuUtil', '15m').length).toBeGreaterThan(
-      store.getChartData('gpu:0:gpuUtil', '5m').length,
-    )
-
-    // Omitting the window reads the default five minutes.
-    expect(store.getChartData('gpuUtil')).toEqual(fiveMin)
+    feed(store, 120, (i) => i)
+    expect(store.getChartData('gpuUtil')).toEqual(store.getChartData('gpuUtil', '5m'))
   })
 
-  it('windows engine series and events the same way', () => {
+  it('windows events by cutoff, a model the slot buffers do not share', () => {
     const store = new MetricsHistoryStore()
     for (let i = 1; i <= 601; i++) {
       store.ingest(
         makeSnapshot(i * 1000, {
-          engines: [makeEngine(i)],
           gpu_events:
             i % 60 === 0
               ? [{ timestamp_ms: i * 1000, gpu_index: 0, event_type: 'thermal', detail: `t${i}` }]
@@ -157,12 +171,181 @@ describe('MetricsHistoryStore windowed reads', () => {
         }),
       )
     }
-
-    const engineSeries = 'Vllm-http://localhost:8000:tps'
-    expect(store.getChartData(engineSeries, '15m').length).toBeGreaterThan(
-      store.getChartData(engineSeries, '5m').length,
-    )
     expect(store.getEvents('15m').length).toBeGreaterThan(store.getEvents('5m').length)
+  })
+})
+
+describe('MetricsHistoryStore chart slots', () => {
+  it('serves exactly 60 rows: the newest 59 closed buckets plus the live edge', () => {
+    const store = new MetricsHistoryStore()
+    // 600 samples at 1 Hz span 120 buckets; the slot buffer keeps 60 closed.
+    feed(store, 600, (i) => i)
+
+    const rows = store.getChartData('gpuUtil')
+    expect(rows).toHaveLength(60)
+    // The live row rides the newest ingested timestamp…
+    expect(rows[59].timestamp).toBe(T0 + 599_000)
+    // …and carries the open bucket's accumulator: bucket 119 holds samples
+    // 595..599, seeded with 595 and EMA'd upward through the rest.
+    let acc = 595
+    for (const v of [596, 597, 598, 599]) acc += 0.5 * (v - acc)
+    expect(rows[59].value).toBeCloseTo(acc, 10)
+  })
+
+  it('backs a young series up to 60 rows with its first value', () => {
+    const store = new MetricsHistoryStore()
+    store.ingest(makeSnapshot(T0 + 3000, { util: 42 }))
+
+    const rows = store.getChartData('gpuUtil')
+    expect(rows).toHaveLength(60)
+    for (let i = 0; i < 59; i++) {
+      expect(rows[i].value).toBe(42)
+      if (i > 0) expect(rows[i].timestamp).toBeGreaterThan(rows[i - 1].timestamp)
+    }
+    // The back-fill ends where the open bucket starts: bucket -1's end is T0.
+    expect(rows[58].timestamp).toBe(T0)
+    expect(rows[59]).toEqual({ timestamp: T0 + 3000, value: 42 })
+  })
+
+  it('closes the open bucket on division and shifts every row left by one', () => {
+    const store = new MetricsHistoryStore()
+    feed(store, 5, (i) => 10 + i) // T0..T0+4000, all inside bucket 0
+    const before = store.getChartData('gpuUtil')
+
+    store.ingest(makeSnapshot(T0 + 5000, { util: 20 })) // exactly on the boundary
+    const after = store.getChartData('gpuUtil')
+
+    // Insert continuity: the frame at insert equals the frame at max slide —
+    // the bucket that was live is now the newest closed slot, same value.
+    expect(after[58]).toEqual({ timestamp: T0 + 5000, value: before[59].value })
+    // The live row re-seeds with the new sample.
+    expect(after[59]).toEqual({ timestamp: T0 + 5000, value: 20 })
+  })
+
+  it('stamps closed slots at bucket boundaries, identical across series', () => {
+    const store = new MetricsHistoryStore()
+    // gpuUtil every second; gpuFan only on even seconds — different null
+    // patterns, one timestamp rule.
+    for (let i = 0; i < 20; i++) {
+      store.ingest(makeSnapshot(T0 + i * 1000, { util: i, fan: i % 2 === 0 ? i : null }))
+    }
+
+    const rowsA = store.getChartData('gpuUtil')
+    const rowsB = store.getChartData('gpuFan')
+    expect(rowsA).toHaveLength(60)
+    expect(rowsB).toHaveLength(60)
+    expect(rowsB.map((r) => r.timestamp)).toEqual(rowsA.map((r) => r.timestamp))
+
+    // sumSeries aligns on timestamp: identical stamps make the sum exact.
+    expect(sumSeries(rowsA, rowsB)).toHaveLength(60)
+  })
+
+  it('keeps the upward-biased accumulator: seeds with the first sample, climbs fast, falls slow', () => {
+    const store = new MetricsHistoryStore()
+    const values = [50, 9999, 60, 61, 62]
+    values.forEach((v, i) => store.ingest(makeSnapshot(T0 + i * 100, { util: v })))
+
+    let acc = values[0]
+    for (const v of values.slice(1)) {
+      acc += (v > acc ? 0.5 : 0.2) * (v - acc)
+    }
+    const mean = values.reduce((a, b) => a + b, 0) / values.length
+
+    const live = store.getChartData('gpuUtil')[59]
+    expect(live.value).toBeCloseTo(acc, 10)
+    expect(live.value).toBeGreaterThan(mean) // biased upward…
+    expect(live.value).toBeLessThan(9999) // …but not a peak picker
+    expect(live.timestamp).toBe(T0 + 400) // the newest raw instant
+  })
+
+  it('appends inside the open bucket change only the live row', () => {
+    const store = new MetricsHistoryStore()
+    // Ends at T0+598000; bucket 119 holds samples 595..598 so far.
+    feed(store, 599, (i) => i)
+    const before = store.getChartData('gpuUtil')
+
+    store.ingest(makeSnapshot(T0 + 599_000, { util: 600 })) // same bucket
+    const after = store.getChartData('gpuUtil')
+
+    for (let i = 0; i < 59; i++) {
+      expect(after[i]).toEqual(before[i])
+    }
+    expect(after[59]).not.toEqual(before[59])
+  })
+
+  it('closes empty buckets flat across a gap', () => {
+    const store = new MetricsHistoryStore()
+    // 15 samples 20 s apart: each lands alone in its own 5 s bucket, with
+    // three empty buckets between consecutive samples.
+    feed(store, 15, (i) => i, T0, 20_000)
+
+    const rows = store.getChartData('gpuUtil')
+    expect(rows).toHaveLength(60)
+    // 56 closed slots then the live edge; the four buckets between sample 0
+    // and sample 1 close flat at consecutive boundaries, carrying its value.
+    for (let k = 0; k < 4; k++) {
+      expect(rows[3 + k]).toEqual({ timestamp: T0 + (k + 1) * 5000, value: 0 })
+    }
+    expect(rows[59]).toEqual({ timestamp: T0 + 14 * 20_000, value: 14 })
+  })
+
+  it('closes every skipped bucket after a long silence', () => {
+    const store = new MetricsHistoryStore()
+    store.ingest(makeSnapshot(T0, { util: 10 }))
+    store.ingest(makeSnapshot(T0 + 30_000, { util: 20 }))
+
+    const rows = store.getChartData('gpuUtil')
+    expect(rows).toHaveLength(60)
+    // Buckets 0..5 closed flat between the two samples, in order.
+    for (let b = 0; b < 6; b++) {
+      expect(rows[53 + b]).toEqual({ timestamp: T0 + (b + 1) * 5000, value: 10 })
+    }
+    expect(rows[59]).toEqual({ timestamp: T0 + 30_000, value: 20 })
+  })
+
+  it('holds independent state per window width', () => {
+    const store = new MetricsHistoryStore()
+    // T0..T0+6000: crosses the 5 s boundary, not the 10 s or 15 s one.
+    feed(store, 7, (i) => i)
+
+    const rows5 = store.getChartData('gpuUtil', '5m')
+    expect(rows5[58]).toEqual({ timestamp: T0 + 5000, value: ema(5) })
+
+    for (const w of ['10m', '15m'] as const) {
+      const rows = store.getChartData('gpuUtil', w)
+      expect(rows).toHaveLength(60)
+      // No bucket closed at this width yet: every row is the one accumulator.
+      expect(rows.every((r) => r.value === ema(7))).toBe(true)
+    }
+  })
+
+  it('notifies every series with state on every ingest, even a null second', () => {
+    const store = new MetricsHistoryStore()
+    store.ingest(makeSnapshot(T0, { util: 11, temp: 40 }))
+
+    const utilListener = vi.fn()
+    const tempListener = vi.fn()
+    store.subscribe('gpuUtil', utilListener)
+    store.subscribe('gpuTemp', tempListener)
+    const tempVersion = store.seriesVersion('gpuTemp')
+
+    // A snapshot on the division carrying no temperature: gpuTemp's bucket
+    // still closes flat, and its live edge still rides the newest timestamp.
+    store.ingest(makeSnapshot(T0 + 5000, { util: 12, temp: null }))
+
+    expect(utilListener).toHaveBeenCalledTimes(1)
+    expect(tempListener).toHaveBeenCalledTimes(1)
+    expect(store.seriesVersion('gpuTemp')).toBeGreaterThan(tempVersion)
+    expect(store.getChartData('gpuTemp')[59]).toEqual({ timestamp: T0 + 5000, value: 40 })
+  })
+
+  it('creates no state for a series that never carries a value', () => {
+    const store = new MetricsHistoryStore()
+    store.ingest(makeSnapshot(T0, { fan: null }))
+
+    expect(store.getChartData('gpuFan')).toEqual([])
+    // A series that did carry a value reads as usual.
+    expect(store.getChartData('gpuUtil')).toHaveLength(60)
   })
 })
 
@@ -198,13 +381,15 @@ describe('MetricsHistoryStore all-engines aggregate series', () => {
     )
 
     // The sum, under its own key — what a page configured for all models charts…
-    expect(store.getChartData(engineSeries('tps', ALL_ENGINES_KEY), '15m')).toEqual([
-      { timestamp: 1_000, value: 250 },
-    ])
+    expect(store.getChartData(engineSeries('tps', ALL_ENGINES_KEY), '15m').at(-1)).toEqual({
+      timestamp: 1_000,
+      value: 250,
+    })
     // …with the per-engine series untouched beside it.
-    expect(store.getChartData('Vllm-http://localhost:8000:tps', '15m')).toEqual([
-      { timestamp: 1_000, value: 100 },
-    ])
+    expect(store.getChartData('Vllm-http://localhost:8000:tps', '15m').at(-1)).toEqual({
+      timestamp: 1_000,
+      value: 100,
+    })
   })
 
   it('notifies a subscriber of the aggregate series', () => {
@@ -238,9 +423,10 @@ describe('MetricsHistoryStore all-engines aggregate series', () => {
       }),
     )
 
-    expect(store.getChartData(engineSeries('tps', ALL_ENGINES_KEY), '15m')).toEqual([
-      { timestamp: 1_000, value: 100 },
-    ])
+    expect(store.getChartData(engineSeries('tps', ALL_ENGINES_KEY), '15m').at(-1)).toEqual({
+      timestamp: 1_000,
+      value: 100,
+    })
   })
 
   it('ingests no sample of a series no running engine reports', () => {
@@ -263,34 +449,13 @@ describe('MetricsHistoryStore all-engines aggregate series', () => {
     // No gap filled with a zero for throughput nobody reports…
     expect(store.getChartData(engineSeries('tps', ALL_ENGINES_KEY), '15m')).toEqual([])
     // …while the requests they do report still chart.
-    expect(store.getChartData(engineSeries('activeRequests', ALL_ENGINES_KEY), '15m')).toEqual([
-      { timestamp: 1_000, value: 4 },
-    ])
+    expect(
+      store.getChartData(engineSeries('activeRequests', ALL_ENGINES_KEY), '15m').at(-1),
+    ).toEqual({ timestamp: 1_000, value: 4 })
   })
 })
 
 describe('MetricsHistoryStore per-series subscriptions', () => {
-  it('notifies only the series a snapshot changed', () => {
-    const store = new MetricsHistoryStore()
-    store.ingest(makeSnapshot(1000))
-
-    const utilListener = vi.fn()
-    const tempListener = vi.fn()
-    store.subscribe('gpuUtil', utilListener)
-    store.subscribe('gpuTemp', tempListener)
-    const tempVersion = store.seriesVersion('gpuTemp')
-
-    // Temperature is null: that series receives no sample this snapshot.
-    store.ingest(makeSnapshot(2000, { util: 12, temp: null }))
-
-    expect(utilListener).toHaveBeenCalledTimes(1)
-    expect(tempListener).not.toHaveBeenCalled()
-    expect(store.seriesVersion('gpuUtil')).toBeGreaterThan(0)
-    expect(store.seriesVersion('gpuTemp')).toBe(tempVersion)
-    expect(store.getChartData('gpuUtil').map((p) => p.value)).toEqual([11, 12])
-    expect(store.getChartData('gpuTemp').map((p) => p.value)).toEqual([40])
-  })
-
   it('stops notifying after unsubscribe', () => {
     const store = new MetricsHistoryStore()
     const listener = vi.fn()
@@ -311,7 +476,7 @@ describe('MetricsHistoryStore per-series subscriptions', () => {
     store.ingest(makeSnapshot(1000, { util: 99 }))
 
     expect(listener).toHaveBeenCalledTimes(1)
-    expect(store.getChartData('gpuUtil').map((p) => p.value)).toEqual([11])
+    expect(store.getChartData('gpuUtil').at(-1)?.value).toBe(11)
   })
 
   it('notifies whole-store subscribers on every ingested snapshot', () => {
@@ -363,8 +528,8 @@ describe('gpuSeries', () => {
     const store = new MetricsHistoryStore()
     store.ingest(makeSnapshot(1000))
 
-    expect(store.getChartData(gpuSeries('gpuUtil', 0, true)).map((p) => p.value)).toEqual([11])
-    expect(store.getChartData(gpuSeries('gpuUtil', 0, false)).map((p) => p.value)).toEqual([11])
+    expect(store.getChartData(gpuSeries('gpuUtil', 0, true)).at(-1)?.value).toBe(11)
+    expect(store.getChartData(gpuSeries('gpuUtil', 0, false)).at(-1)?.value).toBe(11)
   })
 
   it('charts a GPU’s own memory and fan on both key shapes', () => {
@@ -374,10 +539,10 @@ describe('gpuSeries', () => {
     store.ingest(makeSnapshot(1000))
 
     // 6 of 24 bytes used, charted as the percentage the gauge shows.
-    expect(store.getChartData('gpuMemory').map((p) => p.value)).toEqual([25])
-    expect(store.getChartData(gpuSeries('gpuMemory', 0, true)).map((p) => p.value)).toEqual([25])
-    expect(store.getChartData('gpuFan').map((p) => p.value)).toEqual([30])
-    expect(store.getChartData(gpuSeries('gpuFan', 0, true)).map((p) => p.value)).toEqual([30])
+    expect(store.getChartData('gpuMemory').at(-1)?.value).toBe(25)
+    expect(store.getChartData(gpuSeries('gpuMemory', 0, true)).at(-1)?.value).toBe(25)
+    expect(store.getChartData('gpuFan').at(-1)?.value).toBe(30)
+    expect(store.getChartData(gpuSeries('gpuFan', 0, true)).at(-1)?.value).toBe(30)
   })
 
   it('charts a GPU’s PCIe traffic per direction on both key shapes', () => {
@@ -386,10 +551,10 @@ describe('gpuSeries', () => {
     const store = new MetricsHistoryStore()
     store.ingest(makeSnapshot(1000))
 
-    expect(store.getChartData('gpuPcieRx').map((p) => p.value)).toEqual([4096])
-    expect(store.getChartData('gpuPcieTx').map((p) => p.value)).toEqual([2048])
-    expect(store.getChartData(gpuSeries('gpuPcieRx', 0, true)).map((p) => p.value)).toEqual([4096])
-    expect(store.getChartData(gpuSeries('gpuPcieTx', 0, true)).map((p) => p.value)).toEqual([2048])
+    expect(store.getChartData('gpuPcieRx').at(-1)?.value).toBe(4096)
+    expect(store.getChartData('gpuPcieTx').at(-1)?.value).toBe(2048)
+    expect(store.getChartData(gpuSeries('gpuPcieRx', 0, true)).at(-1)?.value).toBe(4096)
+    expect(store.getChartData(gpuSeries('gpuPcieTx', 0, true)).at(-1)?.value).toBe(2048)
   })
 
   it('leaves the PCIe series empty for a GPU with no link to report', () => {

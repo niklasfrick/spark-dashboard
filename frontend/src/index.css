@@ -136,10 +136,9 @@
     }
 }
 
-/* Smooth path morphing for recharts line updates */
-.recharts-line-curve path {
-  transition: d 1s cubic-bezier(0.4, 0, 0.2, 1);
-}
+/* Time-series charts slide on a domain anchored to the live edge (Phase
+   2 of thoughts/03-live-animation); the old `d` morph lagged the live
+   edge behind real time at a 1 Hz cadence and is gone on purpose. */
 
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; }
@@ -166,7 +165,6 @@
 
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  .recharts-line-curve path { transition: none !important; }
   .animate-pulse-dot { animation: none; }
   /* Held full rather than hidden: it is also what says rotation is running. */
   .engine-rotation-bar { animation: none; transform: none; }

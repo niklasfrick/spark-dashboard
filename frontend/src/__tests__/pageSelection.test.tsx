@@ -17,9 +17,20 @@ import type { EngineMetrics, EngineSnapshot, GpuMetrics, MetricsSnapshot } from 
 // for changing it ships later (#84/#85) and the machinery has to be right
 // first.
 vi.mock('@/components/charts/TimeSeriesChart', () => ({
-  TimeSeriesChart: (props: { data?: Array<{ value: number }> }) => (
-    <div data-testid="chart" data-values={props.data?.map((p) => p.value).join(',')} />
-  ),
+  TimeSeriesChart: (props: { data?: Array<{ timestamp: number; value: number }> }) => {
+    // The store serves 60 rows from the first snapshot on, so the spec reads
+    // the live edge, not every value. It lives in an attribute, not text, so
+    // text assertions only ever match what the panels themselves render.
+    const rows = props.data ?? []
+    return (
+      <div
+        data-testid="chart"
+        data-rows={String(rows.length)}
+        data-last={String(rows.at(-1)?.value ?? '')}
+        data-first-ts={String(rows[0]?.timestamp ?? '')}
+      />
+    )
+  },
 }))
 
 const ALPHA = 'http://localhost:8000'
@@ -195,7 +206,7 @@ describe('the page-level GPU selection', () => {
     // chart series, so no panel is showing another GPU's numbers.
     const util = region('GPU Utilization')
     expect(within(util).getByText('77')).toBeInTheDocument()
-    expect(within(util).getByTestId('chart')).toHaveAttribute('data-values', '77')
+    expect(within(util).getByTestId('chart')).toHaveAttribute('data-last', '77')
     expect(within(region('GPU Temp')).getByText('41')).toBeInTheDocument()
 
     // The pinned panel stayed where it was pinned.

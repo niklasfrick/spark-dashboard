@@ -1,3 +1,30 @@
+// TimeSeriesChart draws the store's 60 rows as one polyline per series with
+// a sliding x-domain: domain = [L − window, L], L the live row's timestamp.
+// The right-most vertex (the live accumulator) rides the right edge while
+// the closed slots glide left; at a bucket division the store inserts and
+// the frame re-anchors with no jump — the two shifts cancel by construction.
+//
+// It owns pixels only. Bucketing, smoothing, gap handling and back-fill
+// are the store's (see metricsHistoryStore's header); this component
+// contains no bucket math and must not grow any.
+//
+// Do not "fix" these back:
+// - projecting or re-smoothing the data: it arrives as exactly the points
+//   to draw (projectSlots was the old home of that logic — thoughts/01,
+//   thoughts/02)
+// - an auto x-domain: recharts' derived domain drifts with the data and
+//   nice-rounds small shifts; the slide lives or dies with the explicit
+//   [L − window, L] one
+// - a CSS `d` transition on the path: it lags the live edge behind real
+//   time (it was removed with the slide — see index.css history)
+// - a variable vertex count: the morph requires a stable command count,
+//   and 60 rows in means 60 commands out
+// - a transform-based slide: one polyline has one coordinate system; the
+//   pinned vertex cannot be un-slid without splitting the line's motion
+// - timestamp-keyed merging: rows align by slot index; keying by timestamp
+//   splits one slot into several whenever raw instants diverge
+// - averaging samples: the accumulator's upward bias is the compromise,
+//   not a peak picker
 import React from 'react'
 import {
   LineChart,
@@ -14,6 +41,7 @@ import {
   ChartTooltipContent,
 } from '@/components/ui/chart'
 import { NVIDIA_THEME } from '@/lib/theme'
+import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 
 interface DataPoint {
   timestamp: number
@@ -58,6 +86,12 @@ interface TimeSeriesChartProps {
    * `unit`. Multi-line mode uses each series' own `label` instead.
    */
   seriesLabel?: string
+  /**
+   * The panel's time window: the width its rows were computed under, and
+   * the width of the sliding x-domain — the frame always spans exactly one
+   * window ending at the live edge.
+   */
+  window: TimeWindow
   /** Extra classes applied to the outer wrapper (e.g. grid column placement). */
   className?: string
 }
@@ -77,59 +111,26 @@ function eventStrokeColor(type: string): string {
   return NVIDIA_THEME.warning
 }
 
-// Pad data to a fixed number of points so the SVG path always has the same
-// number of commands, enabling smooth CSS `d` transitions between frames.
-const CHART_POINTS = 60
-
+// Merge the per-series rows into one table, one row per slot. The store
+// stamps every closed slot at its bucket boundary and the live edge at the
+// newest ingested instant, so all series of one chart carry identical
+// timestamps and rows align by index by construction — timestamp keying
+// would be a second alignment rule, and index keying splits nothing. A
+// series with no rows at all contributes no key; its line renders empty.
 // eslint-disable-next-line react-refresh/only-export-components -- exported for unit test
-export function padData(data: DataPoint[]): DataPoint[] {
-  if (data.length === 0) return []
-  if (data.length === CHART_POINTS) return data
-  if (data.length > CHART_POINTS) {
-    // Evenly spaced across the whole window; first and last (newest) kept.
-    const last = data.length - 1
-    return Array.from(
-      { length: CHART_POINTS },
-      (_, i) => data[Math.round((i * last) / (CHART_POINTS - 1))],
-    )
-  }
-
-  const first = data[0]
-  const interval = data.length > 1 ? data[1].timestamp - data[0].timestamp : 1000
-  const padding = Array.from(
-    { length: CHART_POINTS - data.length },
-    (_, i) => ({
-      timestamp: first.timestamp - (CHART_POINTS - data.length - i) * interval,
-      value: first.value,
-    }),
-  )
-  return [...padding, ...data]
-}
-
-/**
- * Merge multiple series into a single array keyed by timestamp.
- * Each entry has `timestamp` plus one field per series index: `s0`, `s1`, ...
- */
-function mergeSeries(
-  seriesList: ChartSeries[],
-): Array<Record<string, number>> {
-  // Pad each series individually
-  const paddedAll = seriesList.map((s) => padData(s.data))
-
-  // Build a map of timestamp → merged row
-  const map = new Map<number, Record<string, number>>()
-  for (let si = 0; si < paddedAll.length; si++) {
-    for (const pt of paddedAll[si]) {
-      let row = map.get(pt.timestamp)
-      if (!row) {
-        row = { timestamp: pt.timestamp }
-        map.set(pt.timestamp, row)
-      }
-      row[`s${si}`] = pt.value
+export function mergeSeries(seriesList: ChartSeries[]): Array<Record<string, number>> {
+  const skeleton = seriesList.find((s) => s.data.length > 0)
+  if (!skeleton) return []
+  const rows: Array<Record<string, number>> = []
+  for (let i = 0; i < skeleton.data.length; i++) {
+    const row: Record<string, number> = { timestamp: skeleton.data[i].timestamp }
+    for (let si = 0; si < seriesList.length; si++) {
+      const pt = seriesList[si].data[i]
+      if (pt) row[`s${si}`] = pt.value
     }
+    rows.push(row)
   }
-
-  return Array.from(map.values()).sort((a, b) => a.timestamp - b.timestamp)
+  return rows
 }
 
 export const TimeSeriesChart = React.memo(function TimeSeriesChart({
@@ -144,6 +145,7 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
   tooltipLabel,
   hideTooltipLabel = false,
   seriesLabel,
+  window,
   className,
 }: TimeSeriesChartProps) {
   const isMulti = series && series.length > 0
@@ -164,11 +166,27 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
     }
   } else {
     const lineColor = color ?? NVIDIA_THEME.chartLine
-    const paddedData = padData(data ?? [])
-    chartData = paddedData.map((d) => ({ timestamp: d.timestamp, value: d.value }))
+    chartData = (data ?? []).map((d) => ({ timestamp: d.timestamp, value: d.value }))
     chartConfig = { value: { label: seriesLabel ?? unit ?? '', color: lineColor } }
     lineKeys = [{ key: 'value', color: lineColor, axis: 'left' }]
   }
+
+  // The frame is anchored to the live edge: the domain's right end is the
+  // newest row's timestamp, so the line glides left as snapshots arrive and
+  // the live vertex rides the right edge. An explicit domain, not recharts'
+  // auto-derived one — an auto domain drifts with the data and nice-rounds
+  // small shifts, which quantises the per-second creep (research §4.1).
+  // Between divisions the store does not move the rows' values, only the
+  // live timestamp; the slide is that timestamp walking the axis.
+  // The axis must be `type="number"` for this domain to take effect:
+  // recharts' XAxis defaults to a category axis, which ignores a numeric
+  // domain and spaces rows evenly by index — the slide would silently
+  // become a no-op.
+  const windowMs = TIME_WINDOW_SECONDS[window] * 1000
+  const liveTs = chartData.length > 0 ? chartData[chartData.length - 1].timestamp : undefined
+  const xDomain: [number, number] | undefined =
+    liveTs !== undefined ? [liveTs - windowMs, liveTs] : undefined
+
   const hasRightAxis = lineKeys.some((l) => l.axis === 'right')
   // Tight y-axis width so the plot area sits close to the card's left
   // edge — keeps chart lines roughly aligned with the title/legend above.
@@ -220,6 +238,8 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
           />
           <XAxis
             dataKey="timestamp"
+            type="number"
+            domain={xDomain}
             stroke={NVIDIA_THEME.chartAxis}
             fontSize={11}
             tickLine={false}

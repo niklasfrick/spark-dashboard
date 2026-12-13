@@ -21,21 +21,26 @@ substituteWebSocket()
 
 vi.mock('@/components/charts/TimeSeriesChart', () => ({
   TimeSeriesChart: (props: {
-    data?: Array<{ value: number }>
-    series?: Array<{ label: string; data: Array<{ value: number }> }>
-  }) => (
-    // Values live in attributes, not text, so text assertions only ever match
-    // what the panels themselves render.
-    <div data-testid="chart" data-values={props.data?.map((p) => p.value).join(',')}>
-      {props.series?.map((s) => (
-        <div
-          key={s.label}
-          data-testid={`chart-series-${s.label}`}
-          data-values={s.data.map((p) => p.value).join(',')}
-        />
-      ))}
-    </div>
-  ),
+    data?: Array<{ timestamp: number; value: number }>
+    series?: Array<{ label: string; data: Array<{ timestamp: number; value: number }> }>
+  }) => {
+    // The store serves 60 rows from the first snapshot on, so the specs read
+    // the row count, the live edge and the first row's stamp — not every
+    // value. They live in attributes, not text, so text assertions only ever
+    // match what the panels themselves render.
+    const rows = (data: { timestamp: number; value: number }[] | undefined) => ({
+      'data-rows': String(data?.length ?? 0),
+      'data-last': String(data?.at(-1)?.value ?? ''),
+      'data-first-ts': String(data?.[0]?.timestamp ?? ''),
+    })
+    return (
+      <div data-testid="chart" {...rows(props.data)}>
+        {props.series?.map((s) => (
+          <div key={s.label} data-testid={`chart-series-${s.label}`} {...rows(s.data)} />
+        ))}
+      </div>
+    )
+  },
 }))
 
 const GIB = 1_073_741_824
@@ -265,11 +270,11 @@ describe('the hardware panels on a grid page', () => {
     // — both value and chart series, so the label and the data agree.
     const following = region('GPU Utilization')
     expect(within(following).getByText('11')).toBeInTheDocument()
-    expect(within(following).getByTestId('chart')).toHaveAttribute('data-values', '11')
+    expect(within(following).getByTestId('chart')).toHaveAttribute('data-last', '11')
 
     const pinned = region('Second GPU')
     expect(within(pinned).getByText('77')).toBeInTheDocument()
-    expect(within(pinned).getByTestId('chart')).toHaveAttribute('data-values', '77')
+    expect(within(pinned).getByTestId('chart')).toHaveAttribute('data-last', '77')
 
     // With several GPUs, each panel names the one it shows.
     expect(within(following).getByText('GPU 0')).toBeInTheDocument()
@@ -540,13 +545,13 @@ describe('the GPU PCIe panel', () => {
     expect(within(pcie).getByText('NVIDIA Alpha 0')).toBeInTheDocument()
 
     // Three lines: each direction as the wire value, plus their sum.
-    expect(within(pcie).getByTestId('chart-series-RX')).toHaveAttribute('data-values', `${6 * MIB}`)
+    expect(within(pcie).getByTestId('chart-series-RX')).toHaveAttribute('data-last', `${6 * MIB}`)
     expect(within(pcie).getByTestId('chart-series-TX')).toHaveAttribute(
-      'data-values',
+      'data-last',
       `${1.5 * MIB}`,
     )
     expect(within(pcie).getByTestId('chart-series-Total')).toHaveAttribute(
-      'data-values',
+      'data-last',
       `${7.5 * MIB}`,
     )
   })
@@ -610,21 +615,23 @@ describe('the GPU PCIe panel', () => {
     const following = region('GPU PCIe')
     expect(within(following).getByText('1.0 MB/s')).toBeInTheDocument()
     expect(within(following).getByText('2.0 MB/s')).toBeInTheDocument()
-    expect(within(following).getByTestId('chart-series-RX')).toHaveAttribute('data-values', `${MIB}`)
+    expect(within(following).getByTestId('chart-series-RX')).toHaveAttribute('data-last', `${MIB}`)
     expect(within(following).getByText('GPU 0')).toBeInTheDocument()
 
     const pinned = region('Second GPU PCIe')
     expect(within(pinned).getByText('3.0 MB/s')).toBeInTheDocument()
     expect(within(pinned).getByText('4.0 MB/s')).toBeInTheDocument()
-    expect(within(pinned).getByTestId('chart-series-RX')).toHaveAttribute('data-values', `${3 * MIB}`)
-    expect(within(pinned).getByTestId('chart-series-TX')).toHaveAttribute('data-values', `${4 * MIB}`)
+    expect(within(pinned).getByTestId('chart-series-RX')).toHaveAttribute('data-last', `${3 * MIB}`)
+    expect(within(pinned).getByTestId('chart-series-TX')).toHaveAttribute('data-last', `${4 * MIB}`)
     expect(within(pinned).getByText('GPU 1')).toBeInTheDocument()
   })
 })
 
 describe('the GPU power gauge', () => {
-  // The socket renders its first snapshot at once and batches the rest onto a
-  // two-second flush, so every snapshot after the first needs the clock moved.
+  // Snapshots flush into React on receipt, so rendered data never waits for
+  // the clock. Fake timers exist for the watchdogs (stale after 5 s,
+  // silent-socket redial after 15 s): they keep the watchdogs from firing
+  // mid-test, and receiveLater advances them deterministically.
   beforeEach(() => {
     vi.useFakeTimers()
   })

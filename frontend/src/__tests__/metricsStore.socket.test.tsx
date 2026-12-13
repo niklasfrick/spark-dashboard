@@ -59,13 +59,23 @@ const renderCounts: Record<string, number> = {}
 
 /** A component subscribed to a single series, the way a panel will be. The
  *  dependency-less effect runs once per committed render, which is the count
- *  the spec asserts on — a skipped re-render leaves it untouched. */
+ *  the spec asserts on — a skipped re-render leaves it untouched. The store
+ *  serves 60 rows from the first snapshot on, so the spec reads the row count
+ *  and the live edge, not every value. */
 function Probe({ series }: { series: string }) {
   const data = useMetricSeries(series)
   useEffect(() => {
     renderCounts[series] = (renderCounts[series] ?? 0) + 1
   })
-  return <output data-testid={series}>{data.map((p) => p.value).join(',')}</output>
+  return (
+    <output data-testid={series}>{`${data.length}:${data.at(-1)?.value ?? ''}`}</output>
+  )
+}
+
+/** jsdom's `document.hidden` is a plain prototype getter; shadow it on the
+ *  instance so a spec can drive the hidden-tab path. Always restored. */
+function setHidden(hidden: boolean): void {
+  Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
 }
 
 describe('metrics store through the substituted socket', () => {
@@ -79,7 +89,7 @@ describe('metrics store through the substituted socket', () => {
     vi.useRealTimers()
   })
 
-  it('re-renders only the subscribers of the series a snapshot changed', () => {
+  it('re-renders the subscribers of every series with state', () => {
     render(
       <MetricsStoreProvider>
         <Feed />
@@ -89,28 +99,29 @@ describe('metrics store through the substituted socket', () => {
     )
     const socket = MockWebSocket.instances[0]
 
-    // The very first frame flushes into the UI immediately.
+    // The very first frame ingests immediately — receipt is the flush.
     act(() => socket.receive(JSON.stringify(snapshot(1000, 11, 40))))
-    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11')
-    expect(screen.getByTestId('gpuTemp')).toHaveTextContent('40')
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('60:11')
+    expect(screen.getByTestId('gpuTemp')).toHaveTextContent('60:40')
 
     const utilRenders = renderCounts['gpuUtil']
     const tempRenders = renderCounts['gpuTemp']
 
-    // The next frame carries no temperature; later frames flush on the timer.
-    act(() => {
-      socket.receive(JSON.stringify(snapshot(2000, 12, null)))
-      vi.advanceTimersByTime(2000)
-    })
+    // The next frame goes in on receipt too — no timer advance. ts 6000
+    // crosses the 5 s bucket boundary, so gpuUtil re-seeds with 12 instead
+    // of EMA-ing toward it.
+    act(() => socket.receive(JSON.stringify(snapshot(6000, 12, null))))
 
-    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12')
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('60:12')
     expect(renderCounts['gpuUtil']).toBeGreaterThan(utilRenders)
-    // The temperature series gained nothing, so its subscriber did not render.
-    expect(renderCounts['gpuTemp']).toBe(tempRenders)
-    expect(screen.getByTestId('gpuTemp')).toHaveTextContent('40')
+    // Temperature carried no value this snapshot, but it has state: its
+    // subscriber re-renders too, the live edge riding the newest timestamp
+    // with the carried value.
+    expect(renderCounts['gpuTemp']).toBeGreaterThan(tempRenders)
+    expect(screen.getByTestId('gpuTemp')).toHaveTextContent('60:40')
   })
 
-  it('keeps the events of a snapshot replaced before it was flushed', () => {
+  it('keeps the events of a snapshot replaced before it was ingested', () => {
     function Events() {
       const events = useGpuEvents('15m')
       return <output data-testid="events">{events.map((e) => e.detail).join(',')}</output>
@@ -127,14 +138,26 @@ describe('metrics store through the substituted socket', () => {
       gpu_events: [{ timestamp_ms: ts, gpu_index: 0, event_type: 'thermal', detail }],
     })
 
-    act(() => socket.receive(JSON.stringify(snapshot(1000, 10, 40))))
-    // Two frames inside one flush window: the first is overwritten unflushed.
-    act(() => {
-      socket.receive(JSON.stringify(withEvent(2000, 'one-tick')))
-      socket.receive(JSON.stringify(snapshot(3000, 10, 40)))
-      vi.advanceTimersByTime(2000)
-    })
+    // The coalescing window is the hidden tab now, not a timer: two frames
+    // arrive while hidden, the second replaces the first in pendingRef, and
+    // the first one's event must survive the replacement.
+    setHidden(true)
+    try {
+      act(() => {
+        socket.receive(JSON.stringify(withEvent(2000, 'one-tick')))
+        socket.receive(JSON.stringify(snapshot(3000, 10, 40)))
+      })
+      // Nothing is flushed while hidden.
+      expect(screen.getByTestId('events')).toHaveTextContent('')
 
-    expect(screen.getByTestId('events')).toHaveTextContent('one-tick')
+      setHidden(false)
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+
+      expect(screen.getByTestId('events')).toHaveTextContent('one-tick')
+    } finally {
+      setHidden(false)
+    }
   })
 })

@@ -1,3 +1,9 @@
+// useMetrics owns the socket and the moment a snapshot enters React. The
+// tick is data: every received snapshot flushes immediately (unless the tab
+// is hidden, where pendingRef coalesces the newest until visibility returns).
+// The interval timer is a watchdog only — stale detection and silent-socket
+// redial — and must not grow a data-flush role back: a wall-clock loop in the
+// render path is what the slide design removed.
 import { useState, useEffect, useRef } from 'react'
 import type { MetricsSnapshot } from '../types/metrics'
 
@@ -15,7 +21,6 @@ export function useMetrics() {
   const reconnectTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
   const attemptRef = useRef(0)
   const pendingRef = useRef<MetricsSnapshot | null>(null)
-  const initialFlushDone = useRef(false)
   const connectRef = useRef<() => void>(() => {})
 
   // `connect` is declared inside the effect rather than as a `useCallback`
@@ -39,17 +44,22 @@ export function useMetrics() {
         try {
           const data = JSON.parse(event.data) as MetricsSnapshot
           lastMessageTime.current = Date.now()
-          // Only the newest snapshot is flushed; keep the events of the one it replaces.
+          // Keep the events of a snapshot that has not been ingested yet.
           const dropped = pendingRef.current?.gpu_events
           if (dropped?.length) data.gpu_events = [...dropped, ...(data.gpu_events ?? [])].slice(-100)
-          pendingRef.current = data
-          // Render the very first snapshot immediately so the UI isn't blank
-          if (!initialFlushDone.current) {
-            initialFlushDone.current = true
-            setMetrics(data)
-            pendingRef.current = null
-            setIsStale(false)
+
+          // The tick is data: each received snapshot advances the frame, so it
+          // goes straight into React. The hidden tab is the one exception — a
+          // throttled page should not re-render, and pendingRef stays the
+          // coalescer that keeps only the newest snapshot until it is visible
+          // again (visibilitychange flushes it).
+          if (document.hidden) {
+            pendingRef.current = data
+            return
           }
+          pendingRef.current = null
+          setMetrics(data)
+          setIsStale(false)
         } catch { /* ignore parse errors */ }
       }
 
@@ -74,19 +84,16 @@ export function useMetrics() {
     }
   }, [])
 
-  // Periodic flush: push the latest pending snapshot into React state.
-  // Skips when the tab is hidden so the browser can fully throttle the page.
+  // The watchdog: the data path is receipt-driven now (above), so this timer
+  // exists solely to notice silence — the stale badge after 5 s, and a
+  // silent-socket redial after 15 s. A path that died without a close frame
+  // never fires onclose; the redial is what recovers it.
   useEffect(() => {
-    function flush() {
+    function watchdog() {
       if (document.hidden) return
-      if (pendingRef.current) {
-        setMetrics(pendingRef.current)
-        pendingRef.current = null
-        setIsStale(false)
-      } else if (connectionStatus === 'connected' && lastMessageTime.current > 0) {
+      if (connectionStatus === 'connected' && lastMessageTime.current > 0) {
         const silentFor = Date.now() - lastMessageTime.current
         setIsStale(silentFor > 5000)
-        // A path that died without a close frame never fires onclose; drop it and dial again.
         if (silentFor > SILENT_SOCKET_MS && wsRef.current) {
           wsRef.current.onclose = null
           wsRef.current.close()
@@ -97,12 +104,17 @@ export function useMetrics() {
       }
     }
 
-    // When the tab becomes visible again, flush immediately
+    // When the tab becomes visible again, flush the coalesced snapshot.
     function onVisible() {
-      if (!document.hidden) flush()
+      if (!document.hidden && pendingRef.current) {
+        const data = pendingRef.current
+        pendingRef.current = null
+        setMetrics(data)
+        setIsStale(false)
+      }
     }
 
-    const id = setInterval(flush, 2000)
+    const id = setInterval(watchdog, 2000)
     document.addEventListener('visibilitychange', onVisible)
 
     return () => {

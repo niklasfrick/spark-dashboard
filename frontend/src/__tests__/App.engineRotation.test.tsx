@@ -129,8 +129,9 @@ async function openPage(fetchMock: FetchMock) {
   await act(async () => {})
 }
 
-/** The first snapshot renders at once; the socket batches later ones onto a
- *  two-second flush, so those need the clock moved to land. */
+/** Snapshots render on receipt, so `receive` alone lands the data; the
+ *  `elapse` helper exists for the watchdog timers (stale, silent-socket
+ *  redial), not for a data flush. */
 function receive(metrics: MetricsSnapshot) {
   act(() => MockWebSocket.instances[0].receive(JSON.stringify(metrics)))
 }

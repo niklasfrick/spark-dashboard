@@ -52,19 +52,26 @@ substituteWebSocket()
 
 vi.mock('@/components/charts/TimeSeriesChart', () => ({
   TimeSeriesChart: (props: {
-    data?: Array<{ value: number }>
-    series?: Array<{ label: string; data: Array<{ value: number }> }>
-  }) => (
-    <div data-testid="chart" data-values={props.data?.map((p) => p.value).join(',')}>
-      {props.series?.map((s) => (
-        <div
-          key={s.label}
-          data-testid={`chart-series-${s.label}`}
-          data-values={s.data.map((p) => p.value).join(',')}
-        />
-      ))}
-    </div>
-  ),
+    data?: Array<{ timestamp: number; value: number }>
+    series?: Array<{ label: string; data: Array<{ timestamp: number; value: number }> }>
+  }) => {
+    // The store serves 60 rows from the first snapshot on, so the specs read
+    // the row count, the live edge and the first row's stamp — not every
+    // value. They live in attributes, not text, so text assertions only ever
+    // match what the panels themselves render.
+    const rows = (data: { timestamp: number; value: number }[] | undefined) => ({
+      'data-rows': String(data?.length ?? 0),
+      'data-last': String(data?.at(-1)?.value ?? ''),
+      'data-first-ts': String(data?.[0]?.timestamp ?? ''),
+    })
+    return (
+      <div data-testid="chart" {...rows(props.data)}>
+        {props.series?.map((s) => (
+          <div key={s.label} data-testid={`chart-series-${s.label}`} {...rows(s.data)} />
+        ))}
+      </div>
+    )
+  },
 }))
 
 const ALPHA = 'http://localhost:8000'
@@ -655,17 +662,19 @@ describe('the engine panels on a grid page', () => {
     receive(makeSnapshot(1000, [makeEngine(ALPHA)]))
     receive(makeSnapshot(2000, [makeEngine(ALPHA, {}, { tokens_per_sec: 140, ttft_ms: 250 })]))
 
+    // Each panel's own series, EMA'd across the two snapshots in one bucket:
+    // 120 seeded, 140 climbs it by half the gap; 210 by half to 250; 42 holds.
     expect(within(region('Decode Throughput')).getByTestId('chart-series-Live')).toHaveAttribute(
-      'data-values',
-      '120,140',
+      'data-last',
+      '130',
     )
     expect(within(region('Latency')).getByTestId('chart-series-TTFT')).toHaveAttribute(
-      'data-values',
-      '210,250',
+      'data-last',
+      '230',
     )
     expect(within(region('Cache')).getByTestId('chart-series-KV Cache')).toHaveAttribute(
-      'data-values',
-      '42,42',
+      'data-last',
+      '42',
     )
   })
 
@@ -702,11 +711,11 @@ describe('the engine panels on a grid page', () => {
     // and chart series, so no panel is reading the other engine's history.
     const alpha = region('Alpha decode')
     expect(within(alpha).getByText('120.0')).toBeInTheDocument()
-    expect(within(alpha).getByTestId('chart-series-Live')).toHaveAttribute('data-values', '120')
+    expect(within(alpha).getByTestId('chart-series-Live')).toHaveAttribute('data-last', '120')
 
     const beta = region('Beta decode')
     expect(within(beta).getByText('640.0')).toBeInTheDocument()
-    expect(within(beta).getByTestId('chart-series-Live')).toHaveAttribute('data-values', '640')
+    expect(within(beta).getByTestId('chart-series-Live')).toHaveAttribute('data-last', '640')
 
     // With several engines each panel names the one it is showing…
     expect(within(alpha).getByText('vLLM localhost:8000')).toBeInTheDocument()
@@ -998,7 +1007,7 @@ describe('an engine that does not report a panel’s metric group', () => {
     expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
     expect(within(latency).queryByText('--')).not.toBeInTheDocument()
     expect(within(latency).queryByTestId('chart-series-Queue')).not.toBeInTheDocument()
-    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-values', '210')
+    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-last', '210')
   })
 
   it('shows the mean, labelled as the mean, in a percentile mode on a means-only engine', async () => {
@@ -1031,7 +1040,7 @@ describe('an engine that does not report a panel’s metric group', () => {
     expect(within(latency).queryByText('400')).not.toBeInTheDocument()
     // The chart draws the mean's own series, under the same label.
     expect(within(latency).getByTestId('chart-series-TTFT mean')).toHaveAttribute(
-      'data-values',
+      'data-last',
       '210',
     )
     // Queue time and batch size are reported here, and read as they always have.
@@ -1218,7 +1227,7 @@ describe('a tile whose metric group is not reported', () => {
 
     const latency = region('Latency')
     expect(within(tile(latency, 'TTFT')).getByText('400')).toBeInTheDocument()
-    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-values', '400')
+    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-last', '400')
     for (const name of ['E2E', 'Queue', 'ITL', 'TPOT', 'Batch']) {
       expect(within(tile(latency, name)).getByText('not reported'), name).toBeInTheDocument()
     }
@@ -1575,8 +1584,8 @@ describe('a tile whose metric group is not reported', () => {
     expect(within(tile(latency, 'TPOT')).getByText('not reported')).toBeInTheDocument()
     expect(within(latency).queryByText('TTFT mean')).not.toBeInTheDocument()
     // Each line is drawn in the statistic its tile shows, under the same label.
-    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-values', '400')
-    expect(within(latency).getByTestId('chart-series-ITL mean')).toHaveAttribute('data-values', '9')
+    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-last', '400')
+    expect(within(latency).getByTestId('chart-series-ITL mean')).toHaveAttribute('data-last', '9')
     expect(within(latency).queryByTestId('chart-series-TPOT')).not.toBeInTheDocument()
   })
 

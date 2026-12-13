@@ -10,6 +10,7 @@ export function NetworkIoPanel({ panel }: PanelContentProps) {
 
   return (
     <IoPanel
+      window={panel.window}
       device={snapshot?.network.name}
       inbound={{
         tag: 'RX',
