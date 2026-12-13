@@ -131,7 +131,8 @@ describe('MetricsHistoryStore windowed reads', () => {
 
     const fiveMin = store.getChartData('gpuUtil', '5m')
     const fifteenMin = store.getChartData('gpuUtil', '15m')
-    expect(fiveMin.length).toBe(301) // now − 300s, inclusive
+    // now − 300 s, inclusive, plus the 10 s a chart scrolls past its left edge.
+    expect(fiveMin.length).toBe(311)
     expect(fifteenMin.length).toBe(601) // window exceeds retained history
     expect(fifteenMin.length).toBeGreaterThan(fiveMin.length)
 

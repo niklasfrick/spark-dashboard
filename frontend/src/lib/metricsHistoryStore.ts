@@ -2,6 +2,7 @@ import { CircularBuffer } from './circular-buffer'
 import { DEFAULT_TIME_WINDOW } from './dashboard/schema'
 import { aggregateEngineMetrics } from './engineAggregate'
 import { engineKey, gpuIndexOf, snapshotGpus } from './identity'
+import { LiveClock } from './liveClock'
 import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 import type { GpuEventData, InferenceRequestData, MetricsSnapshot } from '@/types/metrics'
 
@@ -10,7 +11,11 @@ export interface DataPoint {
   value: number
 }
 
-const BUFFER_CAPACITY = 900 // 15 minutes at 1 sample/sec
+/** How far past its window a chart reads, so its line runs on past the left
+ *  edge while it scrolls, and a sample ages out only once it is out of view. */
+const CHART_READ_MARGIN_MS = 10_000
+// 15 minutes at 1 sample/sec, plus the read margin.
+const BUFFER_CAPACITY = 900 + CHART_READ_MARGIN_MS / 1000
 const EVENT_BUFFER_CAPACITY = 100
 const REQUEST_BUFFER_CAPACITY = 50
 
@@ -259,16 +264,20 @@ export class MetricsHistoryStore {
   private versions = new Map<string, number>()
   private seriesListeners = new Map<string, Set<() => void>>()
   private allListeners = new Set<() => void>()
+  /** Where "now" is on the charts' time axis, learned from when snapshots land. */
+  readonly clock = new LiveClock()
 
   /**
    * Append one snapshot to every series it carries a value for, then notify
    * the changed series' subscribers. A snapshot with an already-seen timestamp
-   * is a re-render artifact, not new data, and is ignored.
+   * is a re-render artifact, not new data, and is ignored. `receivedAt` is the
+   * page time it landed, on `performance.now()`'s clock.
    */
-  ingest(metrics: MetricsSnapshot): void {
+  ingest(metrics: MetricsSnapshot, receivedAt = performance.now()): void {
     if (metrics.timestamp_ms === this.lastTimestamp) return
     this.lastTimestamp = metrics.timestamp_ms
     this.lastSnapshot = metrics
+    this.clock.observe(metrics.timestamp_ms, receivedAt)
 
     const ts = metrics.timestamp_ms
     const changed = new Set<string>()
@@ -445,7 +454,7 @@ export class MetricsHistoryStore {
   getChartData(metric: string, window: TimeWindow = DEFAULT_TIME_WINDOW): DataPoint[] {
     const buffer = this.resolveBuffer(metric)
     if (!buffer) return []
-    const cutoff = this.cutoff(window)
+    const cutoff = this.cutoff(window) - CHART_READ_MARGIN_MS
     return buffer.toArray().filter((dp) => dp.timestamp >= cutoff)
   }
 

@@ -1,8 +1,9 @@
 import type { ComponentProps } from 'react'
-import { describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import { TimeSeriesChart } from '../components/charts/TimeSeriesChart'
-import { MetricsStoreContext } from '../hooks/useMetricsStore'
+import { LiveMotionContext } from '../hooks/useLiveMotion'
+import { MetricsStoreContext, useMetricSeries } from '../hooks/useMetricsStore'
 import { MetricsHistoryStore } from '../lib/metricsHistoryStore'
 import type { MetricsSnapshot } from '../types/metrics'
 import {
@@ -172,13 +173,13 @@ function plotArea(container: HTMLElement): { x: number; width: number } {
 }
 
 /** A snapshot at `ts` with every hardware reading present and no engines. */
-function snapshotAt(ts: number): MetricsSnapshot {
+function snapshotAt(ts: number, gpuUtil = 50): MetricsSnapshot {
   return {
     timestamp_ms: ts,
     gpu: {
       index: 0,
       name: 'GPU 0',
-      utilization_percent: 50,
+      utilization_percent: gpuUtil,
       memory_total_bytes: null,
       memory_used_bytes: null,
       temperature_celsius: 40,
@@ -214,6 +215,10 @@ describe('TimeSeriesChart time axis', () => {
   const T = 1_700_000_300_000
   const FIVE_MINUTES = 300_000
 
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('spans the panel window and ends at the newest sample', () => {
     const data = [
       { timestamp: T - 60_000, value: 10 },
@@ -228,6 +233,8 @@ describe('TimeSeriesChart time axis', () => {
   })
 
   it('ends at the newest sample on the page, not the series own', () => {
+    // Stepping, so the axis ends exactly at that sample.
+    reduceMotion()
     // The series stopped a minute ago; the page has kept receiving snapshots.
     const store = new MetricsHistoryStore()
     act(() => store.ingest(snapshotAt(T)))
@@ -259,5 +266,195 @@ describe('TimeSeriesChart time axis', () => {
     // hides it, instead of widening the axis to reach it.
     expect(stale[0]).toBeCloseTo(plot.x - plot.width * (100_000 / FIVE_MINUTES))
     expect(newest[0]).toBeCloseTo(plot.x + plot.width)
+  })
+})
+
+/** The plot area, from the clip rect the time labels are drawn through. */
+function plotBox(container: HTMLElement) {
+  const rect = container.querySelector('.recharts-cartesian-axis-ticks clipPath rect')
+  const n = (name: string) => Number(rect?.getAttribute(name))
+  return { x: n('x'), y: n('y'), width: n('width'), height: n('height') - 40 }
+}
+
+/** What the chart shows at this instant: each vertex of the line where it is
+ *  drawn after the scroll, and the value it reads on the 0–100 axis. */
+function frame(container: HTMLElement): Array<{ x: number; value: number }> {
+  const line = container.querySelector<SVGGElement>('.recharts-line .live-shift')
+  const shift = Number(/translateX\((-?[\d.e-]+)px\)/.exec(line?.style.transform ?? '')?.[1] ?? 0)
+  const plot = plotBox(container)
+  return vertices(container).map(([x, y]) => ({
+    x: x + shift,
+    value: ((plot.y + plot.height - y) / plot.height) * 100,
+  }))
+}
+
+/** The operator asked the system for reduced motion. */
+function reduceMotion(): void {
+  vi.stubGlobal(
+    'matchMedia',
+    () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
+  )
+}
+
+/** A distinct-looking value per sample, so a vertex can be told from its neighbours. */
+const valueOf = (i: number) => (i * 37) % 101
+
+describe('TimeSeriesChart scrolling', () => {
+  const T0 = 1_700_000_000_000
+  const FRAME_MS = 16
+  /** Samples already in the store when the chart mounts: a full 5 m window and more. */
+  const HISTORY = 330
+
+  function GpuChart() {
+    const data = useMetricSeries('gpuUtil', '5m')
+    return <TimeSeriesChart window="5m" data={data} yDomain={[0, 100]} />
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'],
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  /** A store holding HISTORY samples, one a second, the newest landing now. */
+  function storeWithHistory(): { store: MetricsHistoryStore; next: () => void } {
+    const store = new MetricsHistoryStore()
+    const now = performance.now()
+    for (let i = 0; i < HISTORY; i++) {
+      store.ingest(snapshotAt(T0 + i * 1000, valueOf(i)), now - (HISTORY - 1 - i) * 1000)
+    }
+    let i = HISTORY
+    const next = () => {
+      store.ingest(snapshotAt(T0 + i * 1000, valueOf(i)))
+      i++
+    }
+    return { store, next }
+  }
+
+  it('moves every drawn vertex left with time and never changes one', () => {
+    const { store, next } = storeWithHistory()
+    const { container } = render(
+      <MetricsStoreContext.Provider value={store}>
+        <GpuChart />
+      </MetricsStoreContext.Provider>,
+    )
+    const plot = plotBox(container)
+    const right = plot.x + plot.width
+    const pxPerMs = plot.width / 300_000
+
+    let previous = frame(container)
+    let aged = 0
+    let appended = 0
+    // Fifteen seconds of animation frames. A sample is due every second and
+    // lands 0–90 ms late, a different amount each time.
+    const start = performance.now()
+    let due = 1
+    const lateness = (n: number) => (n * 53) % 91
+    for (let tick = 1; tick <= Math.round(15_200 / FRAME_MS); tick++) {
+      act(() => {
+        vi.advanceTimersByTime(FRAME_MS)
+        if (due <= 15 && performance.now() - start >= due * 1000 + lateness(due)) {
+          next()
+          due++
+        }
+      })
+      const current = frame(container)
+
+      // Line up the two frames: the oldest vertex may have aged out.
+      const dropped = previous.length > 0 && current[0]?.value !== previous[0].value ? 1 : 0
+      const kept = previous.slice(dropped)
+      // Only a vertex already scrolled out of view ages out.
+      if (dropped) {
+        expect(previous[0].x).toBeLessThan(plot.x)
+        aged++
+      }
+      // Every vertex drawn before is still drawn, with its value, and all of
+      // them moved left by the same amount: the time that passed, no more.
+      const moves = kept.map((v, i) => {
+        expect(current[i].value).toBeCloseTo(v.value, 9)
+        return v.x - current[i].x
+      })
+      expect(Math.max(...moves) - Math.min(...moves)).toBeLessThan(1e-6)
+      expect(moves[0]).toBeGreaterThanOrEqual(0)
+      expect(Math.abs(moves[0] - FRAME_MS * pxPerMs)).toBeLessThan(0.002)
+      // A new sample appears past the right edge and scrolls in from there.
+      if (current.length > kept.length) {
+        expect(current.at(-1)!.x).toBeGreaterThan(right)
+        appended++
+      }
+      // The line always reaches the right edge.
+      expect(current.at(-1)!.x).toBeGreaterThanOrEqual(right)
+      expect(current.some((v) => v.x <= right)).toBe(true)
+      previous = current
+    }
+
+    expect(appended).toBe(15)
+    expect(aged).toBe(15)
+    // Each vertex sits at its sample's time: a second apart, one second of
+    // axis apart, and reading the value that sample carried.
+    const last = frame(container)
+    for (let i = 1; i < last.length; i++) {
+      expect(last[i].x - last[i - 1].x).toBeCloseTo(1000 * pxPerMs, 6)
+    }
+    expect(last.at(-1)!.value).toBeCloseTo(valueOf(HISTORY + 14), 9)
+  })
+
+  it('holds the line still while the page is being edited', () => {
+    const { store, next } = storeWithHistory()
+    const tree = (live: boolean) => (
+      <MetricsStoreContext.Provider value={store}>
+        <LiveMotionContext.Provider value={live}>
+          <GpuChart />
+        </LiveMotionContext.Provider>
+      </MetricsStoreContext.Provider>
+    )
+    const { container, rerender } = render(tree(true))
+    act(() => vi.advanceTimersByTime(500))
+
+    rerender(tree(false))
+    const frozen = frame(container)
+    act(() => {
+      next()
+      vi.advanceTimersByTime(3000)
+    })
+    expect(frame(container)).toEqual(frozen)
+
+    // Back to live: the sample that arrived meanwhile is drawn, and the line
+    // scrolls on.
+    rerender(tree(true))
+    act(() => vi.advanceTimersByTime(FRAME_MS))
+    const resumed = frame(container)
+    expect(resumed.at(-1)!.value).toBeCloseTo(valueOf(HISTORY), 9)
+    act(() => vi.advanceTimersByTime(FRAME_MS * 4))
+    expect(frame(container).at(-1)!.x).toBeLessThan(resumed.at(-1)!.x)
+  })
+
+  it('steps once per sample, ending at the newest, under reduced motion', () => {
+    reduceMotion()
+    const { store, next } = storeWithHistory()
+    const { container } = render(
+      <MetricsStoreContext.Provider value={store}>
+        <GpuChart />
+      </MetricsStoreContext.Provider>,
+    )
+    const plot = plotBox(container)
+    const before = frame(container)
+    expect(before.at(-1)!.x).toBeCloseTo(plot.x + plot.width)
+
+    // Time passing alone moves nothing; a sample steps the line by one second.
+    act(() => vi.advanceTimersByTime(900))
+    expect(frame(container)).toEqual(before)
+    act(() => {
+      next()
+      vi.advanceTimersByTime(FRAME_MS)
+    })
+    const after = frame(container)
+    expect(after.at(-1)!.x).toBeCloseTo(plot.x + plot.width)
+    expect(after.at(-2)!.x).toBeCloseTo(before.at(-1)!.x - plot.width / 300)
   })
 })
