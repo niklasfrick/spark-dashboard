@@ -7,6 +7,48 @@ substituteWebSocket()
 
 const frame = (ts: number) => JSON.stringify({ timestamp_ms: ts, gpu_events: [] })
 
+describe('useMetrics on a live socket', () => {
+  beforeEach(() => {
+    MockWebSocket.instances = []
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('flushes each received snapshot without waiting for the timer', () => {
+    const { result } = renderHook(() => useMetrics())
+    const socket = MockWebSocket.instances[0]
+    act(() => {
+      socket.connect()
+      socket.receive(frame(1000))
+    })
+    expect(result.current.metrics?.timestamp_ms).toBe(1000) // no advanceTimers
+    act(() => socket.receive(frame(2000)))
+    expect(result.current.metrics?.timestamp_ms).toBe(2000)
+  })
+
+  it('marks the feed stale after 5 s of silence and clears it on the next snapshot', () => {
+    const { result } = renderHook(() => useMetrics())
+    const socket = MockWebSocket.instances[0]
+    act(() => {
+      socket.connect()
+      socket.receive(frame(1000))
+    })
+
+    // Under the 5 s threshold the watchdog leaves the badge alone.
+    act(() => vi.advanceTimersByTime(4000))
+    expect(result.current.isStale).toBe(false)
+
+    act(() => vi.advanceTimersByTime(2000))
+    expect(result.current.isStale).toBe(true)
+
+    act(() => socket.receive(frame(20000)))
+    expect(result.current.isStale).toBe(false)
+  })
+})
+
 describe('useMetrics on a socket that goes silent without closing', () => {
   beforeEach(() => {
     MockWebSocket.instances = []

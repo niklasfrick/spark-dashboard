@@ -68,6 +68,12 @@ function Probe({ series }: { series: string }) {
   return <output data-testid={series}>{data.map((p) => p.value).join(',')}</output>
 }
 
+/** jsdom's `document.hidden` is a plain prototype getter; shadow it on the
+ *  instance so a spec can drive the hidden-tab path. Always restored. */
+function setHidden(hidden: boolean): void {
+  Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+}
+
 describe('metrics store through the substituted socket', () => {
   beforeEach(() => {
     MockWebSocket.instances = []
@@ -97,11 +103,8 @@ describe('metrics store through the substituted socket', () => {
     const utilRenders = renderCounts['gpuUtil']
     const tempRenders = renderCounts['gpuTemp']
 
-    // The next frame carries no temperature; later frames flush on the timer.
-    act(() => {
-      socket.receive(JSON.stringify(snapshot(2000, 12, null)))
-      vi.advanceTimersByTime(2000)
-    })
+    // The next frame carries no temperature, and goes in on receipt too.
+    act(() => socket.receive(JSON.stringify(snapshot(2000, 12, null))))
 
     expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12')
     expect(renderCounts['gpuUtil']).toBeGreaterThan(utilRenders)
@@ -110,7 +113,7 @@ describe('metrics store through the substituted socket', () => {
     expect(screen.getByTestId('gpuTemp')).toHaveTextContent('40')
   })
 
-  it('keeps the events of a snapshot replaced before it was flushed', () => {
+  it('keeps the events of a snapshot replaced before it was ingested', () => {
     function Events() {
       const events = useGpuEvents('15m')
       return <output data-testid="events">{events.map((e) => e.detail).join(',')}</output>
@@ -127,14 +130,25 @@ describe('metrics store through the substituted socket', () => {
       gpu_events: [{ timestamp_ms: ts, gpu_index: 0, event_type: 'thermal', detail }],
     })
 
-    act(() => socket.receive(JSON.stringify(snapshot(1000, 10, 40))))
-    // Two frames inside one flush window: the first is overwritten unflushed.
-    act(() => {
-      socket.receive(JSON.stringify(withEvent(2000, 'one-tick')))
-      socket.receive(JSON.stringify(snapshot(3000, 10, 40)))
-      vi.advanceTimersByTime(2000)
-    })
+    // A hidden tab is the one place snapshots coalesce: two frames arrive
+    // while hidden, the second replaces the first, and the first one's event
+    // must survive the replacement.
+    setHidden(true)
+    try {
+      act(() => {
+        socket.receive(JSON.stringify(withEvent(2000, 'one-tick')))
+        socket.receive(JSON.stringify(snapshot(3000, 10, 40)))
+      })
+      expect(screen.getByTestId('events')).toHaveTextContent('')
 
-    expect(screen.getByTestId('events')).toHaveTextContent('one-tick')
+      setHidden(false)
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+
+      expect(screen.getByTestId('events')).toHaveTextContent('one-tick')
+    } finally {
+      setHidden(false)
+    }
   })
 })
