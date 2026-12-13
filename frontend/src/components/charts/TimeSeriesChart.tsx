@@ -1,7 +1,10 @@
 // TimeSeriesChart draws one or more metric series as a recharts line chart
-// of 60 points, one per wall-clock bucket of the panel's window.
+// on a time axis that spans the panel's window, cut into 60 wall-clock
+// buckets, one point per bucket. Each point sits at the end of its bucket,
+// and the axis ends at the newest sample, so the plot slides left at a
+// constant speed as time passes (SlideDriver eases each update in).
 //
-// The 60 points come from projectSlots: raw samples partitioned into
+// The points come from projectSlots: raw samples partitioned into
 // wall-clock buckets (floor(ts / bucketMs)), each reduced by an upward-
 // biased accumulator, empty buckets carried forward, leading gaps back-
 // filled. Closed buckets are constants; a new sample inside the open bucket
@@ -17,6 +20,8 @@
 // - anchoring slots to the newest timestamp: every slot then re-picks on
 //   every render (the ripple / stair-step bug)
 // - subsampling by array index: the frozen-left-edge / jittering-details bug
+// - a category x axis (one even step per slot): every bucket rollover then
+//   shifts all points one slot in a single frame (the hop)
 // - timestamp-keyed merging: mergeSeries aligns the lines of one chart by
 //   output slot; keying rows by timestamp splits one slot into several
 //   whenever raw instants diverge
@@ -33,6 +38,7 @@ import {
   CartesianGrid,
   ReferenceLine,
   ReferenceArea,
+  usePlotArea,
 } from 'recharts'
 import {
   ChartContainer,
@@ -100,7 +106,6 @@ function formatTime(timestamp: number): string {
   return d.toLocaleTimeString('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
     hour12: false,
   })
 }
@@ -110,17 +115,21 @@ function eventStrokeColor(type: string): string {
   return NVIDIA_THEME.warning
 }
 
-// Pad data to a fixed number of points so the SVG path always has the same
-// number of commands, enabling smooth CSS `d` transitions between frames.
-const CHART_POINTS = 60
+// The window is cut into 60 buckets, all of them visible. Three more are
+// projected so the line always reaches both plot edges: the open bucket's
+// point lies up to one bucket past the right edge, and a slide starts up to
+// one bucket displaced to the right, which needs two beyond the left edge.
+const VISIBLE_BUCKETS = 60
+const CHART_POINTS = VISIBLE_BUCKETS + 3
 
 // Upward-biased exponential smoother: quick to climb, slow to fall.
 const ALPHA_UP = 0.5
 const ALPHA_DOWN = 0.2
 
-// The 60 points a chart draws, as a pure function of (samples, bucketMs).
+// The CHART_POINTS points a chart draws, as a pure function of (samples,
+// bucketMs).
 //
-// Slot i is the wall-clock bucket `lastBucket - 59 + i`. lastBucket defaults
+// Slot i is the wall-clock bucket `lastBucket - 62 + i`. lastBucket defaults
 // to the bucket of the newest sample; mergeSeries passes the newest bucket
 // across all of a chart's series so their slots line up. A bucket with
 // samples collapses to the accumulator seeded with its first sample; an empty
@@ -169,8 +178,8 @@ export function projectSlots(
       }
       carry = {
         value: acc,
-        // The bucket's newest raw instant, so tooltips and ReferenceLines
-        // stay on real times rather than slot targets.
+        // The bucket's newest raw instant; the newest bucket's is where
+        // the time axis ends.
         timestamp: samples[samples.length - 1].timestamp,
       }
     } else if (carry === null) {
@@ -195,8 +204,9 @@ export function projectSlots(
 // series at that slot. A series that stopped early has no key in the slots
 // after its last sample, and a series with no data at all (projectSlots
 // returns []) has none anywhere; either way its line simply ends. Each row
-// holds `timestamp` plus the values under the keys `s0`, `s1`, ... — the
-// dataKeys chartConfig registers and <Line> reads.
+// holds `timestamp`, `x` (the end of the slot's bucket, where the time axis
+// places it), and the values under the keys `s0`, `s1`, ... — the dataKeys
+// chartConfig registers and <Line> reads.
 // eslint-disable-next-line react-refresh/only-export-components -- exported for unit test
 export function mergeSeries(
   seriesList: ChartSeries[],
@@ -222,9 +232,67 @@ export function mergeSeries(
     }
     if (!any) continue
     row.timestamp = newest
+    row.x = (lastBucket - (CHART_POINTS - 1) + i + 1) * bucketMs
     rows.push(row)
   }
   return rows
+}
+
+// What travels with time: the lines, anything pinned to an instant, and the
+// x tick labels. The y axis and the horizontal grid stay put.
+const SLIDE_TARGETS =
+  '.recharts-line, .recharts-reference-area, .recharts-reference-line, .recharts-xAxis-tick-labels'
+// A line's clip rect sits inside the line's own group, so it is pushed back
+// by the same distance to stay still on screen.
+const SLIDE_CLIPS = '.recharts-line clipPath rect'
+
+// Renders nothing. Each time the newest instant advances by dt, the chart has
+// just been laid out dt further along; start it displaced back by that
+// distance and let it travel there over the same dt, so the plot moves at one
+// speed (plot width / window) whatever the update cadence is.
+function SlideDriver({
+  rootRef,
+  newest,
+  spanMs,
+}: {
+  rootRef: React.RefObject<HTMLDivElement | null>
+  newest: number
+  spanMs: number
+}) {
+  const width = usePlotArea()?.width ?? 0
+  const last = React.useRef({ newest: 0, at: 0, fromPx: 0, durMs: 1 })
+  React.useLayoutEffect(() => {
+    const prev = last.current
+    const dt = newest - prev.newest
+    const now = performance.now()
+    const root = rootRef.current
+    // A jump longer than a bucket (hidden tab, reconnect) would outrun the
+    // left slack, so it snaps instead.
+    if (
+      !root || !width || prev.newest === 0 || dt <= 0 || dt > spanMs / VISIBLE_BUCKETS ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      last.current = { newest, at: now, fromPx: 0, durMs: 1 }
+      return
+    }
+    // Whatever the previous slide had not finished yet is carried over.
+    const unfinished = prev.fromPx * Math.max(0, 1 - (now - prev.at) / prev.durMs)
+    const fromPx = (dt / spanMs) * width + unfinished
+    last.current = { newest, at: now, fromPx, durMs: dt }
+    const run = (selector: string, px: number) => {
+      for (const el of root.querySelectorAll(selector)) {
+        el.animate?.([{ transform: `translateX(${px}px)` }, { transform: 'translateX(0px)' }], {
+          duration: dt,
+          // Quarter-pixel steps: indistinguishable from linear, but the SVG
+          // is repainted a few times per update instead of on every frame.
+          easing: `steps(${Math.max(1, Math.round(Math.abs(px) * 4))}, end)`,
+        })
+      }
+    }
+    run(SLIDE_TARGETS, fromPx)
+    run(SLIDE_CLIPS, -fromPx)
+  }, [newest, spanMs, width, rootRef])
+  return null
 }
 
 export const TimeSeriesChart = React.memo(function TimeSeriesChart({
@@ -244,9 +312,10 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
 }: TimeSeriesChartProps) {
   const isMulti = series && series.length > 0
 
-  // One window, one bucket width: the chart divides the panel's window into
-  // CHART_POINTS equal buckets, so 60 slots always span exactly the window.
-  const bucketMs = (TIME_WINDOW_SECONDS[window] * 1000) / CHART_POINTS
+  // One window, one bucket width: the axis spans exactly the panel's window,
+  // cut into VISIBLE_BUCKETS equal buckets.
+  const spanMs = TIME_WINDOW_SECONDS[window] * 1000
+  const bucketMs = spanMs / VISIBLE_BUCKETS
 
   // Build chart config and data depending on mode
   let chartData: Array<Record<string, number>>
@@ -264,13 +333,22 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
     }
   } else {
     const lineColor = color ?? NVIDIA_THEME.chartLine
-    // Projected against its own newest sample, so no slot is undefined.
-    const paddedData = projectSlots(data ?? [], bucketMs).filter((d) => d !== undefined)
-    chartData = paddedData.map((d) => ({ timestamp: d.timestamp, value: d.value }))
-    chartConfig = { value: { label: seriesLabel ?? unit ?? '', color: lineColor } }
-    lineKeys = [{ key: 'value', color: lineColor, axis: 'left' }]
+    chartData = mergeSeries([{ data: data ?? [], label: '', color: lineColor }], bucketMs)
+    chartConfig = { s0: { label: seriesLabel ?? unit ?? '', color: lineColor } }
+    lineKeys = [{ key: 's0', color: lineColor, axis: 'left' }]
   }
   const hasRightAxis = lineKeys.some((l) => l.axis === 'right')
+
+  // The axis ends at the newest sample: the last row is the newest bucket,
+  // and its timestamp is the newest raw instant across the series.
+  const newest = chartData.at(-1)?.timestamp ?? 0
+  // Labels on round wall-clock times, travelling with the line.
+  const tickMs = spanMs <= 300_000 ? 120_000 : 300_000
+  const ticks: number[] = []
+  for (let t = Math.ceil((newest - spanMs) / tickMs) * tickMs; newest > 0 && t <= newest; t += tickMs) {
+    ticks.push(t)
+  }
+  const rootRef = React.useRef<HTMLDivElement>(null)
   // Tight y-axis width so the plot area sits close to the card's left
   // edge — keeps chart lines roughly aligned with the title/legend above.
   const Y_AXIS_WIDTH = 32
@@ -281,7 +359,7 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
     // The chart fills the box it is given and never asks for one of its own —
     // a panel's height is the grid's to decide, and the panel below it is the
     // one that pays for any extra.
-    <div className={`h-full min-h-0 flex flex-col ${className ?? ''}`}>
+    <div ref={rootRef} className={`h-full min-h-0 flex flex-col ${className ?? ''}`}>
       {hasHeader && (
         // Only rendered when it has something in it. Reserving the band
         // unconditionally cost every single-series panel a chart-height's worth
@@ -314,19 +392,24 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
         className="w-full flex-1 min-h-0 aspect-auto"
       >
         <LineChart data={chartData}>
+          <SlideDriver rootRef={rootRef} newest={newest} spanMs={spanMs} />
           <CartesianGrid
             stroke={NVIDIA_THEME.chartGrid}
             strokeDasharray="3 3"
             vertical={false}
           />
           <XAxis
-            dataKey="timestamp"
+            dataKey="x"
+            type="number"
+            domain={[newest - spanMs, newest]}
+            allowDataOverflow
+            ticks={ticks}
+            interval={0}
             stroke={NVIDIA_THEME.chartAxis}
             fontSize={11}
             tickLine={false}
             axisLine={false}
             tickFormatter={formatTime}
-            minTickGap={60}
           />
           <YAxis
             yAxisId="left"
