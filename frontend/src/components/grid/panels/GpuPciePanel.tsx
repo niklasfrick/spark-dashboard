@@ -40,6 +40,7 @@ export function GpuPciePanel({ panel }: PanelContentProps) {
 
   return (
     <IoPanel
+      window={panel.window}
       device={gpu.name}
       label={gpuLabel(resolution, 'PCIe')}
       inbound={{

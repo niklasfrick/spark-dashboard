@@ -24,7 +24,7 @@ export function GpuPowerPanel({ panel }: PanelContentProps) {
 
   const watts = Math.round(gpu.power_watts)
   const label = gpuLabel(resolution, 'GPU Power')
-  const chart = <TimeSeriesChart data={data} unit="W" seriesLabel="Power" />
+  const chart = <TimeSeriesChart window={panel.window} data={data} unit="W" seriesLabel="Power" />
 
   const fullScale = gpu.power_limit_watts ?? gpu.power_peak_watts ?? null
   if (fullScale === null) {

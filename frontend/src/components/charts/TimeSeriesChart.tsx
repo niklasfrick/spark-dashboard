@@ -1,3 +1,29 @@
+// TimeSeriesChart draws one or more metric series as a recharts line chart
+// of 60 points, one per wall-clock bucket of the panel's window.
+//
+// The 60 points come from projectSlots: raw samples partitioned into
+// wall-clock buckets (floor(ts / bucketMs)), each reduced by an upward-
+// biased accumulator, empty buckets carried forward, leading gaps back-
+// filled. Closed buckets are constants; a new sample inside the open bucket
+// changes only the last slot. It is a pure projection over what
+// getChartData returns — it stores nothing, because the ring buffer in
+// metricsHistoryStore is the single history.
+//
+// It deliberately does not position bars: inferenceTimeline's timelineAxis
+// answers the same-sounding question for bars and differs on purpose — bars
+// sit at percentages of an axis and carry no fixed command count.
+//
+// Do not "fix" these back:
+// - anchoring slots to the newest timestamp: every slot then re-picks on
+//   every render (the ripple / stair-step bug)
+// - subsampling by array index: the frozen-left-edge / jittering-details bug
+// - timestamp-keyed merging: mergeSeries aligns the lines of one chart by
+//   output slot; keying rows by timestamp splits one slot into several
+//   whenever raw instants diverge
+// - averaging samples: it flattens the spikes these panels exist to show —
+//   the accumulator's upward bias is the compromise, not a peak picker
+// - "bucket" here means a wall-clock time bin, not a Prometheus histogram
+//   bucket (lib/slo.ts and friends)
 import React from 'react'
 import {
   LineChart,
@@ -14,6 +40,7 @@ import {
   ChartTooltipContent,
 } from '@/components/ui/chart'
 import { NVIDIA_THEME } from '@/lib/theme'
+import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 
 interface DataPoint {
   timestamp: number
@@ -58,6 +85,12 @@ interface TimeSeriesChartProps {
    * `unit`. Multi-line mode uses each series' own `label` instead.
    */
   seriesLabel?: string
+  /**
+   * The panel's time window. Required, not defaulted: the bucket width
+   * projectSlots divides by must be the same window the data was fetched
+   * under, and a default would make that divergence silent.
+   */
+  window: TimeWindow
   /** Extra classes applied to the outer wrapper (e.g. grid column placement). */
   className?: string
 }
@@ -81,55 +114,117 @@ function eventStrokeColor(type: string): string {
 // number of commands, enabling smooth CSS `d` transitions between frames.
 const CHART_POINTS = 60
 
+// Upward-biased exponential smoother: quick to climb, slow to fall.
+const ALPHA_UP = 0.5
+const ALPHA_DOWN = 0.2
+
+// The 60 points a chart draws, as a pure function of (samples, bucketMs).
+//
+// Slot i is the wall-clock bucket `lastBucket - 59 + i`. lastBucket defaults
+// to the bucket of the newest sample; mergeSeries passes the newest bucket
+// across all of a chart's series so their slots line up. A bucket with
+// samples collapses to the accumulator seeded with its first sample; an empty
+// bucket between filled ones repeats the previous bucket's value and
+// timestamp (flat across a gap); buckets before the first sample back-fill
+// the first value. Slots after the series' newest sample stay undefined, so a
+// series that stopped ends where it stopped instead of being stretched to the
+// right edge with a frozen value.
+//
+// "bucket" here means a wall-clock time bin, not a Prometheus histogram
+// bucket.
 // eslint-disable-next-line react-refresh/only-export-components -- exported for unit test
-export function padData(data: DataPoint[]): DataPoint[] {
+export function projectSlots(
+  data: DataPoint[],
+  bucketMs: number,
+  lastBucket?: number,
+): Array<DataPoint | undefined> {
   if (data.length === 0) return []
-  if (data.length === CHART_POINTS) return data
-  if (data.length > CHART_POINTS) {
-    // Evenly spaced across the whole window; first and last (newest) kept.
-    const last = data.length - 1
-    return Array.from(
-      { length: CHART_POINTS },
-      (_, i) => data[Math.round((i * last) / (CHART_POINTS - 1))],
-    )
+
+  // One pass: group samples by the bucket their timestamp names. Order
+  // within a bucket is input order (the backend stamps wall clock, monotonic).
+  const buckets = new Map<number, DataPoint[]>()
+  for (const point of data) {
+    const index = Math.floor(point.timestamp / bucketMs)
+    const bucket = buckets.get(index)
+    if (bucket) bucket.push(point)
+    else buckets.set(index, [point])
   }
 
+  const ownLast = Math.floor(data[data.length - 1].timestamp / bucketMs)
+  const end = lastBucket ?? ownLast
   const first = data[0]
-  const interval = data.length > 1 ? data[1].timestamp - data[0].timestamp : 1000
-  const padding = Array.from(
-    { length: CHART_POINTS - data.length },
-    (_, i) => ({
-      timestamp: first.timestamp - (CHART_POINTS - data.length - i) * interval,
-      value: first.value,
-    }),
-  )
-  return [...padding, ...data]
+  const out = new Array<DataPoint | undefined>(CHART_POINTS).fill(undefined)
+  let carry: DataPoint | null = null
+
+  for (let i = 0; i < CHART_POINTS; i++) {
+    const index = end - (CHART_POINTS - 1) + i
+    if (index > ownLast) break
+    const samples = buckets.get(index)
+    if (samples) {
+      // Seeded with the bucket's first sample; upward-biased smoother.
+      let acc = samples[0].value
+      for (let k = 1; k < samples.length; k++) {
+        const alpha = samples[k].value > acc ? ALPHA_UP : ALPHA_DOWN
+        acc += alpha * (samples[k].value - acc)
+      }
+      carry = {
+        value: acc,
+        // The bucket's newest raw instant, so tooltips and ReferenceLines
+        // stay on real times rather than slot targets.
+        timestamp: samples[samples.length - 1].timestamp,
+      }
+    } else if (carry === null) {
+      // Leading gap: a young series still fills the frame. The timestamp is
+      // the bucket's start — deterministic and monotonic with real buckets.
+      carry = { value: first.value, timestamp: index * bucketMs }
+    }
+    // An empty bucket after a filled one keeps `carry`: value and timestamp
+    // both repeat, so the line is flat across the gap and the count holds.
+    // The same object may alias across consecutive carry slots; downstream
+    // only reads, so per-slot copies would be wasted.
+    out[i] = carry
+  }
+  return out
 }
 
-/**
- * Merge multiple series into a single array keyed by timestamp.
- * Each entry has `timestamp` plus one field per series index: `s0`, `s1`, ...
- */
-function mergeSeries(
+// Merge the per-series projected arrays into one table, one row per output
+// slot. Every series is projected against the same last bucket (the newest
+// across the chart), so slot i names the same wall-clock bucket for all of
+// them; timestamp keying would split one slot into several rows whenever raw
+// instants diverge. The row timestamp is the newest raw instant across the
+// series at that slot. A series that stopped early has no key in the slots
+// after its last sample, and a series with no data at all (projectSlots
+// returns []) has none anywhere; either way its line simply ends. Each row
+// holds `timestamp` plus the values under the keys `s0`, `s1`, ... — the
+// dataKeys chartConfig registers and <Line> reads.
+// eslint-disable-next-line react-refresh/only-export-components -- exported for unit test
+export function mergeSeries(
   seriesList: ChartSeries[],
+  bucketMs: number,
 ): Array<Record<string, number>> {
-  // Pad each series individually
-  const paddedAll = seriesList.map((s) => padData(s.data))
-
-  // Build a map of timestamp → merged row
-  const map = new Map<number, Record<string, number>>()
-  for (let si = 0; si < paddedAll.length; si++) {
-    for (const pt of paddedAll[si]) {
-      let row = map.get(pt.timestamp)
-      if (!row) {
-        row = { timestamp: pt.timestamp }
-        map.set(pt.timestamp, row)
-      }
+  let lastBucket = -Infinity
+  for (const s of seriesList) {
+    const newest = s.data[s.data.length - 1]
+    if (newest) lastBucket = Math.max(lastBucket, Math.floor(newest.timestamp / bucketMs))
+  }
+  const paddedAll = seriesList.map((s) => projectSlots(s.data, bucketMs, lastBucket))
+  const rows: Array<Record<string, number>> = []
+  for (let i = 0; i < CHART_POINTS; i++) {
+    const row: Record<string, number> = { timestamp: 0 }
+    let newest = 0
+    let any = false
+    for (let si = 0; si < paddedAll.length; si++) {
+      const pt = paddedAll[si][i]
+      if (!pt) continue
+      any = true
+      if (pt.timestamp > newest) newest = pt.timestamp
       row[`s${si}`] = pt.value
     }
+    if (!any) continue
+    row.timestamp = newest
+    rows.push(row)
   }
-
-  return Array.from(map.values()).sort((a, b) => a.timestamp - b.timestamp)
+  return rows
 }
 
 export const TimeSeriesChart = React.memo(function TimeSeriesChart({
@@ -144,9 +239,14 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
   tooltipLabel,
   hideTooltipLabel = false,
   seriesLabel,
+  window,
   className,
 }: TimeSeriesChartProps) {
   const isMulti = series && series.length > 0
+
+  // One window, one bucket width: the chart divides the panel's window into
+  // CHART_POINTS equal buckets, so 60 slots always span exactly the window.
+  const bucketMs = (TIME_WINDOW_SECONDS[window] * 1000) / CHART_POINTS
 
   // Build chart config and data depending on mode
   let chartData: Array<Record<string, number>>
@@ -154,7 +254,7 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
   let lineKeys: Array<{ key: string; color: string; axis: 'left' | 'right' }>
 
   if (isMulti) {
-    chartData = mergeSeries(series)
+    chartData = mergeSeries(series, bucketMs)
     chartConfig = {}
     lineKeys = []
     for (let i = 0; i < series.length; i++) {
@@ -164,7 +264,8 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
     }
   } else {
     const lineColor = color ?? NVIDIA_THEME.chartLine
-    const paddedData = padData(data ?? [])
+    // Projected against its own newest sample, so no slot is undefined.
+    const paddedData = projectSlots(data ?? [], bucketMs).filter((d) => d !== undefined)
     chartData = paddedData.map((d) => ({ timestamp: d.timestamp, value: d.value }))
     chartConfig = { value: { label: seriesLabel ?? unit ?? '', color: lineColor } }
     lineKeys = [{ key: 'value', color: lineColor, axis: 'left' }]

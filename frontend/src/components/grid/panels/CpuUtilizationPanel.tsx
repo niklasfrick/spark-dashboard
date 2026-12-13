@@ -35,7 +35,7 @@ export function CpuUtilizationPanel({ panel }: PanelContentProps) {
         />
       )}
       chart={
-        <TimeSeriesChart data={data} yDomain={[0, 100]} unit="%" seriesLabel="CPU" />
+        <TimeSeriesChart window={panel.window} data={data} yDomain={[0, 100]} unit="%" seriesLabel="CPU" />
       }
       below={cpu.per_core.length > 0 ? <CoreHeatmap cores={cpu.per_core} /> : undefined}
     />
