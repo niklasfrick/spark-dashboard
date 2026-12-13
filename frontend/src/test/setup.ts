@@ -7,6 +7,47 @@ import '@testing-library/jest-dom/vitest'
 
 import { afterEach } from 'vitest'
 
+// jsdom only provides localStorage for non-opaque origins, and on Node >= 25
+// vitest's jsdom environment ends up exposing a broken stub for it: the getter
+// returns an empty object with no methods, so the whole suite dies in the
+// cleanup below on a TypeError that points nowhere near the real cause. When
+// the native API is unusable, repair the environment's Storage surface with an
+// in-memory implementation. The methods go on Storage.prototype rather than as
+// own properties of a stub, so specs that mock Storage.prototype methods (the
+// storage-denied tests) mock and restore the very implementations in use. On
+// working environments (CI's Node 24, real browsers) this check passes and
+// nothing is replaced.
+if (
+  typeof window !== 'undefined' &&
+  typeof window.localStorage?.getItem !== 'function'
+) {
+  const memory = new Map<string, string>()
+  Storage.prototype.getItem = function getItem(key: string) {
+    return memory.get(String(key)) ?? null
+  }
+  Storage.prototype.setItem = function setItem(key: string, value: string) {
+    memory.set(String(key), value)
+  }
+  Storage.prototype.removeItem = function removeItem(key: string) {
+    memory.delete(String(key))
+  }
+  Storage.prototype.clear = function clear() {
+    memory.clear()
+  }
+  Storage.prototype.key = function key(index: number) {
+    return Array.from(memory.keys())[index] ?? null
+  }
+  Object.defineProperty(Storage.prototype, 'length', {
+    configurable: true,
+    get: () => memory.size,
+  })
+  const storage = Object.create(Storage.prototype)
+  Object.defineProperty(window, 'localStorage', {
+    configurable: true,
+    get: () => storage,
+  })
+}
+
 // Browser storage belongs to the browser, not to one spec. Without this, a page
 // one spec opened would be the page the next spec's root returns to.
 afterEach(() => {
