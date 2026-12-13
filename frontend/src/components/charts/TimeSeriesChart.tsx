@@ -60,10 +60,25 @@ interface TimeSeriesChartProps {
    * `unit`. Multi-line mode uses each series' own `label` instead.
    */
   seriesLabel?: string
-  /** The panel's time window: how much history the time axis spans. */
+  /** The panel's time window: the most history the time axis spans. */
   window: TimeWindow
   /** Extra classes applied to the outer wrapper (e.g. grid column placement). */
   className?: string
+}
+
+/** The least time the axis spans, so the first few samples after the page
+ *  opens are not each stretched across a fifth of the chart. */
+const MIN_SPAN_MS = 10_000
+
+/**
+ * The stretch of time the axis shows when it ends at `end`: all the history
+ * the chart has, so its line fills the plot from the first sample on, until
+ * that is the panel's window and the axis scrolls. Never less than
+ * `MIN_SPAN_MS`.
+ */
+function timeDomain(end: number, oldest: number | undefined, windowMs: number): [number, number] {
+  const start = Math.min(oldest ?? end, end - MIN_SPAN_MS)
+  return [Math.max(end - windowMs, start), end]
 }
 
 /** One drawn line: a series and the axis it reads against. */
@@ -119,7 +134,7 @@ function formatTick(timestamp: number, stepMs: number): string {
 }
 
 /** Tick spacings on the time axis, finest first. */
-const TICK_STEPS_MS = [30, 60, 120, 180, 300, 600].map((seconds) => seconds * 1000)
+const TICK_STEPS_MS = [5, 10, 15, 30, 60, 120, 180, 300, 600].map((seconds) => seconds * 1000)
 /** The least room one time label gets on the axis. */
 const MIN_TICK_GAP_PX = 64
 
@@ -190,7 +205,8 @@ interface Hover {
  * readout. They are drawn on time, not on pixels: the lines in seconds across,
  * the labels and the hover cursor each at their own time. Every animation
  * frame one transform maps time onto the plot for where the clock has got to,
- * so the chart scrolls without drawing anything again.
+ * so the chart scrolls and, while the history is still shorter than the
+ * window, widens, without drawing anything again.
  */
 function LiveLayer() {
   const model = useContext(LiveModelContext)!
@@ -230,7 +246,7 @@ function LiveLayer() {
   const apply = useCallback(
     (axisEnd: number) => {
       if (!plot || !lineGroup.current) return
-      const domain: [number, number] = [axisEnd - windowMs, axisEnd]
+      const domain = timeDomain(axisEnd, origin, windowMs)
       const pxPerMs = plot.width / (domain[1] - domain[0])
       const x = (t: number) => plot.x + (t - domain[0]) * pxPerMs
       if (origin !== undefined) {
@@ -276,8 +292,8 @@ function LiveLayer() {
 
   // The labels for the span this render shows, one step past each end so a
   // label is already there when it scrolls in.
-  const [lo, hi] = [end - windowMs, end]
-  const step = tickStep(windowMs, plot.width)
+  const [lo, hi] = timeDomain(end, origin, windowMs)
+  const step = tickStep(hi - lo, plot.width)
   const ticks: number[] = []
   for (let t = Math.floor(lo / step) * step; t <= hi + step; t += step) ticks.push(t)
 

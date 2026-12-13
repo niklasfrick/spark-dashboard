@@ -246,17 +246,32 @@ describe('TimeSeriesChart time axis', () => {
     vi.unstubAllGlobals()
   })
 
-  it('spans the panel window and ends at the newest sample', () => {
+  it('fills the plot with the history it has, ending at the newest sample', () => {
     const data = [
       { timestamp: T - 60_000, value: 10 },
+      { timestamp: T - 30_000, value: 30 },
+      { timestamp: T, value: 20 },
+    ]
+    const { container } = render(<TimeSeriesChart window="5m" data={data} yDomain={[0, 100]} />)
+    const plot = plotBox(container)
+    const [first, middle, last] = onScreen(container)
+
+    expect(first.x).toBeCloseTo(plot.x)
+    expect(middle.x).toBeCloseTo(plot.x + plot.width / 2)
+    expect(last.x).toBeCloseTo(plot.x + plot.width)
+  })
+
+  it('spans at least ten seconds, so a first sample or two do not fill it alone', () => {
+    const data = [
+      { timestamp: T - 1000, value: 10 },
       { timestamp: T, value: 20 },
     ]
     const { container } = render(<TimeSeriesChart window="5m" data={data} yDomain={[0, 100]} />)
     const plot = plotBox(container)
     const [first, last] = onScreen(container)
 
+    expect(first.x).toBeCloseTo(plot.x + plot.width * 0.9)
     expect(last.x).toBeCloseTo(plot.x + plot.width)
-    expect(first.x).toBeCloseTo(plot.x + plot.width * (1 - 60_000 / FIVE_MINUTES))
   })
 
   it('ends at the newest sample on the page, not the series own', () => {
@@ -275,12 +290,13 @@ describe('TimeSeriesChart time axis', () => {
       </MetricsStoreContext.Provider>,
     )
     const plot = plotBox(container)
-    const last = onScreen(container).at(-1)!
+    const [first, last] = onScreen(container)
 
-    expect(last.x).toBeCloseTo(plot.x + plot.width * (1 - 60_000 / FIVE_MINUTES))
+    expect(first.x).toBeCloseTo(plot.x)
+    expect(last.x).toBeCloseTo(plot.x + plot.width / 2)
   })
 
-  it('does not stretch the axis to points older than the window', () => {
+  it('spans the window at most, leaving older points off the left edge', () => {
     const data = [
       { timestamp: T - 400_000, value: 10 },
       { timestamp: T, value: 20 },
@@ -420,6 +436,63 @@ describe('TimeSeriesChart scrolling', () => {
       expect(last[i].x - last[i - 1].x).toBeCloseTo(1000 * pxPerMs, 6)
     }
     expect(last.at(-1)!.value).toBeCloseTo(valueOf(330 + 14), 1)
+  })
+
+  it('widens the axis as history builds up, keeping every vertex at its time and value', () => {
+    // Twenty seconds of history, well short of the 5 m window.
+    const live = liveStore(20)
+    const container = renderChart(live.store)
+    const plot = plotBox(container)
+    const right = plot.x + plot.width
+
+    let previous = frame(container)
+    let pxPerSample = Infinity
+    /** The seconds of history the plot spans now. */
+    const span = () => plot.width / pxPerSample
+    play(12_500, live.deliver, () => {
+      const current = frame(container)
+      // Nothing has aged out: vertex i is sample i, and still reads its value.
+      previous.forEach((v, i) => expect(current[i].value).toBe(v.value))
+      // Every vertex sits at its own time on one shared scale: a second apart,
+      // the same distance apart. That distance only shrinks as the axis widens.
+      const step = (current.at(-1)!.x - current[0].x) / (current.length - 1)
+      current.forEach((v, i) => expect(v.x).toBeCloseTo(current[0].x + i * step, 6))
+      expect(step).toBeLessThanOrEqual(pxPerSample + 1e-9)
+      if (pxPerSample === Infinity) expect(plot.width / step).toBeLessThan(19)
+      pxPerSample = step
+      // The line fills the plot: from the oldest sample at the left edge to
+      // past the right one.
+      expect(current[0].x).toBeCloseTo(plot.x, 6)
+      expect(current.at(-1)!.x).toBeGreaterThanOrEqual(right)
+      previous = current
+    })
+
+    // Twelve more samples: 32 of them, all but the newest second or so on
+    // screen, where the first twenty were.
+    expect(previous).toHaveLength(32)
+    expect(span()).toBeGreaterThan(29.5)
+    expect(span()).toBeLessThan(31)
+  })
+
+  it('stops widening at the window and scrolls on from there', () => {
+    // Five seconds short of the 5 m window.
+    const live = liveStore(295)
+    const container = renderChart(live.store)
+    const plot = plotBox(container)
+    const pxPerMs = plot.width / FIVE_MINUTES
+
+    const spacing = () => {
+      const f = frame(container)
+      return (f.at(-1)!.x - f[0].x) / (f.length - 1) / 1000
+    }
+    // Still widening: the samples crowd closer than the window will hold them.
+    expect(spacing()).toBeGreaterThan(pxPerMs * 1.001)
+    play(10_000, live.deliver, () => {
+      expect(spacing()).toBeGreaterThanOrEqual(pxPerMs - 1e-9)
+    })
+    // The window is full: the scale holds and the oldest samples leave on the left.
+    expect(spacing()).toBeCloseTo(pxPerMs, 9)
+    expect(frame(container)[0].x).toBeLessThan(plot.x)
   })
 
   it('holds the line still while the page is being edited', () => {
