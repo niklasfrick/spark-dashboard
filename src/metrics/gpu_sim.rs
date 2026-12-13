@@ -61,6 +61,7 @@ pub fn simulated_gpus(count: u32, base_index: u32, timestamp_ms: u64) -> Vec<Gpu
                 temperature_celsius: Some(temperature(index, timestamp_ms)),
                 power_watts: Some(POWER_LIMIT_WATTS * (0.2 + 0.7 * util / 100.0)),
                 power_limit_watts: Some(POWER_LIMIT_WATTS),
+                power_peak_watts: None,
                 clock_graphics_mhz: Some(clock_mhz),
                 clock_sm_mhz: Some(clock_mhz),
                 clock_memory_mhz: Some(9001),

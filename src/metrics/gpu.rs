@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::metrics::GpuMetrics;
 
 #[cfg(target_os = "linux")]
@@ -35,7 +37,8 @@ pub fn nvml_optional<T>(result: Result<T, NvmlError>) -> Option<T> {
 /// returns `NotSupported` (nvidia-smi shows `Pwr:Usage/Cap` as `"4W / N/A"`), so
 /// we fall through to the enforced/default/constraint limits. Some discrete GPUs
 /// or future firmware expose a cap through one of these even when the primary
-/// query is unsupported. Returns `None` when no source reports a usable limit.
+/// query is unsupported. Returns `None` when no source reports a usable limit,
+/// which on the GB10 is every source.
 #[cfg(target_os = "linux")]
 fn resolve_power_limit_mw(device: &nvml_wrapper::Device) -> Option<u32> {
     nvml_optional(device.power_management_limit())
@@ -43,6 +46,51 @@ fn resolve_power_limit_mw(device: &nvml_wrapper::Device) -> Option<u32> {
         .or_else(|| nvml_optional(device.power_management_limit_default()))
         .or_else(|| nvml_optional(device.power_management_limit_constraints()).map(|c| c.max_limit))
         .filter(|&mw| mw > 0)
+}
+
+/// The GPU's power limit in watts: the limit NVML reads, else the stated
+/// maximum of a GPU whose NVML reports none.
+///
+/// NVIDIA states the GB10's GPU draws at most 120 W, and NVML's power reading
+/// there is the GPU's alone, so 120 W is that reading's full scale. The 140 W
+/// GB10 TDP covers the CPU too.
+/// <https://forums.developer.nvidia.com/t/352253>
+///
+/// Platform-neutral so the policy is tested everywhere, though only the Linux
+/// collector calls it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn power_limit_watts(nvml_limit_mw: Option<u32>, name: Option<&str>) -> Option<f64> {
+    match (nvml_limit_mw, name) {
+        (Some(mw), _) => Some(f64::from(mw) / 1000.0),
+        (None, Some("NVIDIA GB10")) => Some(120.0),
+        (None, _) => None,
+    }
+}
+
+/// The highest draw each GPU has reported, keyed by GPU index.
+///
+/// A GPU with no power limit and no known rating has no full scale for its
+/// power gauge. Its peak is the next best: the collector owns it for the life
+/// of the process, so it only grows, and a page reload or a page switch never
+/// resets it the way a scale taken from the browser's own history did.
+#[derive(Default)]
+pub struct PowerPeaks(HashMap<u32, f64>);
+
+impl PowerPeaks {
+    /// Records each GPU's draw and sends its peak with the GPUs that have no
+    /// power limit. A known limit always wins, and a zero peak is no scale.
+    pub fn observe(&mut self, gpus: &mut [GpuMetrics]) {
+        for gpu in gpus {
+            let (Some(index), Some(watts)) = (gpu.index, gpu.power_watts) else {
+                continue;
+            };
+            let peak = self.0.entry(index).or_insert(watts);
+            *peak = peak.max(watts);
+            if gpu.power_limit_watts.is_none() && *peak > 0.0 {
+                gpu.power_peak_watts = Some(*peak);
+            }
+        }
+    }
 }
 
 /// NVML's PCIe throughput counters, from KB/s to bytes per second.
@@ -82,6 +130,7 @@ pub fn empty_gpu_metrics() -> GpuMetrics {
         temperature_celsius: None,
         power_watts: None,
         power_limit_watts: None,
+        power_peak_watts: None,
         clock_graphics_mhz: None,
         clock_sm_mhz: None,
         clock_memory_mhz: None,
@@ -150,7 +199,7 @@ fn collect_gpu_metrics_for_device(index: u32, device: &nvml_wrapper::Device) -> 
 
     // NVML returns milliwatts, convert to watts as f64
     let power_watts = nvml_optional(device.power_usage()).map(|mw| mw as f64 / 1000.0);
-    let power_limit_watts = resolve_power_limit_mw(device).map(|mw| mw as f64 / 1000.0);
+    let power_limit_watts = power_limit_watts(resolve_power_limit_mw(device), name.as_deref());
 
     // Each clock query wrapped individually -- memory clock may be N/A on some GPUs
     let clock_graphics_mhz =
@@ -183,6 +232,7 @@ fn collect_gpu_metrics_for_device(index: u32, device: &nvml_wrapper::Device) -> 
         temperature_celsius,
         power_watts,
         power_limit_watts,
+        power_peak_watts: None,
         clock_graphics_mhz,
         clock_sm_mhz,
         clock_memory_mhz,
@@ -264,6 +314,7 @@ pub fn collect_gpu_metrics() -> GpuMetrics {
         temperature_celsius: None,
         power_watts: None,
         power_limit_watts: None,
+        power_peak_watts: None,
         clock_graphics_mhz: None,
         clock_sm_mhz: None,
         clock_memory_mhz: None,
@@ -349,6 +400,94 @@ mod tests {
         fn the_largest_counter_does_not_overflow() {
             let (rx, _) = pcie_bytes_per_sec(Some(u32::MAX), Some(0));
             assert_eq!(rx, Some(u64::from(u32::MAX) * 1024));
+        }
+    }
+
+    mod power_limit_tests {
+        use super::*;
+
+        #[test]
+        fn reports_the_limit_nvml_reads_in_watts() {
+            assert_eq!(
+                power_limit_watts(Some(450_000), Some("NVIDIA GeForce RTX 4090")),
+                Some(450.0)
+            );
+        }
+
+        #[test]
+        fn a_gb10_reports_its_rated_120_w_when_nvml_has_no_limit() {
+            // The DGX Spark answers every NVML power-limit query with
+            // NotSupported, so the gauge had no fixed scale to fill against.
+            assert_eq!(power_limit_watts(None, Some("NVIDIA GB10")), Some(120.0));
+        }
+
+        #[test]
+        fn a_limit_nvml_does_read_wins_over_the_rating() {
+            assert_eq!(
+                power_limit_watts(Some(100_000), Some("NVIDIA GB10")),
+                Some(100.0)
+            );
+        }
+
+        #[test]
+        fn an_unrated_gpu_with_no_nvml_limit_has_none() {
+            assert_eq!(power_limit_watts(None, Some("NVIDIA Unknown")), None);
+            assert_eq!(power_limit_watts(None, None), None);
+        }
+    }
+
+    mod power_peak_tests {
+        use super::*;
+
+        fn gpu(index: u32, watts: f64, limit: Option<f64>) -> GpuMetrics {
+            GpuMetrics {
+                index: Some(index),
+                power_watts: Some(watts),
+                power_limit_watts: limit,
+                ..empty_gpu_metrics()
+            }
+        }
+
+        /// One collection tick: the peak each GPU is sent with.
+        fn tick(peaks: &mut PowerPeaks, mut gpus: Vec<GpuMetrics>) -> Vec<Option<f64>> {
+            peaks.observe(&mut gpus);
+            gpus.iter().map(|gpu| gpu.power_peak_watts).collect()
+        }
+
+        #[test]
+        fn grows_with_the_draw_and_never_shrinks() {
+            let mut peaks = PowerPeaks::default();
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 9.0, None)]), [Some(9.0)]);
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 60.0, None)]), [Some(60.0)]);
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 9.0, None)]), [Some(60.0)]);
+        }
+
+        #[test]
+        fn is_kept_per_gpu() {
+            let mut peaks = PowerPeaks::default();
+            tick(&mut peaks, vec![gpu(0, 80.0, None), gpu(1, 20.0, None)]);
+            assert_eq!(
+                tick(&mut peaks, vec![gpu(0, 10.0, None), gpu(1, 10.0, None)]),
+                [Some(80.0), Some(20.0)]
+            );
+        }
+
+        #[test]
+        fn is_unused_when_the_gpu_has_a_power_limit() {
+            let mut peaks = PowerPeaks::default();
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 300.0, Some(450.0))]), [None]);
+        }
+
+        #[test]
+        fn is_none_until_the_gpu_has_drawn_power() {
+            // A zero peak is no full scale: the gauge would divide by it.
+            let mut peaks = PowerPeaks::default();
+            assert_eq!(tick(&mut peaks, vec![gpu(0, 0.0, None)]), [None]);
+            let no_reading = GpuMetrics {
+                power_watts: None,
+                ..gpu(1, 0.0, None)
+            };
+            assert_eq!(tick(&mut peaks, vec![no_reading]), [None]);
         }
     }
 

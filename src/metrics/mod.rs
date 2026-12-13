@@ -110,6 +110,8 @@ pub async fn metrics_collector(
     sys.refresh_cpu_usage();
 
     let mut memory_logged = false;
+    // Lives as long as the process, so a page reload never resets a gauge's scale.
+    let mut power_peaks = gpu::PowerPeaks::default();
 
     loop {
         interval.tick().await;
@@ -160,6 +162,7 @@ pub async fn metrics_collector(
             simulated_base_index,
             timestamp_ms,
         ));
+        power_peaks.observe(&mut gpus);
         let gpu = gpus.first().cloned().unwrap_or_else(gpu::empty_gpu_metrics);
 
         let snapshot = MetricsSnapshot {
@@ -206,6 +209,7 @@ pub async fn metrics_collector(
     let mut network_refresh: Option<std::time::Instant> = None;
 
     tracing::warn!("Running on non-Linux platform -- GPU metrics will be stubs");
+    let mut power_peaks = gpu::PowerPeaks::default();
 
     // Initial CPU refresh
     sys.refresh_cpu_usage();
@@ -235,9 +239,10 @@ pub async fn metrics_collector(
             timestamp_ms,
         ));
 
-        let gpu = gpu::collect_gpu_metrics();
-        let mut gpus = vec![gpu.clone()];
+        let mut gpus = vec![gpu::collect_gpu_metrics()];
         gpus.extend(gpu_sim::simulated_gpus(simulate_gpus, 1, timestamp_ms));
+        power_peaks.observe(&mut gpus);
+        let gpu = gpus[0].clone();
         let snapshot = MetricsSnapshot {
             timestamp_ms,
             gpu,
@@ -273,6 +278,10 @@ pub struct GpuMetrics {
     pub temperature_celsius: Option<u32>,
     pub power_watts: Option<f64>,
     pub power_limit_watts: Option<f64>,
+    /// The highest draw this GPU has reported since the process started: the
+    /// power gauge's full scale when no power limit is known. `None` when the
+    /// GPU has a power limit or has not drawn power yet. See [`gpu::PowerPeaks`].
+    pub power_peak_watts: Option<f64>,
     pub clock_graphics_mhz: Option<u32>,
     pub clock_sm_mhz: Option<u32>,
     pub clock_memory_mhz: Option<u32>,
