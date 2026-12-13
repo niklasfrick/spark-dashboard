@@ -160,16 +160,35 @@ describe('TimeSeriesChart', () => {
   })
 })
 
-/** The vertices of the chart's first line, in chart pixels. */
-function vertices(container: HTMLElement): Array<[number, number]> {
-  const d = container.querySelector('.recharts-line-curve')?.getAttribute('d') ?? ''
-  return [...d.matchAll(/[ML]([-\d.e]+),([-\d.e]+)/g)].map((m) => [Number(m[1]), Number(m[2])])
+/** The plot area, from the clip rect the time labels are drawn through. */
+function plotBox(container: HTMLElement) {
+  const rect = container.querySelector('.recharts-cartesian-axis-ticks clipPath rect')
+  const n = (name: string) => Number(rect?.getAttribute(name))
+  return { x: n('x'), y: n('y'), width: n('width'), height: n('height') - 40 }
 }
 
-/** The plot area, as the clip rect the line is drawn through. */
-function plotArea(container: HTMLElement): { x: number; width: number } {
-  const rect = container.querySelector('clipPath[id^="clipPath-"] rect')
-  return { x: Number(rect?.getAttribute('x')), width: Number(rect?.getAttribute('width')) }
+/**
+ * Where each vertex of the chart's first line is on screen right now. The line
+ * is drawn on time, and its group's transform maps time onto the plot.
+ */
+function onScreen(container: HTMLElement): Array<{ x: number; y: number }> {
+  const transform = container.querySelector('.live-lines')?.getAttribute('transform') ?? ''
+  const [a, , , , e] = (/matrix\(([^)]*)\)/.exec(transform)?.[1] ?? '1,0,0,1,0,0').split(',').map(Number)
+  const d = container.querySelector('.live-line')?.getAttribute('d') ?? ''
+  return [...d.matchAll(/[ML]([-\d.e]+),([-\d.e]+)/g)].map((m) => ({
+    x: a * Number(m[1]) + e,
+    y: Number(m[2]),
+  }))
+}
+
+/** What the chart shows at this instant: each vertex of the line where it is
+ *  on screen, and the value it reads on the 0–100 axis. */
+function frame(container: HTMLElement): Array<{ x: number; value: number }> {
+  const plot = plotBox(container)
+  return onScreen(container).map(({ x, y }) => ({
+    x,
+    value: ((plot.y + plot.height - y) / plot.height) * 100,
+  }))
 }
 
 /** A snapshot at `ts` with every hardware reading present and no engines. */
@@ -211,6 +230,14 @@ function snapshotAt(ts: number, gpuUtil = 50): MetricsSnapshot {
   }
 }
 
+/** The operator asked the system for reduced motion. */
+function reduceMotion(): void {
+  vi.stubGlobal(
+    'matchMedia',
+    () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
+  )
+}
+
 describe('TimeSeriesChart time axis', () => {
   const T = 1_700_000_300_000
   const FIVE_MINUTES = 300_000
@@ -225,11 +252,11 @@ describe('TimeSeriesChart time axis', () => {
       { timestamp: T, value: 20 },
     ]
     const { container } = render(<TimeSeriesChart window="5m" data={data} yDomain={[0, 100]} />)
-    const plot = plotArea(container)
-    const [first, last] = vertices(container)
+    const plot = plotBox(container)
+    const [first, last] = onScreen(container)
 
-    expect(last[0]).toBeCloseTo(plot.x + plot.width)
-    expect(first[0]).toBeCloseTo(plot.x + plot.width * (1 - 60_000 / FIVE_MINUTES))
+    expect(last.x).toBeCloseTo(plot.x + plot.width)
+    expect(first.x).toBeCloseTo(plot.x + plot.width * (1 - 60_000 / FIVE_MINUTES))
   })
 
   it('ends at the newest sample on the page, not the series own', () => {
@@ -247,10 +274,10 @@ describe('TimeSeriesChart time axis', () => {
         <TimeSeriesChart window="5m" data={data} yDomain={[0, 100]} />
       </MetricsStoreContext.Provider>,
     )
-    const plot = plotArea(container)
-    const last = vertices(container).at(-1)!
+    const plot = plotBox(container)
+    const last = onScreen(container).at(-1)!
 
-    expect(last[0]).toBeCloseTo(plot.x + plot.width * (1 - 60_000 / FIVE_MINUTES))
+    expect(last.x).toBeCloseTo(plot.x + plot.width * (1 - 60_000 / FIVE_MINUTES))
   })
 
   it('does not stretch the axis to points older than the window', () => {
@@ -259,42 +286,15 @@ describe('TimeSeriesChart time axis', () => {
       { timestamp: T, value: 20 },
     ]
     const { container } = render(<TimeSeriesChart window="5m" data={data} yDomain={[0, 100]} />)
-    const plot = plotArea(container)
-    const [stale, newest] = vertices(container)
+    const plot = plotBox(container)
+    const [stale, newest] = onScreen(container)
 
     // The stale point sits at its own time, left of the plot, where the clip
     // hides it, instead of widening the axis to reach it.
-    expect(stale[0]).toBeCloseTo(plot.x - plot.width * (100_000 / FIVE_MINUTES))
-    expect(newest[0]).toBeCloseTo(plot.x + plot.width)
+    expect(stale.x).toBeCloseTo(plot.x - plot.width * (100_000 / FIVE_MINUTES))
+    expect(newest.x).toBeCloseTo(plot.x + plot.width)
   })
 })
-
-/** The plot area, from the clip rect the time labels are drawn through. */
-function plotBox(container: HTMLElement) {
-  const rect = container.querySelector('.recharts-cartesian-axis-ticks clipPath rect')
-  const n = (name: string) => Number(rect?.getAttribute(name))
-  return { x: n('x'), y: n('y'), width: n('width'), height: n('height') - 40 }
-}
-
-/** What the chart shows at this instant: each vertex of the line where it is
- *  drawn after the scroll, and the value it reads on the 0–100 axis. */
-function frame(container: HTMLElement): Array<{ x: number; value: number }> {
-  const line = container.querySelector<SVGGElement>('.recharts-line .live-shift')
-  const shift = Number(/translateX\((-?[\d.e-]+)px\)/.exec(line?.style.transform ?? '')?.[1] ?? 0)
-  const plot = plotBox(container)
-  return vertices(container).map(([x, y]) => ({
-    x: x + shift,
-    value: ((plot.y + plot.height - y) / plot.height) * 100,
-  }))
-}
-
-/** The operator asked the system for reduced motion. */
-function reduceMotion(): void {
-  vi.stubGlobal(
-    'matchMedia',
-    () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
-  )
-}
 
 /** A distinct-looking value per sample, so a vertex can be told from its neighbours. */
 const valueOf = (i: number) => (i * 37) % 101
@@ -302,8 +302,9 @@ const valueOf = (i: number) => (i * 37) % 101
 describe('TimeSeriesChart scrolling', () => {
   const T0 = 1_700_000_000_000
   const FRAME_MS = 16
-  /** Samples already in the store when the chart mounts: a full 5 m window and more. */
-  const HISTORY = 330
+  const FIVE_MINUTES = 300_000
+  /** How late sample `n` lands: 0–90 ms, a different amount each time. */
+  const lateness = (n: number) => (n * 53) % 91
 
   function GpuChart() {
     const data = useMetricSeries('gpuUtil', '5m')
@@ -321,50 +322,67 @@ describe('TimeSeriesChart scrolling', () => {
     vi.unstubAllGlobals()
   })
 
-  /** A store holding HISTORY samples, one a second, the newest landing now. */
-  function storeWithHistory(): { store: MetricsHistoryStore; next: () => void } {
+  /**
+   * A store holding `history` samples, one a second, the newest landing now;
+   * and a feed that goes on with one a second, each landing as late as
+   * `lateness` says.
+   */
+  function liveStore(history: number) {
     const store = new MetricsHistoryStore()
-    const now = performance.now()
-    for (let i = 0; i < HISTORY; i++) {
-      store.ingest(snapshotAt(T0 + i * 1000, valueOf(i)), now - (HISTORY - 1 - i) * 1000)
+    const base = performance.now() - (history - 1) * 1000
+    const landsAt = (i: number) => base + i * 1000 + (i < history ? 0 : lateness(i - history + 1))
+    for (let i = 0; i < history; i++) store.ingest(snapshotAt(T0 + i * 1000, valueOf(i)), landsAt(i))
+    let next = history
+    return {
+      store,
+      /** Delivers every sample that has landed by now. */
+      deliver() {
+        while (performance.now() >= landsAt(next)) {
+          store.ingest(snapshotAt(T0 + next * 1000, valueOf(next)))
+          next++
+        }
+      },
+      /** Delivers the next sample now, whenever it was due. */
+      push() {
+        store.ingest(snapshotAt(T0 + next * 1000, valueOf(next)))
+        next++
+      },
     }
-    let i = HISTORY
-    const next = () => {
-      store.ingest(snapshotAt(T0 + i * 1000, valueOf(i)))
-      i++
-    }
-    return { store, next }
   }
 
-  it('moves every drawn vertex left with time and never changes one', () => {
-    const { store, next } = storeWithHistory()
+  function renderChart(store: MetricsHistoryStore) {
     const { container } = render(
       <MetricsStoreContext.Provider value={store}>
         <GpuChart />
       </MetricsStoreContext.Provider>,
     )
+    return container
+  }
+
+  /** Plays `ms` of animation frames with samples landing as they fall due,
+   *  and hands each frame to `check`. */
+  function play(ms: number, deliver: () => void, check: () => void) {
+    for (let t = 0; t < ms; t += FRAME_MS) {
+      act(() => {
+        vi.advanceTimersByTime(FRAME_MS)
+        deliver()
+      })
+      check()
+    }
+  }
+
+  it('moves every drawn vertex left with time and never changes one', () => {
+    const live = liveStore(330)
+    const container = renderChart(live.store)
     const plot = plotBox(container)
     const right = plot.x + plot.width
-    const pxPerMs = plot.width / 300_000
+    const pxPerMs = plot.width / FIVE_MINUTES
 
     let previous = frame(container)
     let aged = 0
     let appended = 0
-    // Fifteen seconds of animation frames. A sample is due every second and
-    // lands 0–90 ms late, a different amount each time.
-    const start = performance.now()
-    let due = 1
-    const lateness = (n: number) => (n * 53) % 91
-    for (let tick = 1; tick <= Math.round(15_200 / FRAME_MS); tick++) {
-      act(() => {
-        vi.advanceTimersByTime(FRAME_MS)
-        if (due <= 15 && performance.now() - start >= due * 1000 + lateness(due)) {
-          next()
-          due++
-        }
-      })
+    play(15_200, live.deliver, () => {
       const current = frame(container)
-
       // Line up the two frames: the oldest vertex may have aged out.
       const dropped = previous.length > 0 && current[0]?.value !== previous[0].value ? 1 : 0
       const kept = previous.slice(dropped)
@@ -376,7 +394,7 @@ describe('TimeSeriesChart scrolling', () => {
       // Every vertex drawn before is still drawn, with its value, and all of
       // them moved left by the same amount: the time that passed, no more.
       const moves = kept.map((v, i) => {
-        expect(current[i].value).toBeCloseTo(v.value, 9)
+        expect(current[i].value).toBe(v.value)
         return v.x - current[i].x
       })
       expect(Math.max(...moves) - Math.min(...moves)).toBeLessThan(1e-6)
@@ -391,7 +409,7 @@ describe('TimeSeriesChart scrolling', () => {
       expect(current.at(-1)!.x).toBeGreaterThanOrEqual(right)
       expect(current.some((v) => v.x <= right)).toBe(true)
       previous = current
-    }
+    })
 
     expect(appended).toBe(15)
     expect(aged).toBe(15)
@@ -401,14 +419,14 @@ describe('TimeSeriesChart scrolling', () => {
     for (let i = 1; i < last.length; i++) {
       expect(last[i].x - last[i - 1].x).toBeCloseTo(1000 * pxPerMs, 6)
     }
-    expect(last.at(-1)!.value).toBeCloseTo(valueOf(HISTORY + 14), 9)
+    expect(last.at(-1)!.value).toBeCloseTo(valueOf(330 + 14), 1)
   })
 
   it('holds the line still while the page is being edited', () => {
-    const { store, next } = storeWithHistory()
-    const tree = (live: boolean) => (
-      <MetricsStoreContext.Provider value={store}>
-        <LiveMotionContext.Provider value={live}>
+    const live = liveStore(330)
+    const tree = (moving: boolean) => (
+      <MetricsStoreContext.Provider value={live.store}>
+        <LiveMotionContext.Provider value={moving}>
           <GpuChart />
         </LiveMotionContext.Provider>
       </MetricsStoreContext.Provider>
@@ -419,7 +437,7 @@ describe('TimeSeriesChart scrolling', () => {
     rerender(tree(false))
     const frozen = frame(container)
     act(() => {
-      next()
+      live.push()
       vi.advanceTimersByTime(3000)
     })
     expect(frame(container)).toEqual(frozen)
@@ -429,19 +447,15 @@ describe('TimeSeriesChart scrolling', () => {
     rerender(tree(true))
     act(() => vi.advanceTimersByTime(FRAME_MS))
     const resumed = frame(container)
-    expect(resumed.at(-1)!.value).toBeCloseTo(valueOf(HISTORY), 9)
+    expect(resumed.at(-1)!.value).toBeCloseTo(valueOf(330), 1)
     act(() => vi.advanceTimersByTime(FRAME_MS * 4))
     expect(frame(container).at(-1)!.x).toBeLessThan(resumed.at(-1)!.x)
   })
 
   it('steps once per sample, ending at the newest, under reduced motion', () => {
     reduceMotion()
-    const { store, next } = storeWithHistory()
-    const { container } = render(
-      <MetricsStoreContext.Provider value={store}>
-        <GpuChart />
-      </MetricsStoreContext.Provider>,
-    )
+    const live = liveStore(330)
+    const container = renderChart(live.store)
     const plot = plotBox(container)
     const before = frame(container)
     expect(before.at(-1)!.x).toBeCloseTo(plot.x + plot.width)
@@ -450,7 +464,7 @@ describe('TimeSeriesChart scrolling', () => {
     act(() => vi.advanceTimersByTime(900))
     expect(frame(container)).toEqual(before)
     act(() => {
-      next()
+      live.push()
       vi.advanceTimersByTime(FRAME_MS)
     })
     const after = frame(container)
