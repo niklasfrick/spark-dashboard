@@ -261,8 +261,7 @@ async function configurationSettles(fetchMock: FetchMock) {
   await act(() => configurationResponse(fetchMock))
 }
 
-/** The metrics socket delivers one snapshot; the first frame flushes at once,
- *  later ones on the 2s coalescing timer the socket hook runs. */
+/** The metrics socket delivers one snapshot, which flushes on receipt. */
 function receive(snapshot: MetricsSnapshot) {
   act(() => {
     MockWebSocket.instances[0].receive(JSON.stringify(snapshot))
@@ -582,6 +581,51 @@ describe('the engine panels on a grid page', () => {
     // — `custom-org/llama-3b` is not Meta's, whatever the weights are.
     expect(within(all).getByText('Qwen (1)')).toBeInTheDocument()
     expect(within(all).getByText('meta-llama (1)')).toBeInTheDocument()
+  })
+
+  it('charts the total from the engines that report, never a silent one', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'all', type: 'engines-overview', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+
+    render(<App />)
+    await configurationSettles(fetchMock)
+    // Beta's metrics endpoint refuses the dashboard, so the rate it still
+    // carries is its last good reading, not what it is doing now.
+    receive(
+      makeSnapshot(1000, [
+        makeEngine(ALPHA, {}, { tokens_per_sec: 120 }),
+        makeEngine(BETA, { metrics_error: 'AuthRequired' }, { tokens_per_sec: 640 }),
+      ]),
+    )
+
+    const chart = within(region('All Engines')).getByTestId('chart')
+    expect(chart).toHaveAttribute('data-values', '120')
+  })
+
+  it('keeps every charted total when an engine leaves', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'all', type: 'engines-overview', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(
+      makeSnapshot(1000, [
+        makeEngine(ALPHA, {}, { tokens_per_sec: 120 }),
+        makeEngine(BETA, {}, { tokens_per_sec: 640 }),
+      ]),
+    )
+    receive(makeSnapshot(2000, [makeEngine(ALPHA, {}, { tokens_per_sec: 130 })]))
+
+    // The first point is what both engines did then; Beta leaving changes
+    // only what comes after it.
+    const chart = within(region('All Engines')).getByTestId('chart')
+    expect(chart).toHaveAttribute('data-values', '760,130')
   })
 
   it('says the host is running nothing rather than summing zero engines', async () => {

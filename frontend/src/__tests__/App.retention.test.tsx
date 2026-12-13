@@ -196,7 +196,7 @@ async function openPage(configuration: FetchMock) {
   await act(() => configurationResponse(configuration))
 }
 
-/** Delivers one snapshot; later ones flush on the socket hook's 2s coalescing timer. */
+/** Delivers one snapshot, which flushes on receipt. */
 function receive(metrics: MetricsSnapshot) {
   act(() => {
     MockWebSocket.instances[0].receive(JSON.stringify(metrics))
