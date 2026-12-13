@@ -97,17 +97,33 @@ describe('metrics store through the substituted socket', () => {
     const utilRenders = renderCounts['gpuUtil']
     const tempRenders = renderCounts['gpuTemp']
 
-    // The next frame carries no temperature; later frames flush on the timer.
-    act(() => {
-      socket.receive(JSON.stringify(snapshot(2000, 12, null)))
-      vi.advanceTimersByTime(2000)
-    })
+    // The next frame carries no temperature.
+    act(() => socket.receive(JSON.stringify(snapshot(2000, 12, null))))
 
     expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12')
     expect(renderCounts['gpuUtil']).toBeGreaterThan(utilRenders)
     // The temperature series gained nothing, so its subscriber did not render.
     expect(renderCounts['gpuTemp']).toBe(tempRenders)
     expect(screen.getByTestId('gpuTemp')).toHaveTextContent('40')
+  })
+
+  it('puts every frame of a 1 Hz socket into the history as it arrives', () => {
+    render(
+      <MetricsStoreProvider>
+        <Feed />
+        <Probe series="gpuUtil" />
+      </MetricsStoreProvider>,
+    )
+    const socket = MockWebSocket.instances[0]
+
+    act(() => socket.receive(JSON.stringify(snapshot(1000, 11, 40))))
+    for (const [ts, util, seen] of [[2000, 12, '11,12'], [3000, 13, '11,12,13'], [4000, 14, '11,12,13,14']] as const) {
+      act(() => {
+        vi.advanceTimersByTime(1000)
+        socket.receive(JSON.stringify(snapshot(ts, util, 40)))
+      })
+      expect(screen.getByTestId('gpuUtil')).toHaveTextContent(seen)
+    }
   })
 
   it('keeps the events of a snapshot replaced before it was flushed', () => {
@@ -128,12 +144,14 @@ describe('metrics store through the substituted socket', () => {
     })
 
     act(() => socket.receive(JSON.stringify(snapshot(1000, 10, 40))))
-    // Two frames inside one flush window: the first is overwritten unflushed.
+    // Two frames while the tab is hidden: the first is overwritten unflushed.
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
     act(() => {
       socket.receive(JSON.stringify(withEvent(2000, 'one-tick')))
       socket.receive(JSON.stringify(snapshot(3000, 10, 40)))
-      vi.advanceTimersByTime(2000)
     })
+    hidden.mockRestore()
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
 
     expect(screen.getByTestId('events')).toHaveTextContent('one-tick')
   })

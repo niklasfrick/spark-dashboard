@@ -39,12 +39,13 @@ export function useMetrics() {
         try {
           const data = JSON.parse(event.data) as MetricsSnapshot
           lastMessageTime.current = Date.now()
-          // Only the newest snapshot is flushed; keep the events of the one it replaces.
+          // A hidden tab flushes only the newest snapshot; keep the events of the one it replaces.
           const dropped = pendingRef.current?.gpu_events
           if (dropped?.length) data.gpu_events = [...dropped, ...(data.gpu_events ?? [])].slice(-100)
           pendingRef.current = data
-          // Render the very first snapshot immediately so the UI isn't blank
-          if (!initialFlushDone.current) {
+          // Every snapshot is rendered as it arrives, so each sample reaches the history.
+          // A hidden tab holds the newest until it is shown, except the very first, so the UI isn't blank.
+          if (!document.hidden || !initialFlushDone.current) {
             initialFlushDone.current = true
             setMetrics(data)
             pendingRef.current = null
@@ -74,7 +75,7 @@ export function useMetrics() {
     }
   }, [])
 
-  // Periodic flush: push the latest pending snapshot into React state.
+  // Periodic check: flush a snapshot held while the tab was hidden, and watch for a silent socket.
   // Skips when the tab is hidden so the browser can fully throttle the page.
   useEffect(() => {
     function flush() {

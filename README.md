@@ -161,7 +161,7 @@ Every panel the palette offers:
 │                      │                                  │                    │
 │  Tokio tasks:        │                                  │  useMetrics hook   │
 │  ├─ metrics_collector│  broadcast channel (capacity 16) │  ├─ WebSocket conn │
-│  │  (GPU/CPU/mem/…) ─┼──▶ tx ──▶ ws_handler ──▶ client  │  ├─ batch flush 2s │
+│  │  (GPU/CPU/mem/…) ─┼──▶ tx ──▶ ws_handler ──▶ client  │  ├─ flush per frame│
 │  └─ engine_collector │                                  │  └─ circular bufs  │
 │     (vLLM/Docker)    │                                  │                    │
 │                      │  Static files (rust-embed)       │  Recharts, Tailwind│
