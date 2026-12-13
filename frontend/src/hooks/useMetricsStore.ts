@@ -125,5 +125,23 @@ export function useLatestSnapshot(): MetricsSnapshot | null {
   return useHeldWhileFrozen(store.latest())
 }
 
+/**
+ * The newest sample time on the page: where every chart's time axis ends, so
+ * a series that stopped gaining data slides out of view instead of stretching
+ * to fill its chart. Null outside a store (a chart rendered on its own) and
+ * before the first snapshot. Frozen while a page is being edited, like the
+ * series the charts draw.
+ */
+export function useNewestSampleTime(): number | null {
+  const store = useContext(MetricsStoreContext)
+  const live = useLiveMotion()
+  const subscribe = useCallback(
+    (listener: () => void) => (store && live ? store.subscribeAll(listener) : noop),
+    [store, live],
+  )
+  const getTime = useCallback(() => store?.latest()?.timestamp_ms ?? null, [store])
+  return useHeldWhileFrozen(useSyncExternalStore(subscribe, getTime))
+}
+
 /** Unsubscribing from a store that is not being listened to. */
 function noop(): void {}

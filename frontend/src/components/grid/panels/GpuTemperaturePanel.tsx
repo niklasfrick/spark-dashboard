@@ -26,7 +26,7 @@ export function GpuTemperaturePanel({ panel }: PanelContentProps) {
         <ArcGauge value={value} label={label} unit="°C" thresholds={THRESHOLDS.gpuTemp} size={sizePx} />
       )}
       chart={
-        <TimeSeriesChart data={data} yDomain={[0, 100]} unit="°C" seriesLabel="Temp" />
+        <TimeSeriesChart window={panel.window} data={data} yDomain={[0, 100]} unit="°C" seriesLabel="Temp" />
       }
     />
   )

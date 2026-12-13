@@ -31,7 +31,7 @@ export function GpuClockPanel({ panel }: PanelContentProps) {
           </span>
         </div>
       )}
-      chart={<TimeSeriesChart data={data} unit="MHz" seriesLabel="Clock" />}
+      chart={<TimeSeriesChart window={panel.window} data={data} unit="MHz" seriesLabel="Clock" />}
     />
   )
 }

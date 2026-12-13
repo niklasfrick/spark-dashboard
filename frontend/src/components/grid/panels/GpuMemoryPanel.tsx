@@ -52,7 +52,7 @@ export function GpuMemoryPanel({ panel }: PanelContentProps) {
       device={gpu.name}
       compact={<HBar label={label} unit="%" segments={segments} />}
       gauge={(sizePx) => <ArcGauge label={label} unit="%" segments={segments} size={sizePx} />}
-      chart={<TimeSeriesChart data={data} yDomain={[0, 100]} unit="%" seriesLabel="VRAM" />}
+      chart={<TimeSeriesChart window={panel.window} data={data} yDomain={[0, 100]} unit="%" seriesLabel="VRAM" />}
     />
   )
 }

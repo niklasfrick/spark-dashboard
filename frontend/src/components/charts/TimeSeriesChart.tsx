@@ -6,12 +6,15 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts'
+import { usePlotArea, useXAxisDomain, useXAxisScale } from 'recharts'
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
 } from '@/components/ui/chart'
+import { useNewestSampleTime } from '@/hooks/useMetricsStore'
 import { NVIDIA_THEME } from '@/lib/theme'
+import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 
 interface DataPoint {
   timestamp: number
@@ -54,63 +57,75 @@ interface TimeSeriesChartProps {
    * `unit`. Multi-line mode uses each series' own `label` instead.
    */
   seriesLabel?: string
+  /** The panel's time window: how much history the time axis spans. */
+  window: TimeWindow
   /** Extra classes applied to the outer wrapper (e.g. grid column placement). */
   className?: string
 }
 
-function formatTime(timestamp: number): string {
-  const d = new Date(timestamp)
-  return d.toLocaleTimeString('en-GB', {
+/** A time-axis label: minutes when the ticks fall on whole minutes. */
+function formatTick(timestamp: number, stepMs: number): string {
+  return new Date(timestamp).toLocaleTimeString('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
+    second: stepMs % 60_000 === 0 ? undefined : '2-digit',
     hour12: false,
   })
 }
 
-// Pad data to a fixed number of points so the SVG path always has the same
-// number of commands, enabling smooth CSS `d` transitions between frames.
-const CHART_POINTS = 60
+/** Tick spacings on the time axis, finest first. */
+const TICK_STEPS_MS = [30, 60, 120, 180, 300, 600].map((seconds) => seconds * 1000)
+/** The least room one time label gets on the axis. */
+const MIN_TICK_GAP_PX = 64
 
-// eslint-disable-next-line react-refresh/only-export-components -- exported for unit test
-export function padData(data: DataPoint[]): DataPoint[] {
-  if (data.length === 0) return []
-  if (data.length === CHART_POINTS) return data
-  if (data.length > CHART_POINTS) {
-    // Evenly spaced across the whole window; first and last (newest) kept.
-    const last = data.length - 1
-    return Array.from(
-      { length: CHART_POINTS },
-      (_, i) => data[Math.round((i * last) / (CHART_POINTS - 1))],
-    )
-  }
+/**
+ * The time-axis labels, at whole multiples of the finest step that leaves each
+ * label room. Ticks fall on wall-clock times rather than on the axis ends, so a
+ * label rides along with the line it marks and never changes its text.
+ */
+function TimeTicks({ stepFor }: { stepFor: (plotWidth: number) => number }) {
+  const plot = usePlotArea()
+  const scale = useXAxisScale()
+  const domain = useXAxisDomain()
+  if (!plot || !scale || !domain) return null
+  const [lo, hi] = domain as [number, number]
+  const step = stepFor(plot.width)
+  const ticks: number[] = []
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(t)
 
-  const first = data[0]
-  const interval = data.length > 1 ? data[1].timestamp - data[0].timestamp : 1000
-  const padding = Array.from(
-    { length: CHART_POINTS - data.length },
-    (_, i) => ({
-      timestamp: first.timestamp - (CHART_POINTS - data.length - i) * interval,
-      value: first.value,
-    }),
+  return (
+    <g className="recharts-cartesian-axis-ticks">
+      {ticks.map((t) => (
+        <g key={t} className="recharts-layer recharts-cartesian-axis-tick">
+          <text
+            x={scale(t)}
+            y={plot.y + plot.height + 8}
+            dy="0.71em"
+            textAnchor="middle"
+            fontSize={11}
+            fill={NVIDIA_THEME.chartAxis}
+            className="recharts-text recharts-cartesian-axis-tick-value"
+          >
+            {formatTick(t, step)}
+          </text>
+        </g>
+      ))}
+    </g>
   )
-  return [...padding, ...data]
 }
 
 /**
  * Merge multiple series into a single array keyed by timestamp.
  * Each entry has `timestamp` plus one field per series index: `s0`, `s1`, ...
+ * Series of one chart are sampled from the same snapshots, so their
+ * timestamps line up; a series missing a sample leaves its key out of that row.
  */
 function mergeSeries(
   seriesList: ChartSeries[],
 ): Array<Record<string, number>> {
-  // Pad each series individually
-  const paddedAll = seriesList.map((s) => padData(s.data))
-
-  // Build a map of timestamp → merged row
   const map = new Map<number, Record<string, number>>()
-  for (let si = 0; si < paddedAll.length; si++) {
-    for (const pt of paddedAll[si]) {
+  for (let si = 0; si < seriesList.length; si++) {
+    for (const pt of seriesList[si].data) {
       let row = map.get(pt.timestamp)
       if (!row) {
         row = { timestamp: pt.timestamp }
@@ -133,8 +148,10 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
   tooltipLabel,
   hideTooltipLabel = false,
   seriesLabel,
+  window,
   className,
 }: TimeSeriesChartProps) {
+  const newestSampleTime = useNewestSampleTime()
   const isMulti = series && series.length > 0
 
   // Build chart config and data depending on mode
@@ -153,11 +170,23 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
     }
   } else {
     const lineColor = color ?? NVIDIA_THEME.chartLine
-    const paddedData = padData(data ?? [])
-    chartData = paddedData.map((d) => ({ timestamp: d.timestamp, value: d.value }))
+    chartData = (data ?? []).map((d) => ({ timestamp: d.timestamp, value: d.value }))
     chartConfig = { value: { label: seriesLabel ?? unit ?? '', color: lineColor } }
     lineKeys = [{ key: 'value', color: lineColor, axis: 'left' }]
   }
+  // The time axis spans the panel's window and ends at the newest sample on
+  // the page, not this chart's own: a series that stopped gaining data slides
+  // out of view, and `allowDataOverflow` keeps its old points from stretching
+  // the axis back to them. Without a store (a chart rendered on its own) the
+  // chart's own newest sample is the end.
+  const windowMs = TIME_WINDOW_SECONDS[window] * 1000
+  const axisEnd = newestSampleTime ?? chartData.at(-1)?.timestamp
+  const xDomain: [number, number] | undefined =
+    axisEnd === undefined ? undefined : [axisEnd - windowMs, axisEnd]
+  const stepFor = (plotWidth: number) =>
+    TICK_STEPS_MS.find((step) => (step / windowMs) * plotWidth >= MIN_TICK_GAP_PX) ??
+    TICK_STEPS_MS[TICK_STEPS_MS.length - 1]
+
   const hasRightAxis = lineKeys.some((l) => l.axis === 'right')
   // Tight y-axis width so the plot area sits close to the card's left
   // edge — keeps chart lines roughly aligned with the title/legend above.
@@ -209,12 +238,13 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
           />
           <XAxis
             dataKey="timestamp"
-            stroke={NVIDIA_THEME.chartAxis}
-            fontSize={11}
+            type="number"
+            domain={xDomain}
+            allowDataOverflow
+            // Drawn by TimeTicks instead, on wall-clock times.
+            tick={false}
             tickLine={false}
             axisLine={false}
-            tickFormatter={formatTime}
-            minTickGap={60}
           />
           <YAxis
             yAxisId="left"
@@ -248,7 +278,7 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
             <Line
               key={key}
               yAxisId={axis}
-              type="monotone"
+              type="linear"
               dataKey={key}
               stroke={c}
               strokeWidth={1.5}
@@ -257,6 +287,7 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
               connectNulls
             />
           ))}
+          <TimeTicks stepFor={stepFor} />
         </LineChart>
       </ChartContainer>
     </div>

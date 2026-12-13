@@ -10,6 +10,7 @@ export function DiskIoPanel({ panel }: PanelContentProps) {
 
   return (
     <IoPanel
+      window={panel.window}
       device={snapshot?.disk.name}
       inbound={{
         tag: 'R',

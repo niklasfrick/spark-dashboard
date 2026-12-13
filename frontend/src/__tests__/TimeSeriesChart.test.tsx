@@ -1,7 +1,10 @@
 import type { ComponentProps } from 'react'
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
-import { TimeSeriesChart, padData } from '../components/charts/TimeSeriesChart'
+import { act, render, screen } from '@testing-library/react'
+import { TimeSeriesChart } from '../components/charts/TimeSeriesChart'
+import { MetricsStoreContext } from '../hooks/useMetricsStore'
+import { MetricsHistoryStore } from '../lib/metricsHistoryStore'
+import type { MetricsSnapshot } from '../types/metrics'
 import {
   ChartContainer,
   ChartTooltipContent,
@@ -16,7 +19,7 @@ const sampleData = [
 
 describe('TimeSeriesChart', () => {
   it('renders chart container', () => {
-    const { container } = render(<TimeSeriesChart data={sampleData} />)
+    const { container } = render(<TimeSeriesChart window="5m" data={sampleData} />)
     const chart = container.querySelector('[data-slot="chart"]')
     expect(chart).not.toBeNull()
   })
@@ -28,6 +31,7 @@ describe('TimeSeriesChart', () => {
     ]
     const { container } = render(
       <TimeSeriesChart
+        window="5m"
         title="Cache"
         series={[
           { data: sampleData, label: 'KV Cache', color: '#76B900' },
@@ -50,6 +54,7 @@ describe('TimeSeriesChart', () => {
     ]
     const { container } = render(
       <TimeSeriesChart
+        window="5m"
         title="Latency · Avg"
         series={[
           { data: sampleData, label: 'TTFT', color: '#f59e0b', axis: 'left' },
@@ -71,6 +76,7 @@ describe('TimeSeriesChart', () => {
   it('renders short throughput legend labels without the tok/s unit', () => {
     render(
       <TimeSeriesChart
+        window="5m"
         title="Prefill Throughput (tok/s)"
         hideTooltipLabel
         series={[
@@ -153,15 +159,105 @@ describe('TimeSeriesChart', () => {
   })
 })
 
-describe('padData', () => {
-  it('samples long series across the whole window, keeping first and last', () => {
-    const data = Array.from({ length: 200 }, (_, i) => ({
-      timestamp: 1700000000000 + i * 2000,
-      value: i,
-    }))
-    const out = padData(data)
-    expect(out).toHaveLength(60)
-    expect(out[0].timestamp).toBe(data[0].timestamp)
-    expect(out[59].timestamp).toBe(data[199].timestamp)
+/** The vertices of the chart's first line, in chart pixels. */
+function vertices(container: HTMLElement): Array<[number, number]> {
+  const d = container.querySelector('.recharts-line-curve')?.getAttribute('d') ?? ''
+  return [...d.matchAll(/[ML]([-\d.e]+),([-\d.e]+)/g)].map((m) => [Number(m[1]), Number(m[2])])
+}
+
+/** The plot area, as the clip rect the line is drawn through. */
+function plotArea(container: HTMLElement): { x: number; width: number } {
+  const rect = container.querySelector('clipPath[id^="clipPath-"] rect')
+  return { x: Number(rect?.getAttribute('x')), width: Number(rect?.getAttribute('width')) }
+}
+
+/** A snapshot at `ts` with every hardware reading present and no engines. */
+function snapshotAt(ts: number): MetricsSnapshot {
+  return {
+    timestamp_ms: ts,
+    gpu: {
+      index: 0,
+      name: 'GPU 0',
+      utilization_percent: 50,
+      memory_total_bytes: null,
+      memory_used_bytes: null,
+      temperature_celsius: 40,
+      power_watts: 100,
+      power_limit_watts: 300,
+      clock_graphics_mhz: 1800,
+      clock_sm_mhz: null,
+      clock_memory_mhz: null,
+      fan_speed_percent: null,
+      pcie_rx_bytes_per_sec: null,
+      pcie_tx_bytes_per_sec: null,
+    },
+    cpu: { name: 'CPU', aggregate_percent: 25, per_core: [] },
+    memory: {
+      total_bytes: 128,
+      display_total_bytes: 128,
+      used_bytes: 64,
+      available_bytes: 64,
+      cached_bytes: 8,
+      gpu_estimated_bytes: null,
+      gpu_memory_total_bytes: null,
+      gpu_memory_used_bytes: null,
+      is_unified: false,
+    },
+    disk: { name: 'disk', read_bytes_per_sec: 1, write_bytes_per_sec: 2 },
+    network: { name: 'net', rx_bytes_per_sec: 3, tx_bytes_per_sec: 4 },
+    engines: [],
+    gpu_events: [],
+  }
+}
+
+describe('TimeSeriesChart time axis', () => {
+  const T = 1_700_000_300_000
+  const FIVE_MINUTES = 300_000
+
+  it('spans the panel window and ends at the newest sample', () => {
+    const data = [
+      { timestamp: T - 60_000, value: 10 },
+      { timestamp: T, value: 20 },
+    ]
+    const { container } = render(<TimeSeriesChart window="5m" data={data} yDomain={[0, 100]} />)
+    const plot = plotArea(container)
+    const [first, last] = vertices(container)
+
+    expect(last[0]).toBeCloseTo(plot.x + plot.width)
+    expect(first[0]).toBeCloseTo(plot.x + plot.width * (1 - 60_000 / FIVE_MINUTES))
+  })
+
+  it('ends at the newest sample on the page, not the series own', () => {
+    // The series stopped a minute ago; the page has kept receiving snapshots.
+    const store = new MetricsHistoryStore()
+    act(() => store.ingest(snapshotAt(T)))
+    const data = [
+      { timestamp: T - 120_000, value: 10 },
+      { timestamp: T - 60_000, value: 20 },
+    ]
+    const { container } = render(
+      <MetricsStoreContext.Provider value={store}>
+        <TimeSeriesChart window="5m" data={data} yDomain={[0, 100]} />
+      </MetricsStoreContext.Provider>,
+    )
+    const plot = plotArea(container)
+    const last = vertices(container).at(-1)!
+
+    expect(last[0]).toBeCloseTo(plot.x + plot.width * (1 - 60_000 / FIVE_MINUTES))
+  })
+
+  it('does not stretch the axis to points older than the window', () => {
+    const data = [
+      { timestamp: T - 400_000, value: 10 },
+      { timestamp: T, value: 20 },
+    ]
+    const { container } = render(<TimeSeriesChart window="5m" data={data} yDomain={[0, 100]} />)
+    const plot = plotArea(container)
+    const [stale, newest] = vertices(container)
+
+    // The stale point sits at its own time, left of the plot, where the clip
+    // hides it, instead of widening the axis to reach it.
+    expect(stale[0]).toBeCloseTo(plot.x - plot.width * (100_000 / FIVE_MINUTES))
+    expect(newest[0]).toBeCloseTo(plot.x + plot.width)
   })
 })

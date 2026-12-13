@@ -3,6 +3,7 @@ import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart'
 import { formatRate } from '@/lib/format'
 import { sumSeries } from '@/lib/series'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
+import type { TimeWindow } from '@/types/events'
 import { HardwarePanelBody } from './HardwarePanelBody'
 import { PanelNotice } from './PanelNotice'
 
@@ -28,6 +29,7 @@ interface IoDirection {
 export function IoPanel({
   device,
   label,
+  window,
   inbound,
   outbound,
 }: {
@@ -36,6 +38,8 @@ export function IoPanel({
   /** A heading over the rate pair, where a gauge would carry its label — the
    *  per-GPU panels use it to say which GPU's link this is. */
   label?: string
+  /** The time window the panel's data was read under. */
+  window: TimeWindow
   inbound: IoDirection
   outbound: IoDirection
 }) {
@@ -49,6 +53,7 @@ export function IoPanel({
 
   const chart = (
     <TimeSeriesChart
+      window={window}
       series={[
         { data: sumSeries(inbound.data, outbound.data), label: 'Total', color: TOTAL_COLOR },
         { data: inbound.data, label: inbound.label, color: inbound.color },
