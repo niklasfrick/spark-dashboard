@@ -77,10 +77,10 @@ describe('the time axis of a chart', () => {
     )
     expect(new Set(labels.map((l) => l.textContent)).size).toBe(expected.length)
 
-    // The line runs past both edges of the plot (it is clipped there).
+    // The line runs past the left edge of the plot (it is clipped there) and ends on the right edge.
     const path = (container.querySelector('.recharts-line-curve') as SVGGraphicsElement).getBBox()
     expect(path.x).toBeLessThanOrEqual(plot.x)
-    expect(path.x + path.width).toBeGreaterThanOrEqual(plot.x + plot.width)
+    expect(path.x + path.width).toBeCloseTo(plot.x + plot.width, 1)
   })
 
   it('ends a series that stopped early where its data ends', async () => {
@@ -98,12 +98,12 @@ describe('the time axis of a chart', () => {
     const plot = await plotOf(container)
     const curves = container.querySelectorAll('.recharts-line-curve')
     const b = (curves[1] as SVGGraphicsElement).getBBox()
-    // B's last sample (499 s) is in the 495..500 s bucket, drawn at its end.
-    const end = T0 + 500_000
+    // B's line ends at its last sample (499 s), not at the chart's newest.
+    const end = T0 + 499_000
     expect(b.x + b.width).toBeCloseTo(plot.x + ((end - (NEWEST - 300_000)) / 300_000) * plot.width, 0)
   })
 
-  it('slides each update in from where the last one left the plot, over the time it covers', async () => {
+  it('drifts each update left from where it was laid out, over the time it covers', async () => {
     const { container, rerender } = render(
       <Box>
         <TimeSeriesChart window="5m" data={samples(NEWEST)} />
@@ -120,17 +120,65 @@ describe('the time axis of a chart', () => {
     const calls = animate.mock.calls.map((call, i) => ({ el: animate.mock.contexts[i] as Element, call }))
     const line = calls.find(({ el }) => el.matches('.recharts-line'))!
     expect(line.call[0]).toEqual([
-      { transform: `translateX(${px}px)` },
       { transform: 'translateX(0px)' },
+      { transform: `translateX(${-px}px)` },
     ])
-    expect(line.call[1]).toMatchObject({ duration: 2_000 })
+    expect(line.call[1]).toMatchObject({ duration: 2_000, fill: 'forwards' })
     // The clip rect goes the other way, so the plot's edges stay put.
     const clip = calls.find(({ el }) => el.matches('clipPath rect'))!
     expect(clip.call[0]).toEqual([
-      { transform: `translateX(${-px}px)` },
       { transform: 'translateX(0px)' },
+      { transform: `translateX(${px}px)` },
     ])
     expect(calls.some(({ el }) => el.matches('.recharts-xAxis-tick-labels'))).toBe(true)
+  })
+
+  it('shows the newest sample of each update on the right edge at once, then drifts it left until the next', async () => {
+    const chart = (to: number) => (
+      <Box>
+        <TimeSeriesChart window="5m" data={samples(to)} />
+      </Box>
+    )
+    const { container, rerender } = render(chart(NEWEST))
+    const plot = await plotOf(container)
+    // How far the line's end sits left of the plot's right edge, on screen.
+    const gap = () =>
+      container.querySelector('svg.recharts-surface')!.getBoundingClientRect().left + plot.x + plot.width -
+      container.querySelector('.recharts-line-curve')!.getBoundingClientRect().right
+    const pxPerSecond = plot.width / 300
+
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+    rerender(chart(NEWEST + 1_000))
+    expect(Math.abs(gap())).toBeLessThan(0.5)
+    await sleep(500)
+    expect(gap()).toBeGreaterThan(0.25 * pxPerSecond)
+    expect(gap()).toBeLessThan(0.75 * pxPerSecond)
+    // Past the second the update covered, the drift holds.
+    await sleep(600)
+    expect(gap()).toBeCloseTo(pxPerSecond, 0)
+    // The next update lands on the right edge again.
+    rerender(chart(NEWEST + 2_000))
+    expect(Math.abs(gap())).toBeLessThan(0.5)
+  })
+
+  it('keeps the plot still when an update comes before the drift has finished', async () => {
+    const chart = (to: number) => (
+      <Box>
+        <TimeSeriesChart window="5m" data={samples(to)} />
+      </Box>
+    )
+    const { container, rerender } = render(chart(NEWEST))
+    await plotOf(container)
+    // A tick label travels with the line.
+    const label = () => container.querySelector('.recharts-xAxis-tick-labels text')!.getBoundingClientRect().left
+
+    rerender(chart(NEWEST + 1_000))
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const before = label()
+    rerender(chart(NEWEST + 2_000))
+    // At most the drift's next quarter-pixel step.
+    expect(Math.abs(label() - before)).toBeLessThan(0.3)
   })
 
   it('snaps instead of sliding under reduced motion, or after a jump longer than a bucket', async () => {

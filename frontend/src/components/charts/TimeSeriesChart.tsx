@@ -1,14 +1,15 @@
 // TimeSeriesChart draws one or more metric series as a recharts line chart
 // on a time axis that spans the panel's window, cut into 60 wall-clock
-// buckets, one point per bucket. Each point sits at the end of its bucket,
-// and the axis ends at the newest sample, so the plot slides left at a
-// constant speed as time passes (SlideDriver eases each update in).
+// buckets, one point per closed bucket at the bucket's end. Each line then
+// ends at its newest raw sample, and the axis ends at the newest sample, so
+// the right edge always shows the latest reading. SlideDriver drifts the plot
+// left at a constant speed between updates.
 //
 // The points come from projectSlots: raw samples partitioned into
 // wall-clock buckets (floor(ts / bucketMs)), each reduced by an upward-
 // biased accumulator, empty buckets carried forward, leading gaps back-
 // filled. Closed buckets are constants; a new sample inside the open bucket
-// changes only the last slot. It is a pure projection over what
+// changes only the tip. It is a pure projection over what
 // getChartData returns — it stores nothing, because the ring buffer in
 // metricsHistoryStore is the single history.
 //
@@ -24,7 +25,9 @@
 //   shifts all points one slot in a single frame (the hop)
 // - timestamp-keyed merging: mergeSeries aligns the lines of one chart by
 //   output slot; keying rows by timestamp splits one slot into several
-//   whenever raw instants diverge
+//   whenever raw instants diverge (only the tips sit at their own instants)
+// - easing each update in from a displaced start: it hides the newest
+//   sample past the right edge for most of the time until the next one
 // - averaging samples: it flattens the spikes these panels exist to show —
 //   the accumulator's upward bias is the compromise, not a peak picker
 // - "bucket" here means a wall-clock time bin, not a Prometheus histogram
@@ -116,9 +119,8 @@ function eventStrokeColor(type: string): string {
 }
 
 // The window is cut into 60 buckets, all of them visible. Three more are
-// projected so the line always reaches both plot edges: the open bucket's
-// point lies up to one bucket past the right edge, and a slide starts up to
-// one bucket displaced to the right, which needs two beyond the left edge.
+// projected: the open bucket, which each line's tip stands in for, and two
+// beyond the left edge so the line always reaches it.
 const VISIBLE_BUCKETS = 60
 const CHART_POINTS = VISIBLE_BUCKETS + 3
 
@@ -201,12 +203,14 @@ export function projectSlots(
 // across the chart), so slot i names the same wall-clock bucket for all of
 // them; timestamp keying would split one slot into several rows whenever raw
 // instants diverge. The row timestamp is the newest raw instant across the
-// series at that slot. A series that stopped early has no key in the slots
-// after its last sample, and a series with no data at all (projectSlots
-// returns []) has none anywhere; either way its line simply ends. Each row
-// holds `timestamp`, `x` (the end of the slot's bucket, where the time axis
-// places it), and the values under the keys `s0`, `s1`, ... — the dataKeys
-// chartConfig registers and <Line> reads.
+// series at that slot, and `x` is the end of the slot's bucket, where the time
+// axis places it. A series' own newest bucket is left out of the slot rows:
+// its line ends instead at a tip row holding its newest raw sample, at that
+// sample's instant, so the open bucket's point never sits past the right edge
+// and the edge shows the current reading. A series that stopped early ends at
+// its own newest sample, with no key in any later row. Rows are in x order and
+// hold the values under the keys `s0`, `s1`, ... — the dataKeys chartConfig
+// registers and <Line> reads.
 // eslint-disable-next-line react-refresh/only-export-components -- exported for unit test
 export function mergeSeries(
   seriesList: ChartSeries[],
@@ -225,7 +229,8 @@ export function mergeSeries(
     let any = false
     for (let si = 0; si < paddedAll.length; si++) {
       const pt = paddedAll[si][i]
-      if (!pt) continue
+      // The series' last slot is its newest bucket, which its tip stands in for.
+      if (!pt || !paddedAll[si][i + 1]) continue
       any = true
       if (pt.timestamp > newest) newest = pt.timestamp
       row[`s${si}`] = pt.value
@@ -235,7 +240,15 @@ export function mergeSeries(
     row.x = (lastBucket - (CHART_POINTS - 1) + i + 1) * bucketMs
     rows.push(row)
   }
-  return rows
+  const tips = new Map<number, Record<string, number>>()
+  seriesList.forEach((s, si) => {
+    const tip = s.data.at(-1)
+    if (!tip) return
+    let row = tips.get(tip.timestamp)
+    if (!row) tips.set(tip.timestamp, (row = { timestamp: tip.timestamp, x: tip.timestamp }))
+    row[`s${si}`] = tip.value
+  })
+  return [...rows, ...tips.values()].sort((a, b) => a.x - b.x)
 }
 
 // What travels with time: the lines, anything pinned to an instant, and the
@@ -246,10 +259,13 @@ const SLIDE_TARGETS =
 // by the same distance to stay still on screen.
 const SLIDE_CLIPS = '.recharts-line clipPath rect'
 
-// Renders nothing. Each time the newest instant advances by dt, the chart has
-// just been laid out dt further along; start it displaced back by that
-// distance and let it travel there over the same dt, so the plot moves at one
-// speed (plot width / window) whatever the update cadence is.
+// Renders nothing. Each update is laid out with its newest sample on the
+// right edge. Until the next one, the plot drifts left by the distance the
+// time between updates covers (dt, assumed to repeat), so it moves at one
+// speed (plot width / window) and the next layout, dt further along, takes
+// over where the drift left it. The drift holds at its end if the next
+// update is late. An update that comes early starts from where the drift
+// had got to, so nothing jumps, and absorbs the rest by the next update.
 function SlideDriver({
   rootRef,
   newest,
@@ -260,37 +276,49 @@ function SlideDriver({
   spanMs: number
 }) {
   const width = usePlotArea()?.width ?? 0
-  const last = React.useRef({ newest: 0, at: 0, fromPx: 0, durMs: 1 })
+  const last = React.useRef({ newest: 0, from: 0, to: 0, drift: [] as Animation[] })
   React.useLayoutEffect(() => {
     const prev = last.current
     const dt = newest - prev.newest
-    const now = performance.now()
+    // The drift's offset on screen now; the eased progress is what is shown.
+    const progress = prev.drift[0]?.effect?.getComputedTiming().progress
+    const reached = prev.drift.length ? prev.from + (prev.to - prev.from) * (progress ?? 1) : null
+    for (const animation of prev.drift) animation.cancel()
+    const drift: Animation[] = []
+    last.current = { newest, from: 0, to: 0, drift }
     const root = rootRef.current
-    // A jump longer than a bucket (hidden tab, reconnect) would outrun the
-    // left slack, so it snaps instead.
+    // A jump longer than a bucket (hidden tab, reconnect) is no cadence to
+    // drift by, so it snaps instead.
     if (
       !root || !width || prev.newest === 0 || dt <= 0 || dt > spanMs / VISIBLE_BUCKETS ||
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     ) {
-      last.current = { newest, at: now, fromPx: 0, durMs: 1 }
       return
     }
-    // Whatever the previous slide had not finished yet is carried over.
-    const unfinished = prev.fromPx * Math.max(0, 1 - (now - prev.at) / prev.durMs)
-    const fromPx = (dt / spanMs) * width + unfinished
-    last.current = { newest, at: now, fromPx, durMs: dt }
-    const run = (selector: string, px: number) => {
+    const px = (dt / spanMs) * width
+    // This layout sits px left of the last one.
+    const from = reached === null ? 0 : reached + px
+    last.current = { newest, from, to: -px, drift }
+    const run = (selector: string, sign: number) => {
       for (const el of root.querySelectorAll(selector)) {
-        el.animate?.([{ transform: `translateX(${px}px)` }, { transform: 'translateX(0px)' }], {
-          duration: dt,
-          // Quarter-pixel steps: indistinguishable from linear, but the SVG
-          // is repainted a few times per update instead of on every frame.
-          easing: `steps(${Math.max(1, Math.round(Math.abs(px) * 4))}, end)`,
-        })
+        const animation = el.animate?.(
+          [{ transform: `translateX(${sign * from}px)` }, { transform: `translateX(${-sign * px}px)` }],
+          {
+            duration: dt,
+            fill: 'forwards',
+            // Quarter-pixel steps: indistinguishable from linear, but the SVG
+            // is repainted a few times per update instead of on every frame.
+            // Each step is taken at its start, so the drift has finished when
+            // an update comes up to a step early, and the tip is not left
+            // past the edge.
+            easing: `steps(${Math.max(1, Math.round(Math.abs(from + px) * 4))}, start)`,
+          },
+        )
+        if (animation) drift.push(animation)
       }
     }
-    run(SLIDE_TARGETS, fromPx)
-    run(SLIDE_CLIPS, -fromPx)
+    run(SLIDE_TARGETS, 1)
+    run(SLIDE_CLIPS, -1)
   }, [newest, spanMs, width, rootRef])
   return null
 }
@@ -339,8 +367,7 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
   }
   const hasRightAxis = lineKeys.some((l) => l.axis === 'right')
 
-  // The axis ends at the newest sample: the last row is the newest bucket,
-  // and its timestamp is the newest raw instant across the series.
+  // The axis ends at the newest sample: the last row is the newest tip.
   const newest = chartData.at(-1)?.timestamp ?? 0
   // Labels on round wall-clock times, travelling with the line.
   const tickMs = spanMs <= 300_000 ? 120_000 : 300_000

@@ -344,7 +344,7 @@ describe('mergeSeries', () => {
     expect(rows[0].timestamp).toBe(newestInFirst.timestamp)
   })
 
-  it('keeps 63 complete rows when one series has gaps (no holes, no split rows)', () => {
+  it('keeps complete closed rows when one series has gaps, and ends each line at its own newest sample', () => {
     const gapped = dense.filter((_, i) => i % 2 === 0)
     const rows = mergeSeries(
       [
@@ -353,14 +353,41 @@ describe('mergeSeries', () => {
       ],
       5000,
     )
-    expect(rows).toHaveLength(63)
-    for (const row of rows) {
+    expect(rows).toHaveLength(64)
+    for (const row of rows.slice(0, 62)) {
       expect(row.s0).toBeDefined()
       expect(row.s1).toBeDefined()
     }
+    expect(rows.slice(62)).toEqual([
+      { timestamp: T0 + 598000, x: T0 + 598000, s1: 598 },
+      { timestamp: T0 + 599000, x: T0 + 599000, s0: 599 },
+    ])
   })
 
-  it('ends a series that stopped early at the slot of its last sample', () => {
+  it('ends every line at its newest raw sample, on the right edge of the axis', () => {
+    // The open bucket (595..599 s) holds a spike; the tip is the raw newest reading, not the smoothed bucket.
+    const a = dense.map((p, i) => ({ ...p, value: i >= 595 ? [10, 90, 20, 30, 40][i - 595] : 10 }))
+    const b = dense.map((p) => ({ ...p, value: 7 }))
+    const rows = mergeSeries(
+      [
+        { data: a, label: 'A', color: '#000' },
+        { data: b, label: 'B', color: '#111' },
+      ],
+      5000,
+    )
+    const newest = dense[599].timestamp
+    expect(rows.at(-1)).toEqual({ timestamp: newest, x: newest, s0: 40, s1: 7 })
+    expect(Math.max(...rows.map((r) => r.x))).toBe(newest)
+  })
+
+  it('changes only the tip when a sample lands in the open bucket', () => {
+    const before = mergeSeries([{ data: dense.slice(0, 598), label: 'A', color: '#000' }], 5000)
+    const after = mergeSeries([{ data: dense.slice(0, 599), label: 'A', color: '#000' }], 5000)
+    expect(after.slice(0, -1)).toEqual(before.slice(0, -1))
+    expect(after.at(-1)).toEqual({ timestamp: T0 + 598000, x: T0 + 598000, s0: 598 })
+  })
+
+  it('ends a series that stopped early at its own newest sample', () => {
     // A runs to t=299 s; B stops at t=199 s (the store drops null samples,
     // so B simply has no newer points). Slot 62 is A's newest bucket.
     const a = dense.slice(0, 300)
@@ -372,14 +399,14 @@ describe('mergeSeries', () => {
       ],
       5000,
     )
-    expect(rows).toHaveLength(63)
-    // 199 s lies in slot 42 (195..199 s); 299 s in slot 62.
-    expect(rows[42].timestamp).toBe(T0 + 199000)
-    expect(rows[42].s1).toBeGreaterThan(1195)
-    expect(rows[62].timestamp).toBe(T0 + 299000)
+    expect(rows).toHaveLength(64)
+    // 199 s lies in slot 42 (195..199 s): B's tip stands in for it, ahead of A's row for that bucket.
+    expect(rows[42]).toEqual({ timestamp: T0 + 199000, x: T0 + 199000, s1: 1199 })
+    expect(rows.at(-1)).toEqual({ timestamp: T0 + 299000, x: T0 + 299000, s0: 299 })
     // B draws nothing after its last sample: no frozen value at the right edge.
-    for (let i = 43; i < 63; i++) {
-      expect(rows[i].s1).toBeUndefined()
+    for (const row of rows.slice(43)) {
+      expect(row.s0).toBeDefined()
+      expect(row.s1).toBeUndefined()
     }
   })
 
@@ -387,14 +414,13 @@ describe('mergeSeries', () => {
     expect(mergeSeries([{ data: [], label: 'A', color: '#000' }], 5000)).toEqual([])
   })
 
-  it('places each row at the end of its bucket on the time axis, with slack past both edges', () => {
+  it('places closed buckets at their ends and the tip at the newest sample, with slack past the left edge', () => {
     const rows = mergeSeries([{ data: dense, label: 'A', color: '#000' }], 5000)
     const newest = dense[599].timestamp // T0 + 599 s, inside the 595..600 s bucket
-    rows.forEach((row, i) => expect(row.x).toBe(T0 + 600000 - (62 - i) * 5000))
-    // The plot shows [newest - 300 s, newest] and a slide starts up to one
-    // bucket to the right, so points must reach past both of those edges.
-    expect(rows[62].x).toBeGreaterThan(newest)
-    expect(rows[0].x).toBeLessThanOrEqual(newest - 300000 - 5000)
+    rows.slice(0, -1).forEach((row, i) => expect(row.x).toBe(T0 + 600000 - (62 - i) * 5000))
+    expect(rows.at(-1)!.x).toBe(newest)
+    // The plot shows [newest - 300 s, newest]; the line must reach past its left edge.
+    expect(rows[0].x).toBeLessThanOrEqual(newest - 300000)
   })
 
   it('keeps exactly 63 rows when two series burst at different instants in one bucket', () => {
