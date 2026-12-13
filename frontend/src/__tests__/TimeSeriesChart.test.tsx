@@ -339,14 +339,14 @@ describe('TimeSeriesChart scrolling', () => {
   })
 
   /**
-   * A store holding `history` samples, one a second, the newest landing now;
-   * and a feed that goes on with one a second, each landing as late as
-   * `lateness` says.
+   * A store holding `history` samples, one a second, each landing as late as
+   * `lateness` says, the newest landing now; and a feed that goes on the same
+   * way.
    */
   function liveStore(history: number) {
     const store = new MetricsHistoryStore()
-    const base = performance.now() - (history - 1) * 1000
-    const landsAt = (i: number) => base + i * 1000 + (i < history ? 0 : lateness(i - history + 1))
+    const base = performance.now() - (history - 1) * 1000 - lateness(history - 1)
+    const landsAt = (i: number) => base + i * 1000 + lateness(i)
     for (let i = 0; i < history; i++) store.ingest(snapshotAt(T0 + i * 1000, valueOf(i)), landsAt(i))
     let next = history
     return {
@@ -408,17 +408,21 @@ describe('TimeSeriesChart scrolling', () => {
         aged++
       }
       // Every vertex drawn before is still drawn, with its value, and all of
-      // them moved left by the same amount: the time that passed, no more.
+      // them moved left by the same amount: the time that passed, give or take
+      // the tenth the clock may ease by.
       const moves = kept.map((v, i) => {
         expect(current[i].value).toBe(v.value)
         return v.x - current[i].x
       })
       expect(Math.max(...moves) - Math.min(...moves)).toBeLessThan(1e-6)
-      expect(moves[0]).toBeGreaterThanOrEqual(0)
-      expect(Math.abs(moves[0] - FRAME_MS * pxPerMs)).toBeLessThan(0.002)
-      // A new sample appears past the right edge and scrolls in from there.
+      expect(moves[0]).toBeGreaterThan(FRAME_MS * pxPerMs * 0.89)
+      expect(moves[0]).toBeLessThan(FRAME_MS * pxPerMs * 1.11)
       if (current.length > kept.length) {
+        // A new sample appears past the right edge and scrolls in from there,
+        // its segment starting on screen soon after it lands: within the
+        // latest of these deliveries (90 ms) and two frames.
         expect(current.at(-1)!.x).toBeGreaterThan(right)
+        expect(current.at(-2)!.x - right).toBeLessThan(130 * pxPerMs)
         appended++
       }
       // The line always reaches the right edge.

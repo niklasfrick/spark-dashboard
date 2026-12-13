@@ -3,20 +3,98 @@ import { LiveClock } from './liveClock'
 
 const T0 = 1_700_000_000_000
 
+/** A sample a second, sample `i` landing `late(i)` ms after it is due. */
+function feed(clock: LiveClock, from: number, to: number, late: (i: number) => number = () => 0) {
+  for (let i = from; i < to; i++) clock.observe(T0 + i * 1000, i * 1000 + late(i))
+}
+
+/** How far the axis end trails "now" in sample time, for samples due on the second. */
+const lagAt = (clock: LiveClock, now: number) => T0 + now - clock.axisEnd(now)!
+
 describe('LiveClock', () => {
   it('has no axis before the first sample', () => {
     expect(new LiveClock().axisEnd(0)).toBeNull()
   })
 
-  it('runs at page speed and is not moved by a sample that lands late', () => {
+  it('ends barely more than one interval behind when samples land on time', () => {
     const clock = new LiveClock()
-    for (let i = 0; i < 5; i++) clock.observe(T0 + i * 1000, i * 1000)
-    const before = clock.axisEnd(4500)!
+    // Up to 20 ms late, and now and then right on time.
+    feed(clock, 0, 70, (i) => (i * 7) % 21)
+    const lag = lagAt(clock, 69_500)
+    // Room for the latest of them, and not much more.
+    expect(lag).toBeGreaterThan(1000 + 20)
+    expect(lag).toBeLessThan(1000 + 60)
+  })
 
-    // Due at 5000, landed at 5400: the axis carries on as if it had not,
-    // give or take the millisecond a second it creeps to follow drift.
-    clock.observe(T0 + 5000, 5400)
-    expect(Math.abs(clock.axisEnd(5500)! - before - 1000)).toBeLessThan(2)
+  it('keeps room for a late sample until it has seen twenty deliveries', () => {
+    const clock = new LiveClock()
+    feed(clock, 0, 20)
+    // Nineteen on time: too few to rule out a hiccup that comes now and then.
+    expect(lagAt(clock, 19_500)).toBeGreaterThan(1000 + 240)
+    // The twentieth, and the margin eases down over the seconds after.
+    feed(clock, 20, 25)
+    expect(lagAt(clock, 24_500)).toBeLessThan(1000 + 60)
+  })
+
+  it('makes room for a late sample by easing, never jumping', () => {
+    const clock = new LiveClock()
+    feed(clock, 0, 70)
+    const before = lagAt(clock, 69_500)
+
+    // Due at 70 000, landed 300 ms late. The axis slows, at most by a tenth,
+    // until the next sample that late would still land in time.
+    clock.observe(T0 + 70_000, 70_300)
+    let previous = clock.axisEnd(70_300)!
+    for (let now = 70_316; now < 74_000; now += 16) {
+      if (now % 1000 < 16) clock.observe(T0 + Math.floor(now / 1000) * 1000, now)
+      const end = clock.axisEnd(now)!
+      expect(end - previous).toBeGreaterThan(16 * 0.9 - 0.1)
+      expect(end - previous).toBeLessThan(16 * 1.1 + 0.1)
+      previous = end
+    }
+    expect(lagAt(clock, 73_990)).toBeGreaterThan(before + 299)
+    expect(lagAt(clock, 73_990)).toBeLessThan(1000 + 300 + 60)
+  })
+
+  it('never jumps when a sample lands, however late or early', () => {
+    const clock = new LiveClock()
+    feed(clock, 0, 5)
+    // 0–90 ms late, the delivery estimate creeping later between the prompt
+    // ones and pulled back by them; now and then a sample 300 ms late.
+    const late = (i: number) => (i % 37 === 0 ? 300 : (i * 53) % 91)
+    let now = 4000
+    let previous = clock.axisEnd(now)!
+    for (let i = 5; i < 120; i++) {
+      const due = i * 1000 + late(i)
+      for (; now + 16 <= due; now += 16) {
+        const end = clock.axisEnd(now + 16)!
+        expect(end - previous).toBeGreaterThan(16 * 0.9 - 0.1)
+        expect(end - previous).toBeLessThan(16 * 1.1 + 0.1)
+        previous = end
+      }
+      const end = clock.axisEnd(due)!
+      clock.observe(T0 + i * 1000, due)
+      expect(clock.axisEnd(due)).toBeCloseTo(end, 6)
+    }
+  })
+
+  it('does not plan for a stall', () => {
+    const clock = new LiveClock()
+    feed(clock, 0, 70)
+    const before = lagAt(clock, 69_500)
+    // A hidden tab, or a skipped poll: two seconds late.
+    clock.observe(T0 + 70_000, 72_000)
+    feed(clock, 73, 80)
+    expect(Math.abs(lagAt(clock, 79_500) - before)).toBeLessThan(10)
+  })
+
+  it('takes the room back once late samples are a minute behind it', () => {
+    const clock = new LiveClock()
+    feed(clock, 0, 70, (i) => (i === 10 ? 300 : 0))
+    expect(lagAt(clock, 69_500)).toBeGreaterThan(1000 + 300)
+    // Sixty samples on from it, and eased back over the three seconds after.
+    feed(clock, 70, 76)
+    expect(lagAt(clock, 75_500)).toBeLessThan(1000 + 60)
   })
 
   it('ends one interval plus a margin behind the newest sample', () => {

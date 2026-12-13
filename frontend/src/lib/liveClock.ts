@@ -2,8 +2,27 @@
 const DEFAULT_INTERVAL_MS = 1000
 /** How many recent gaps between samples the interval is the median of. */
 const GAPS_KEPT = 9
-/** Room on top of one interval for a sample that arrives late. */
-const MARGIN_MS = 250
+/** Room on top of one interval for a late sample, until deliveries have been
+ *  seen to need less. */
+const INITIAL_MARGIN_MS = 250
+/** On top of the latest recent delivery: a frame to draw the sample in and one
+ *  to paint it. */
+const SAFETY_MS = 35
+/** The most room kept for a late sample. */
+const MAX_MARGIN_MS = 500
+/** A sample this much later than its interval is a stall (a busy or hidden
+ *  page, a skipped poll), not delivery jitter, and is not planned for. */
+const STALL_MS = 500
+/** How many recent deliveries the margin covers: about a minute at 1 Hz. */
+const DELIVERIES_KEPT = 60
+/** How many deliveries the margin waits for before it trusts them over its
+ *  first guess: enough to have seen a hiccup that comes every 10 to 20 s. The
+ *  axis spans the fewest seconds, so a late sample shows most, right after the
+ *  page opens. */
+const DELIVERIES_TRUSTED = 20
+/** How fast the margin may change, in ms per ms of page time. The axis then
+ *  never runs more than this share faster or slower than real time. */
+const SLEW = 0.1
 /** How fast the delivery estimate creeps later, in ms per ms of page time, so
  *  it follows the two clocks drifting apart. */
 const DRIFT = 0.001
@@ -22,7 +41,14 @@ const RESYNC_MS = 5000
  *
  * The axis ends one sample interval plus a margin behind that "now". The newest
  * segment is then still sliding in at the right edge when the next sample
- * lands, so the line always reaches the edge and scrolls at a constant speed.
+ * lands, so the line always reaches the edge and scrolls at a steady speed.
+ * The margin is as small as the last minute of deliveries allows: the latest of
+ * them, plus two frames. Until twenty have been seen it keeps a first guess.
+ *
+ * The axis end never jumps. Whatever a sample changes (a faster delivery, a
+ * new interval, a late one that needs more room) is taken up by the margin,
+ * which then eases to where it should be at a tenth of real time. Only a clock
+ * that jumped moves the axis at once.
  */
 export class LiveClock {
   /** Page time minus sample time, for the fastest recent delivery. */
@@ -31,13 +57,28 @@ export class LiveClock {
   private newest = -Infinity
   private gaps: number[] = []
   private intervalMs = DEFAULT_INTERVAL_MS
+  /** How late each recent sample landed, past its interval. */
+  private lateness: number[] = []
+  /** The margin: `margin` at page time `marginSince`, heading for
+   *  `marginTarget`. */
+  private margin = INITIAL_MARGIN_MS
+  private marginSince = 0
+  private marginTarget = INITIAL_MARGIN_MS
 
   /** A sample stamped `timestamp` arrived at page time `receivedAt`. */
   observe(timestamp: number, receivedAt: number): void {
+    const before = this.axisEnd(receivedAt)
     const observed = receivedAt - timestamp
     const estimate = this.offsetAt(receivedAt)
     const resync = estimate === null || observed - estimate > RESYNC_MS
     if (!resync && timestamp > this.newest) {
+      // How far past the previous sample the axis could have run before this
+      // one landed, beyond the usual interval.
+      const late = observed - estimate + (timestamp - this.newest) - this.intervalMs
+      if (late < STALL_MS) {
+        this.lateness.push(late)
+        if (this.lateness.length > DELIVERIES_KEPT) this.lateness.shift()
+      }
       this.gaps.push(timestamp - this.newest)
       if (this.gaps.length > GAPS_KEPT) this.gaps.shift()
       const sorted = [...this.gaps].sort((a, b) => a - b)
@@ -47,18 +88,37 @@ export class LiveClock {
     this.offset = resync ? observed : Math.min(estimate, observed)
     this.newest = resync ? timestamp : Math.max(this.newest, timestamp)
     this.observedAt = receivedAt
+
+    this.marginTarget =
+      this.lateness.length < DELIVERIES_TRUSTED
+        ? INITIAL_MARGIN_MS
+        : Math.min(MAX_MARGIN_MS, Math.max(0, ...this.lateness) + SAFETY_MS)
+    // Carry on from where the axis was, unless that is too far off to ease from.
+    const carried = before === null ? null : receivedAt - this.offset - this.intervalMs - before
+    this.margin =
+      carried === null || resync || Math.abs(carried - this.marginTarget) > MAX_MARGIN_MS
+        ? this.marginTarget
+        : carried
+    this.marginSince = receivedAt
   }
 
   /** The end of the time axis at page time `now`. Null before the first sample. */
   axisEnd(now: number): number | null {
     const offset = this.offsetAt(now)
-    return offset === null ? null : now - offset - this.intervalMs - MARGIN_MS
+    return offset === null ? null : now - offset - this.intervalMs - this.marginAt(now)
   }
 
   /** The axis end when the newest sample arrived: what a chart renders with,
    *  and scrolls on from until the next one. */
   settledAxisEnd(): number | null {
     return this.axisEnd(this.observedAt)
+  }
+
+  private marginAt(now: number): number {
+    const step = Math.max(0, now - this.marginSince) * SLEW
+    return this.marginTarget > this.margin
+      ? Math.min(this.marginTarget, this.margin + step)
+      : Math.max(this.marginTarget, this.margin - step)
   }
 
   private offsetAt(now: number): number | null {
