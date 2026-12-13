@@ -5,8 +5,6 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  ReferenceLine,
-  ReferenceArea,
 } from 'recharts'
 import {
   ChartContainer,
@@ -38,8 +36,6 @@ interface TimeSeriesChartProps {
   color?: string
   /** Multi-line mode — when provided, `data` and `color` are ignored */
   series?: ChartSeries[]
-  events?: Array<{ timestamp: number; type: string; detail: string }>
-  requests?: Array<{ start: number; end: number; tps: number; ttft: number }>
   yDomain?: [number, number]
   unit?: string
   title?: string
@@ -70,11 +66,6 @@ function formatTime(timestamp: number): string {
     second: '2-digit',
     hour12: false,
   })
-}
-
-function eventStrokeColor(type: string): string {
-  if (type === 'thermal' || type === 'xid') return NVIDIA_THEME.critical
-  return NVIDIA_THEME.warning
 }
 
 // Pad data to a fixed number of points so the SVG path always has the same
@@ -135,8 +126,6 @@ function mergeSeries(
 export const TimeSeriesChart = React.memo(function TimeSeriesChart({
   data,
   series,
-  events,
-  requests,
   color,
   yDomain,
   unit,
@@ -255,32 +244,6 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
               />
             }
           />
-          {requests?.map((req, i) => (
-            <ReferenceArea
-              key={`req-${i}`}
-              yAxisId="left"
-              x1={req.start}
-              x2={req.end}
-              fill={NVIDIA_THEME.accent}
-              fillOpacity={0.15}
-            />
-          ))}
-          {events?.map((evt, i) => (
-            <ReferenceLine
-              key={`evt-${i}`}
-              yAxisId="left"
-              x={evt.timestamp}
-              stroke={eventStrokeColor(evt.type)}
-              strokeDasharray="4 4"
-              strokeWidth={2}
-              label={{
-                value: evt.type.charAt(0).toUpperCase(),
-                position: 'top',
-                fill: '#fafafa',
-                fontSize: 10,
-              }}
-            />
-          ))}
           {lineKeys.map(({ key, color: c, axis }) => (
             <Line
               key={key}
