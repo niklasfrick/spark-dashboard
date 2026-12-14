@@ -618,6 +618,12 @@ pub struct EngineSnapshot {
     /// engine nothing is retained for, which is one that reports no metrics.
     /// Always serialized, `null` included.
     pub retained_since: Option<u64>,
+    /// When the poll round that read this snapshot began, in milliseconds
+    /// since the Unix epoch. The metrics collector sends whatever round is
+    /// newest on each of its own ticks, so two snapshots in a row can carry
+    /// the same round; this is how a client tells a new reading from a
+    /// repeat. Every engine of one round carries the same value.
+    pub sampled_at_ms: u64,
     pub recent_requests: Vec<RecentRequest>,
     pub deployment_mode: DeploymentMode,
     /// Indexes of the GPU(s) this engine was observed running on, derived by
@@ -894,6 +900,7 @@ impl EngineState {
             metrics_error,
             metrics,
             retained_since: None,
+            sampled_at_ms: 0,
             recent_requests: Vec::new(),
             deployment_mode: self.deployment_mode.clone(),
             gpu_indexes: Vec::new(),
@@ -994,11 +1001,18 @@ fn remove_expired_engines(
 }
 
 /// Poll every engine at once, so a slow engine costs the round its own
-/// timeout, not the sum of everyone's.
+/// timeout, not the sum of everyone's. Each snapshot carries `sampled_at_ms`,
+/// when the round began.
 async fn poll_engines(
     engine_map: &mut HashMap<(EngineType, String), EngineState>,
+    sampled_at_ms: u64,
 ) -> Vec<EngineSnapshot> {
-    futures_util::future::join_all(engine_map.values_mut().map(EngineState::poll)).await
+    let mut snapshots =
+        futures_util::future::join_all(engine_map.values_mut().map(EngineState::poll)).await;
+    for snapshot in &mut snapshots {
+        snapshot.sampled_at_ms = sampled_at_ms;
+    }
+    snapshots
 }
 
 // ---------------------------------------------------------------------------
@@ -1415,7 +1429,11 @@ pub async fn engine_collector_loop(
 
             _ = poll_interval.tick() => {
                 // Poll each active engine for health + metrics
-                let snapshots = poll_engines(&mut engine_map).await;
+                let sampled_at_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64;
+                let snapshots = poll_engines(&mut engine_map, sampled_at_ms).await;
 
                 // Remove engines that have exceeded the 30-second grace period
                 remove_expired_engines(&mut engine_map, &pinned);
@@ -1917,6 +1935,23 @@ mod tests {
         );
     }
 
+    /// Every engine of a round carries when the round began, so a client can
+    /// tell the next round's readings from a round sent twice.
+    #[tokio::test]
+    async fn each_round_stamps_its_engines_with_when_it_began() {
+        let mut engines = HashMap::from([
+            ((EngineType::Vllm, "http://a:8000".to_string()), state()),
+            ((EngineType::Vllm, "http://b:8000".to_string()), state()),
+        ]);
+        for round in [1_000, 1_500] {
+            let snapshots = poll_engines(&mut engines, round).await;
+            assert_eq!(snapshots.len(), 2);
+            for snapshot in &snapshots {
+                assert_eq!(serde_json_value(snapshot)["sampled_at_ms"], round);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_snapshot_says_when_its_models_retention_began() {
         let now = || {
@@ -2013,7 +2048,7 @@ mod tests {
         }
 
         let started = Instant::now();
-        let snapshots = poll_engines(&mut engine_map).await;
+        let snapshots = poll_engines(&mut engine_map, 0).await;
         let took = started.elapsed();
 
         assert_eq!(snapshots.len(), 3);
@@ -2338,7 +2373,7 @@ mod tests {
         apply_detections(&mut map, &[found], &HashSet::new(), |_| {
             panic!("tracked as a second engine")
         });
-        let snapshots = poll_engines(&mut map).await;
+        let snapshots = poll_engines(&mut map, 0).await;
         assert_eq!(snapshots.len(), 1);
         assert_eq!(snapshots[0].endpoint, server.url);
         assert_eq!(
@@ -2415,7 +2450,7 @@ mod tests {
             &HashSet::new(),
             real,
         );
-        let snapshots = poll_engines(&mut map).await;
+        let snapshots = poll_engines(&mut map, 0).await;
         let engines: Vec<_> = snapshots
             .iter()
             .map(|s| {
@@ -2975,6 +3010,7 @@ mod tests {
                     "model_metadata_error",
                     "recent_requests",
                     "retained_since",
+                    "sampled_at_ms",
                     "status",
                 ],
                 "{engine_type}"
