@@ -1,6 +1,7 @@
 import { defaultExclude, defineConfig } from 'vitest/config'
 import { playwright } from '@vitest/browser-playwright'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
 /** The vite pipeline a spec needs to load app code: JSX transform and `@` alias. */
@@ -49,6 +50,11 @@ export default defineConfig({
       },
       {
         ...appPipeline,
+        // The Tailwind build only runs on a stylesheet that imports it, so a
+        // spec that wants the product's real utility classes imports
+        // `@/index.css`; every other browser spec still runs unstyled, on the
+        // inline geometry it sets for itself.
+        plugins: [...appPipeline.plugins, tailwindcss()],
         test: {
           ...shared,
           name: 'browser',
