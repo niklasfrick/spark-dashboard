@@ -137,9 +137,9 @@ the fix in the dev loop:
    `==> Forwarding SPARK_DASHBOARD_PROVIDER_API_KEY to backend`.
 3. In the streamed remote log (`/tmp/spark-dashboard.log`) and the vLLM
    container log, confirm `/v1/models` now returns `200` once, then is **not**
-   hit again every second — it is cached and re-resolved only on engine
+   hit again on every poll — it is cached and re-resolved only on engine
    restart or every 10 minutes. Without a key the dashboard falls back to the
-   launch-command model name and stops the per-second 401 retry storm.
+   launch-command model name and stops the per-poll 401 retry storm.
 
 This forwards the **global** key, which also covers auto-detected engines. For
 per-endpoint keys across multiple engines, run the binary with `--engine-url`

@@ -7,8 +7,8 @@ pub mod memory;
 pub mod network;
 
 use crate::engines::EngineSnapshot;
+use crate::feed::MetricsFeed;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::sync::broadcast;
 
 /// A complete snapshot of all hardware metrics at a point in time.
 #[derive(Clone, serde::Serialize, Debug)]
@@ -28,14 +28,14 @@ pub struct MetricsSnapshot {
     pub gpu_events: Vec<gpu::GpuEvent>,
 }
 
-/// Runs the metrics collection loop, broadcasting JSON snapshots to all subscribers.
+/// Runs the metrics collection loop, publishing one snapshot per interval to `feed`.
 ///
 /// This function is intended to be spawned as a background tokio task. It maintains
 /// persistent sysinfo instances for accurate delta-based metrics (CPU, network) and a
 /// `DiskIoSampler` that reads `/proc/diskstats` itself for disk I/O rates.
 #[cfg(target_os = "linux")]
 pub async fn metrics_collector(
-    tx: broadcast::Sender<String>,
+    feed: std::sync::Arc<MetricsFeed>,
     poll_interval_ms: u64,
     gpu_index: Option<u32>,
     simulate_gpus: u32,
@@ -177,22 +177,14 @@ pub async fn metrics_collector(
             gpu_events,
         };
 
-        match serde_json::to_string(&snapshot) {
-            Ok(json) => {
-                // Ignore error -- means no receivers connected (normal during startup)
-                let _ = tx.send(json);
-            }
-            Err(e) => {
-                tracing::error!("Failed to serialize metrics: {}", e);
-            }
-        }
+        feed.publish(&snapshot);
     }
 }
 
 /// Non-Linux metrics collector stub for development.
 #[cfg(not(target_os = "linux"))]
 pub async fn metrics_collector(
-    tx: broadcast::Sender<String>,
+    feed: std::sync::Arc<MetricsFeed>,
     poll_interval_ms: u64,
     _gpu_index: Option<u32>,
     simulate_gpus: u32,
@@ -255,14 +247,7 @@ pub async fn metrics_collector(
             gpu_events,
         };
 
-        match serde_json::to_string(&snapshot) {
-            Ok(json) => {
-                let _ = tx.send(json);
-            }
-            Err(e) => {
-                tracing::error!("Failed to serialize metrics: {}", e);
-            }
-        }
+        feed.publish(&snapshot);
     }
 }
 

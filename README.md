@@ -72,7 +72,7 @@ for details on what each script does.
 
 ## Features
 
-**Hardware Monitoring** (1s polling via NVML, sysinfo, procfs)
+**Hardware Monitoring** (sampled every 500 ms via NVML, sysinfo, procfs)
 - GPU utilization, temperature, power draw, clock frequencies, fan speed, PCIe throughput
 - GPU event detection — thermal throttling, hardware slowdown, power brake
 - CPU aggregate and per-core utilization with heatmap
@@ -160,8 +160,8 @@ Every panel the palette offers:
 │     Rust Backend     │ ──────────────────────────────▶  │  React Frontend    │
 │                      │                                  │                    │
 │  Tokio tasks:        │                                  │  useMetrics hook   │
-│  ├─ metrics_collector│  broadcast channel (capacity 16) │  ├─ WebSocket conn │
-│  │  (GPU/CPU/mem/…) ─┼──▶ tx ──▶ ws_handler ──▶ client  │  ├─ batch flush 2s │
+│  ├─ metrics_collector│ feed: broadcast + 15 min history │  ├─ WebSocket conn │
+│  │  (GPU/CPU/mem/…) ─┼──▶ feed ─▶ ws_handler ──▶ client │  ├─ metrics store  │
 │  └─ engine_collector │                                  │  └─ circular bufs  │
 │     (vLLM/Docker)    │                                  │                    │
 │                      │  Static files (rust-embed)       │  Recharts, Tailwind│
@@ -171,8 +171,11 @@ Every panel the palette offers:
 ```
 
 Two independent Tokio tasks run in parallel — one for hardware metrics (NVML,
-sysinfo, procfs) and one for engine detection/polling. Both feed into a
-broadcast channel that fans out to all connected WebSocket clients. In
+sysinfo, procfs) and one for engine detection/polling, both every
+`--poll-interval` (500 ms by default). Each snapshot goes out to all connected
+WebSocket clients and is kept for 15 minutes. A client that connects to
+`/ws?since=<ms>` first gets the kept snapshots stamped after `since`, as one
+gzipped JSON array, so it can open its charts on that history. In
 production the frontend is embedded in the binary via `rust-embed`; in
 development, Vite serves the frontend locally and proxies API/WebSocket
 traffic to the remote backend.
@@ -291,7 +294,7 @@ spark-dashboard service status
 
   -p, --port <PORT>           Listen port [default: 3000] [env: SPARK_DASHBOARD_PORT]
   -b, --bind <BIND>           Bind address [default: 0.0.0.0] [env: SPARK_DASHBOARD_BIND]
-      --poll-interval <MS>    Polling interval ms [default: 1000] [env: SPARK_DASHBOARD_POLL_INTERVAL]
+      --poll-interval <MS>    Sample and engine poll interval ms [default: 500] [env: SPARK_DASHBOARD_POLL_INTERVAL]
       --state-dir <DIR>       Directory for saved state [default: /var/lib/spark-dashboard] [env: SPARK_DASHBOARD_STATE_DIR]
       --gpu-index <IDX>       Optional NVML GPU index to monitor [env: SPARK_DASHBOARD_GPU_INDEX]
       --simulate-gpus <N>     Append N fictive GPUs with simulated data (dev aid) [env: SPARK_DASHBOARD_SIMULATE_GPUS]

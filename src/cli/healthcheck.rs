@@ -41,14 +41,14 @@ pub fn run(port: u16) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::sync::broadcast;
 
     #[tokio::test]
     async fn probe_succeeds_against_running_server() {
-        let (tx, _rx) = broadcast::channel::<String>(16);
         let dir = tempfile::tempdir().unwrap();
         let app = crate::server::create_router(crate::server::AppState {
-            metrics_tx: tx,
+            feed: std::sync::Arc::new(crate::feed::MetricsFeed::new(
+                std::time::Duration::from_millis(500),
+            )),
             config: std::sync::Arc::new(crate::config_store::ConfigStore::new(dir.path()).await),
             retention: crate::engines::retention::Retention::in_memory(),
         });

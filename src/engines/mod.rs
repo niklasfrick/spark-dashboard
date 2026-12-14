@@ -618,6 +618,12 @@ pub struct EngineSnapshot {
     /// engine nothing is retained for, which is one that reports no metrics.
     /// Always serialized, `null` included.
     pub retained_since: Option<u64>,
+    /// When the poll round that read this snapshot began, in milliseconds
+    /// since the Unix epoch. The metrics collector sends whatever round is
+    /// newest on each of its own ticks, so two snapshots in a row can carry
+    /// the same round; this is how a client tells a new reading from a
+    /// repeat. Every engine of one round carries the same value.
+    pub sampled_at_ms: u64,
     pub recent_requests: Vec<RecentRequest>,
     pub deployment_mode: DeploymentMode,
     /// Indexes of the GPU(s) this engine was observed running on, derived by
@@ -894,6 +900,7 @@ impl EngineState {
             metrics_error,
             metrics,
             retained_since: None,
+            sampled_at_ms: 0,
             recent_requests: Vec::new(),
             deployment_mode: self.deployment_mode.clone(),
             gpu_indexes: Vec::new(),
@@ -994,11 +1001,18 @@ fn remove_expired_engines(
 }
 
 /// Poll every engine at once, so a slow engine costs the round its own
-/// timeout, not the sum of everyone's.
+/// timeout, not the sum of everyone's. Each snapshot carries `sampled_at_ms`,
+/// when the round began.
 async fn poll_engines(
     engine_map: &mut HashMap<(EngineType, String), EngineState>,
+    sampled_at_ms: u64,
 ) -> Vec<EngineSnapshot> {
-    futures_util::future::join_all(engine_map.values_mut().map(EngineState::poll)).await
+    let mut snapshots =
+        futures_util::future::join_all(engine_map.values_mut().map(EngineState::poll)).await;
+    for snapshot in &mut snapshots {
+        snapshot.sampled_at_ms = sampled_at_ms;
+    }
+    snapshots
 }
 
 // ---------------------------------------------------------------------------
@@ -1333,7 +1347,8 @@ fn seed_engines(
 /// 1. Detects engines every 5 seconds via process scan + Docker + API probe
 ///    — except under `--demo` (`demo_start` set), whose engines are all
 ///    seeded and which must show nothing real
-/// 2. Polls each active engine every 1 second for health + metrics
+/// 2. Polls each active engine every `poll_interval` for health + metrics,
+///    the cadence the metrics collector samples the hardware at
 /// 3. Resolves model info from `/v1/models` only on first success, then reuses
 ///    the cached value — re-resolving on engine restart or every 10 minutes
 ///    as a safety net (model identity is static for a running engine)
@@ -1349,6 +1364,7 @@ pub async fn engine_collector_loop(
     api_keys: ApiKeyResolver,
     demo_start: Option<Instant>,
     retention: Arc<Retention>,
+    poll_interval: Duration,
 ) {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
@@ -1365,7 +1381,7 @@ pub async fn engine_collector_loop(
     let detect = demo_start.is_none();
 
     let mut detection_interval = tokio::time::interval(Duration::from_secs(5));
-    let mut poll_interval = tokio::time::interval(Duration::from_secs(1));
+    let mut poll_interval = tokio::time::interval(poll_interval);
     // After a stall, resume on schedule instead of firing the missed ticks
     // back to back (rates over millisecond windows).
     detection_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1415,7 +1431,11 @@ pub async fn engine_collector_loop(
 
             _ = poll_interval.tick() => {
                 // Poll each active engine for health + metrics
-                let snapshots = poll_engines(&mut engine_map).await;
+                let sampled_at_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64;
+                let snapshots = poll_engines(&mut engine_map, sampled_at_ms).await;
 
                 // Remove engines that have exceeded the 30-second grace period
                 remove_expired_engines(&mut engine_map, &pinned);
@@ -1917,6 +1937,23 @@ mod tests {
         );
     }
 
+    /// Every engine of a round carries when the round began, so a client can
+    /// tell the next round's readings from a round sent twice.
+    #[tokio::test]
+    async fn each_round_stamps_its_engines_with_when_it_began() {
+        let mut engines = HashMap::from([
+            ((EngineType::Vllm, "http://a:8000".to_string()), state()),
+            ((EngineType::Vllm, "http://b:8000".to_string()), state()),
+        ]);
+        for round in [1_000, 1_500] {
+            let snapshots = poll_engines(&mut engines, round).await;
+            assert_eq!(snapshots.len(), 2);
+            for snapshot in &snapshots {
+                assert_eq!(serde_json_value(snapshot)["sampled_at_ms"], round);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_snapshot_says_when_its_models_retention_began() {
         let now = || {
@@ -2013,7 +2050,7 @@ mod tests {
         }
 
         let started = Instant::now();
-        let snapshots = poll_engines(&mut engine_map).await;
+        let snapshots = poll_engines(&mut engine_map, 0).await;
         let took = started.elapsed();
 
         assert_eq!(snapshots.len(), 3);
@@ -2338,7 +2375,7 @@ mod tests {
         apply_detections(&mut map, &[found], &HashSet::new(), |_| {
             panic!("tracked as a second engine")
         });
-        let snapshots = poll_engines(&mut map).await;
+        let snapshots = poll_engines(&mut map, 0).await;
         assert_eq!(snapshots.len(), 1);
         assert_eq!(snapshots[0].endpoint, server.url);
         assert_eq!(
@@ -2415,7 +2452,7 @@ mod tests {
             &HashSet::new(),
             real,
         );
-        let snapshots = poll_engines(&mut map).await;
+        let snapshots = poll_engines(&mut map, 0).await;
         let engines: Vec<_> = snapshots
             .iter()
             .map(|s| {
@@ -2975,6 +3012,7 @@ mod tests {
                     "model_metadata_error",
                     "recent_requests",
                     "retained_since",
+                    "sampled_at_ms",
                     "status",
                 ],
                 "{engine_type}"
@@ -3092,6 +3130,7 @@ mod tests {
             ApiKeyResolver::default(),
             Some(Instant::now()),
             Retention::in_memory(),
+            Duration::from_secs(1),
         ));
         let _ = tokio::time::timeout(Duration::from_millis(500), async {
             while shared.read().await.is_empty() {
@@ -3108,6 +3147,38 @@ mod tests {
         assert_eq!(sorted_keys(keys.iter()), demo_keys());
     }
 
+    /// The engines are polled at the interval the loop is given, each round
+    /// stamped with when it began.
+    #[tokio::test]
+    async fn the_engines_are_polled_at_the_given_interval() {
+        let shared = Arc::new(RwLock::new(Vec::<EngineSnapshot>::new()));
+        let task = tokio::spawn(engine_collector_loop(
+            shared.clone(),
+            Vec::new(),
+            ApiKeyResolver::default(),
+            Some(Instant::now()),
+            Retention::in_memory(),
+            Duration::from_millis(100),
+        ));
+        let mut rounds: Vec<u64> = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(3), async {
+            while rounds.len() < 4 {
+                let round = shared.read().await.first().map(|s| s.sampled_at_ms);
+                if let Some(round) = round.filter(|r| rounds.last() != Some(r)) {
+                    rounds.push(round);
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        task.abort();
+        assert_eq!(rounds.len(), 4, "{rounds:?}");
+        for pair in rounds.windows(2) {
+            let gap = pair[1] - pair[0];
+            assert!((80..500).contains(&gap), "{rounds:?}");
+        }
+    }
+
     #[tokio::test]
     async fn the_demo_engines_retain_nothing() {
         let dir = tempfile::tempdir().unwrap();
@@ -3119,6 +3190,7 @@ mod tests {
             ApiKeyResolver::default(),
             Some(Instant::now()),
             retention.clone(),
+            Duration::from_secs(1),
         ));
         let _ = tokio::time::timeout(Duration::from_millis(500), async {
             while shared.read().await.is_empty() {

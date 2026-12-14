@@ -15,9 +15,9 @@ use super::{
     NetworkMetrics,
 };
 use crate::engines::{EngineSnapshot, EngineType};
+use crate::feed::MetricsFeed;
 use std::f64::consts::TAU;
 use std::time::{Duration, Instant};
-use tokio::sync::broadcast;
 
 /// Simulated GPUs when `--demo` is given without `--simulate-gpus`.
 pub const DEFAULT_GPUS: u32 = 2;
@@ -143,11 +143,11 @@ pub fn snapshot(
     }
 }
 
-/// The demo's metrics loop: one [`snapshot`] per poll interval, broadcast
-/// the way the platform collectors broadcast theirs. `start` is the moment
+/// The demo's metrics loop: one [`snapshot`] per poll interval, published
+/// the way the platform collectors publish theirs. `start` is the moment
 /// the demo began, shared with the demo engines so both run on one clock.
 pub async fn collector(
-    tx: broadcast::Sender<String>,
+    feed: std::sync::Arc<MetricsFeed>,
     poll_interval_ms: u64,
     gpu_count: u32,
     engine_state: std::sync::Arc<tokio::sync::RwLock<Vec<EngineSnapshot>>>,
@@ -161,13 +161,7 @@ pub async fn collector(
         interval.tick().await;
         let elapsed_ms = start.elapsed().as_millis() as u64;
         let engines = engine_state.read().await.clone();
-        match serde_json::to_string(&snapshot(elapsed_ms, gpu_count, engines)) {
-            Ok(json) => {
-                // No receivers connected is normal.
-                let _ = tx.send(json);
-            }
-            Err(e) => tracing::error!("Failed to serialize metrics: {}", e),
-        }
+        feed.publish(&snapshot(elapsed_ms, gpu_count, engines));
     }
 }
 
@@ -190,6 +184,7 @@ mod tests {
             metrics_error: None,
             metrics: None,
             retained_since: None,
+            sampled_at_ms: 0,
             recent_requests: Vec::new(),
             deployment_mode: DeploymentMode::Native,
             gpu_indexes: Vec::new(),

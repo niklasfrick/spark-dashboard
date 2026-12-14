@@ -33,7 +33,7 @@ pub(crate) struct ModelResolver {
     hf_model_cache: Mutex<Option<ModelInfo>>,
     /// Wall-clock time of the most recent failed HF API attempt. Used to
     /// enforce a cooldown so a transient HF outage does not trigger a
-    /// request on every 1-second poll cycle.
+    /// request on every poll cycle.
     last_hf_error: Mutex<Option<Instant>>,
 }
 
@@ -206,7 +206,7 @@ const HF_RETRY_COOLDOWN: Duration = Duration::from_secs(60);
 ///
 /// Uses an internal cache so the API is called at most once per engine
 /// lifetime. On failure, a 60-second cooldown prevents hammering the HF
-/// API on every 1-second poll cycle.
+/// API on every poll cycle.
 async fn fetch_hf_model_info(
     endpoint: &str,
     model_id: &str,
@@ -227,7 +227,7 @@ async fn fetch_hf_model_info(
         }
     }
 
-    // Cooldown check — don't retry on every 1-second poll.
+    // Cooldown check — don't retry on every poll.
     {
         let last = last_error.lock().await;
         if let Some(when) = *last {

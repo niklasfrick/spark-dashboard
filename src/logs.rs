@@ -372,6 +372,7 @@ mod tests {
             metrics_error: None,
             metrics: None,
             retained_since: None,
+            sampled_at_ms: 0,
             recent_requests: Vec::new(),
             deployment_mode: match container_id {
                 Some(_) => DeploymentMode::Docker,
