@@ -1347,7 +1347,8 @@ fn seed_engines(
 /// 1. Detects engines every 5 seconds via process scan + Docker + API probe
 ///    — except under `--demo` (`demo_start` set), whose engines are all
 ///    seeded and which must show nothing real
-/// 2. Polls each active engine every 1 second for health + metrics
+/// 2. Polls each active engine every `poll_interval` for health + metrics,
+///    the cadence the metrics collector samples the hardware at
 /// 3. Resolves model info from `/v1/models` only on first success, then reuses
 ///    the cached value — re-resolving on engine restart or every 10 minutes
 ///    as a safety net (model identity is static for a running engine)
@@ -1363,6 +1364,7 @@ pub async fn engine_collector_loop(
     api_keys: ApiKeyResolver,
     demo_start: Option<Instant>,
     retention: Arc<Retention>,
+    poll_interval: Duration,
 ) {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
@@ -1379,7 +1381,7 @@ pub async fn engine_collector_loop(
     let detect = demo_start.is_none();
 
     let mut detection_interval = tokio::time::interval(Duration::from_secs(5));
-    let mut poll_interval = tokio::time::interval(Duration::from_secs(1));
+    let mut poll_interval = tokio::time::interval(poll_interval);
     // After a stall, resume on schedule instead of firing the missed ticks
     // back to back (rates over millisecond windows).
     detection_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -3128,6 +3130,7 @@ mod tests {
             ApiKeyResolver::default(),
             Some(Instant::now()),
             Retention::in_memory(),
+            Duration::from_secs(1),
         ));
         let _ = tokio::time::timeout(Duration::from_millis(500), async {
             while shared.read().await.is_empty() {
@@ -3144,6 +3147,38 @@ mod tests {
         assert_eq!(sorted_keys(keys.iter()), demo_keys());
     }
 
+    /// The engines are polled at the interval the loop is given, each round
+    /// stamped with when it began.
+    #[tokio::test]
+    async fn the_engines_are_polled_at_the_given_interval() {
+        let shared = Arc::new(RwLock::new(Vec::<EngineSnapshot>::new()));
+        let task = tokio::spawn(engine_collector_loop(
+            shared.clone(),
+            Vec::new(),
+            ApiKeyResolver::default(),
+            Some(Instant::now()),
+            Retention::in_memory(),
+            Duration::from_millis(100),
+        ));
+        let mut rounds: Vec<u64> = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(3), async {
+            while rounds.len() < 4 {
+                let round = shared.read().await.first().map(|s| s.sampled_at_ms);
+                if let Some(round) = round.filter(|r| rounds.last() != Some(r)) {
+                    rounds.push(round);
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        task.abort();
+        assert_eq!(rounds.len(), 4, "{rounds:?}");
+        for pair in rounds.windows(2) {
+            let gap = pair[1] - pair[0];
+            assert!((80..500).contains(&gap), "{rounds:?}");
+        }
+    }
+
     #[tokio::test]
     async fn the_demo_engines_retain_nothing() {
         let dir = tempfile::tempdir().unwrap();
@@ -3155,6 +3190,7 @@ mod tests {
             ApiKeyResolver::default(),
             Some(Instant::now()),
             retention.clone(),
+            Duration::from_secs(1),
         ));
         let _ = tokio::time::timeout(Duration::from_millis(500), async {
             while shared.read().await.is_empty() {

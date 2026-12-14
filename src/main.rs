@@ -83,11 +83,12 @@ struct RunArgs {
     )]
     bind: String,
 
-    /// Metrics polling interval in milliseconds
+    /// How often to sample the hardware and poll the engines, in
+    /// milliseconds: one snapshot goes out per interval
     #[arg(
         long,
         env = "SPARK_DASHBOARD_POLL_INTERVAL",
-        default_value_t = 1000,
+        default_value_t = 500,
         // tokio::time::interval panics on a zero period.
         value_parser = clap::value_parser!(u64).range(1..)
     )]
@@ -356,6 +357,7 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         api_keys,
         demo_start,
         retention.clone(),
+        std::time::Duration::from_millis(args.poll_interval),
     ));
 
     // Pass engine_state to metrics collector so it includes engines in
@@ -573,12 +575,13 @@ mod tests {
     }
 
     /// A zero poll interval would panic the metrics collector, so it is
-    /// refused at parse time.
+    /// refused at parse time. Unset, a snapshot goes out every 500 ms.
     #[test]
     fn poll_interval_rejects_zero() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert!(Cli::try_parse_from(["spark-dashboard", "--poll-interval", "0"]).is_err());
         assert_eq!(parse(&["--poll-interval", "1"]).poll_interval, 1);
+        assert_eq!(parse(&[]).poll_interval, 500);
     }
 
     #[tokio::test]
