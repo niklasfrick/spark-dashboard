@@ -1,5 +1,6 @@
-/** The sample interval assumed until two samples have arrived. */
-const DEFAULT_INTERVAL_MS = 1000
+/** The sample interval assumed until two samples have arrived: the backend's
+ *  default poll interval. */
+const DEFAULT_INTERVAL_MS = 500
 /** How many recent gaps between samples the interval is the median of. */
 const GAPS_KEPT = 9
 /** Room on top of one interval for a late sample, until deliveries have been
@@ -11,15 +12,17 @@ const SAFETY_MS = 35
 /** The most room kept for a late sample. */
 const MAX_MARGIN_MS = 500
 /** A sample this much later than its interval is a stall (a busy or hidden
- *  page, a skipped poll), not delivery jitter, and is not planned for. */
+ *  page, a skipped poll), not delivery jitter, and is not planned for. Never
+ *  more than half an interval: a sample that late lands nearer the next one's
+ *  time than its own. */
 const STALL_MS = 500
-/** How many recent deliveries the margin covers: about a minute at 1 Hz. */
-const DELIVERIES_KEPT = 60
-/** How many deliveries the margin waits for before it trusts them over its
- *  first guess: enough to have seen a hiccup that comes every 10 to 20 s. The
- *  axis spans the fewest seconds, so a late sample shows most, right after the
- *  page opens. */
-const DELIVERIES_TRUSTED = 20
+/** How long back the margin covers deliveries: a minute. */
+const DELIVERIES_KEPT_MS = 60_000
+/** How long the margin watches deliveries before it trusts them over its
+ *  first guess: long enough to have seen a hiccup that comes every 10 to 20 s.
+ *  The axis spans the fewest seconds, so a late sample shows most, right after
+ *  the page opens. */
+const DELIVERIES_TRUSTED_MS = 20_000
 /** How fast the margin may change, in ms per ms of page time. The axis then
  *  never runs more than this share faster or slower than real time. */
 const SLEW = 0.1
@@ -43,7 +46,8 @@ const RESYNC_MS = 5000
  * segment is then still sliding in at the right edge when the next sample
  * lands, so the line always reaches the edge and scrolls at a steady speed.
  * The margin is as small as the last minute of deliveries allows: the latest of
- * them, plus two frames. Until twenty have been seen it keeps a first guess.
+ * them, plus two frames. Until it has watched them for 20 s it keeps a first
+ * guess.
  *
  * The axis end never jumps. Whatever a sample changes (a faster delivery, a
  * new interval, a late one that needs more room) is taken up by the margin,
@@ -57,8 +61,10 @@ export class LiveClock {
   private newest = -Infinity
   private gaps: number[] = []
   private intervalMs = DEFAULT_INTERVAL_MS
-  /** How late each recent sample landed, past its interval. */
-  private lateness: number[] = []
+  /** How late each recent sample landed past its interval, and when. */
+  private lateness: Array<{ at: number; late: number }> = []
+  /** When the first delivery the margin counts landed. */
+  private watchedSince: number | null = null
   /** The margin: `margin` at page time `marginSince`, heading for
    *  `marginTarget`. */
   private margin = INITIAL_MARGIN_MS
@@ -73,11 +79,15 @@ export class LiveClock {
     const resync = estimate === null || observed - estimate > RESYNC_MS
     if (!resync && timestamp > this.newest) {
       // How far past the previous sample the axis could have run before this
-      // one landed, beyond the usual interval.
+      // one landed, beyond the usual interval: once there is a usual interval
+      // to go by, not the one assumed before any gap was seen.
       const late = observed - estimate + (timestamp - this.newest) - this.intervalMs
-      if (late < STALL_MS) {
-        this.lateness.push(late)
-        if (this.lateness.length > DELIVERIES_KEPT) this.lateness.shift()
+      if (this.gaps.length > 0 && late < Math.min(STALL_MS, this.intervalMs / 2)) {
+        this.lateness.push({ at: receivedAt, late })
+        this.watchedSince ??= receivedAt
+      }
+      while (this.lateness.length && this.lateness[0].at < receivedAt - DELIVERIES_KEPT_MS) {
+        this.lateness.shift()
       }
       this.gaps.push(timestamp - this.newest)
       if (this.gaps.length > GAPS_KEPT) this.gaps.shift()
@@ -90,9 +100,9 @@ export class LiveClock {
     this.observedAt = receivedAt
 
     this.marginTarget =
-      this.lateness.length < DELIVERIES_TRUSTED
+      this.watchedSince === null || receivedAt - this.watchedSince < DELIVERIES_TRUSTED_MS
         ? INITIAL_MARGIN_MS
-        : Math.min(MAX_MARGIN_MS, Math.max(0, ...this.lateness) + SAFETY_MS)
+        : Math.min(MAX_MARGIN_MS, Math.max(0, ...this.lateness.map((l) => l.late)) + SAFETY_MS)
     // Carry on from where the axis was, unless that is too far off to ease from.
     const carried = before === null ? null : receivedAt - this.offset - this.intervalMs - before
     this.margin =

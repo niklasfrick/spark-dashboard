@@ -14,8 +14,10 @@ export interface DataPoint {
 /** How far past its window a chart reads, so its line runs on past the left
  *  edge while it scrolls, and a sample ages out only once it is out of view. */
 const CHART_READ_MARGIN_MS = 10_000
-// 15 minutes at 1 sample/sec, plus the read margin.
-const BUFFER_CAPACITY = 900 + CHART_READ_MARGIN_MS / 1000
+/** The backend's default interval between samples. */
+const SAMPLE_INTERVAL_MS = 500
+// 15 minutes, plus the read margin, at that interval or any slower one.
+const BUFFER_CAPACITY = (900_000 + CHART_READ_MARGIN_MS) / SAMPLE_INTERVAL_MS
 const EVENT_BUFFER_CAPACITY = 100
 const REQUEST_BUFFER_CAPACITY = 50
 

@@ -145,6 +145,17 @@ describe('MetricsHistoryStore windowed reads', () => {
     expect(store.getChartData('gpuUtil')).toEqual(fiveMin)
   })
 
+  it('holds the fifteen-minute window, and the margin read past it, at two samples a second', () => {
+    const store = new MetricsHistoryStore()
+    for (let i = 1; i <= 2_000; i++) store.ingest(makeSnapshot(i * 500))
+
+    const fifteenMin = store.getChartData('gpuUtil', '15m')
+    const cutoff = 2_000 * 500 - 900_000 - 10_000
+    // The oldest sample held is the one just inside the cutoff.
+    expect(fifteenMin[0].timestamp - cutoff).toBeGreaterThanOrEqual(0)
+    expect(fifteenMin[0].timestamp - cutoff).toBeLessThanOrEqual(500)
+  })
+
   it('windows engine series and events the same way', () => {
     const store = new MetricsHistoryStore()
     for (let i = 1; i <= 601; i++) {

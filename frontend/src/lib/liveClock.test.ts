@@ -26,14 +26,14 @@ describe('LiveClock', () => {
     expect(lag).toBeLessThan(1000 + 60)
   })
 
-  it('keeps room for a late sample until it has seen twenty deliveries', () => {
+  it('keeps room for a late sample until it has watched deliveries for 20 s', () => {
     const clock = new LiveClock()
-    feed(clock, 0, 20)
-    // Nineteen on time: too few to rule out a hiccup that comes now and then.
-    expect(lagAt(clock, 19_500)).toBeGreaterThan(1000 + 240)
-    // The twentieth, and the margin eases down over the seconds after.
-    feed(clock, 20, 25)
-    expect(lagAt(clock, 24_500)).toBeLessThan(1000 + 60)
+    feed(clock, 0, 22)
+    // On time for 19 s: too short to rule out a hiccup that comes now and then.
+    expect(lagAt(clock, 21_500)).toBeGreaterThan(1000 + 240)
+    // At 20 s it trusts them, and the margin eases down over the seconds after.
+    feed(clock, 22, 27)
+    expect(lagAt(clock, 26_500)).toBeLessThan(1000 + 60)
   })
 
   it('makes room for a late sample by easing, never jumping', () => {
@@ -111,5 +111,35 @@ describe('LiveClock', () => {
     // The next sample is stamped a minute earlier than the sequence says.
     clock.observe(T0 + 5000 - 60_000, 5000)
     expect(T0 + 5000 - 60_000 - clock.axisEnd(5000)!).toBeLessThan(2000)
+  })
+
+  describe('at two samples a second', () => {
+    /** A sample every 500 ms, sample `i` landing `late(i)` ms after it is due. */
+    function feedHalf(clock: LiveClock, from: number, to: number, late: (i: number) => number = () => 0) {
+      for (let i = from; i < to; i++) clock.observe(T0 + i * 500, i * 500 + late(i))
+    }
+
+    it('ends barely more than half a second behind when samples land on time', () => {
+      const clock = new LiveClock()
+      feedHalf(clock, 0, 140, (i) => (i * 7) % 21)
+      const lag = lagAt(clock, 69_750)
+      expect(lag).toBeGreaterThan(500 + 20)
+      expect(lag).toBeLessThan(500 + 60)
+    })
+
+    it('waits 20 s, not twenty deliveries, before it trusts them', () => {
+      const clock = new LiveClock()
+      // Forty deliveries in 19.5 s.
+      feedHalf(clock, 0, 41)
+      expect(lagAt(clock, 20_250)).toBeGreaterThan(500 + 240)
+    })
+
+    it('does not plan for a sample more than half an interval late', () => {
+      const clock = new LiveClock()
+      // 400 ms polls; now and then a sample lands with the next one, as if
+      // its poll was skipped. That must not hold 400 ms of margin for a minute.
+      for (let i = 0; i < 100; i++) clock.observe(T0 + i * 400, i * 400 + (i % 30 === 29 ? 400 : 0))
+      expect(T0 + 39_700 - clock.axisEnd(39_700)!).toBeLessThan(400 + 60)
+    })
   })
 })
