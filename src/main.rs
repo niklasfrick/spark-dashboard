@@ -4,6 +4,7 @@ mod config_store;
 #[cfg(test)]
 mod deploy_files;
 mod engines;
+mod feed;
 mod metrics;
 mod server;
 mod ws;
@@ -16,7 +17,7 @@ use cli::service::ServiceCommand;
 use engines::{ApiKeyResolver, EngineOverride, EngineType};
 use std::process::ExitCode;
 use std::sync::Arc;
-use tokio::sync::{broadcast, RwLock};
+use tokio::sync::RwLock;
 
 /// Default directory for mutable state.
 ///
@@ -335,7 +336,9 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         );
     }
 
-    let (tx, _rx) = broadcast::channel::<String>(16);
+    let feed = Arc::new(feed::MetricsFeed::new(std::time::Duration::from_millis(
+        args.poll_interval,
+    )));
 
     // Shared engine state: engine collector writes, metrics collector reads
     let engine_state: Arc<RwLock<Vec<engines::EngineSnapshot>>> = Arc::new(RwLock::new(Vec::new()));
@@ -366,14 +369,14 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
     let gpu_count = simulated_gpu_count(&args);
     let metrics_task = match demo_start {
         Some(start) => tokio::spawn(metrics::demo::collector(
-            tx.clone(),
+            feed.clone(),
             args.poll_interval,
             gpu_count,
             engine_state.clone(),
             start,
         )),
         None => tokio::spawn(metrics::metrics_collector(
-            tx.clone(),
+            feed.clone(),
             args.poll_interval,
             args.gpu_index,
             gpu_count,
@@ -392,7 +395,7 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
     }
 
     let app = server::create_router(server::AppState {
-        metrics_tx: tx,
+        feed,
         config,
         retention,
     });

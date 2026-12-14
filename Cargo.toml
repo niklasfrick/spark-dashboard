@@ -40,6 +40,7 @@ reqwest = { version = "0.13", features = ["json"] }
 async-trait = "0.1"
 prometheus-parse = "0.2"
 futures-util = "0.3"
+flate2 = "1.1.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nvml-wrapper = "0.12"
@@ -48,3 +49,4 @@ bollard = "0.21"
 
 [dev-dependencies]
 tempfile = "3"
+tokio-tungstenite = "0.30"

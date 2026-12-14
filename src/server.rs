@@ -8,11 +8,11 @@ use axum::{
 };
 use rust_embed::Embed;
 use std::sync::Arc;
-use tokio::sync::broadcast;
 
 use crate::config_store::{ConfigStore, MAX_DOCUMENT_BYTES};
 use crate::engines::retention::Retention;
 use crate::engines::EngineType;
+use crate::feed::MetricsFeed;
 
 #[derive(Embed)]
 #[folder = "frontend/dist"]
@@ -24,19 +24,18 @@ struct FrontendAssets;
 /// byte-identical, so the status cannot ride along in the body.
 const READ_ONLY_HEADER: &str = "x-spark-dashboard-read-only";
 
-/// Everything the router's handlers need. The metrics sender was previously the
-/// whole state; it is reachable through [`FromRef`] so existing handlers keep
-/// extracting `State<broadcast::Sender<String>>` unchanged.
+/// Everything the router's handlers need. The metrics feed is reachable
+/// through [`FromRef`], so `/ws` extracts `State<Arc<MetricsFeed>>` alone.
 #[derive(Clone)]
 pub struct AppState {
-    pub metrics_tx: broadcast::Sender<String>,
+    pub feed: Arc<MetricsFeed>,
     pub config: Arc<ConfigStore>,
     pub retention: Arc<Retention>,
 }
 
-impl FromRef<AppState> for broadcast::Sender<String> {
+impl FromRef<AppState> for Arc<MetricsFeed> {
     fn from_ref(state: &AppState) -> Self {
-        state.metrics_tx.clone()
+        state.feed.clone()
     }
 }
 
@@ -312,11 +311,10 @@ mod tests {
     }
 
     async fn spawn_retaining(state_dir: &std::path::Path) -> (String, Arc<Retention>) {
-        let (tx, _rx) = broadcast::channel::<String>(16);
         let config = Arc::new(ConfigStore::new(state_dir).await);
         let retention = Retention::open(state_dir, config.is_read_only()).await;
         let state = AppState {
-            metrics_tx: tx,
+            feed: Arc::new(MetricsFeed::new(std::time::Duration::from_millis(500))),
             config,
             retention: retention.clone(),
         };
