@@ -2,9 +2,10 @@
 // first asks for the history the backend kept after the newest snapshot the
 // store holds, so a page opens on full charts and a reconnect fills its gap,
 // then ingests every live snapshot as it arrives. The history comes gzipped;
-// live snapshots that land while it is unpacked wait and follow it. Only a
-// hidden tab coalesces, keeping the newest until it is visible again. The
-// interval timer is a watchdog: the stale badge and the silent-socket redial.
+// live snapshots that land while it is unpacked wait and follow it. A hidden
+// tab ingests nothing; once visible it redials, and the history refills the
+// span it skipped. The interval timer is a watchdog: the stale badge and the
+// silent-socket redial.
 import { useState, useEffect, useRef } from 'react'
 import type { MetricsHistoryStore } from '../lib/metricsHistoryStore'
 import type { MetricsSnapshot } from '../types/metrics'
@@ -39,8 +40,6 @@ export function useMetrics(store: MetricsHistoryStore) {
   useEffect(() => {
     function connect() {
       const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      // The history after the store's newest snapshot brings a coalesced one again.
-      pendingRef.current = null
       const ws = new WebSocket(
         `${scheme}//${window.location.host}/ws?since=${store.newestTimestamp()}`,
       )
@@ -61,8 +60,8 @@ export function useMetrics(store: MetricsHistoryStore) {
           const dropped = pendingRef.current?.gpu_events
           if (dropped?.length) data.gpu_events = [...dropped, ...(data.gpu_events ?? [])].slice(-100)
 
-          // A hidden page should not re-render: keep the newest snapshot until
-          // visibilitychange flushes it.
+          // A hidden page should not re-render: note that it skipped a
+          // snapshot, and keep the newest for its events.
           if (document.hidden) {
             pendingRef.current = data
             return
@@ -77,6 +76,8 @@ export function useMetrics(store: MetricsHistoryStore) {
         lastMessageTime.current = Date.now()
         const receivedAt = performance.now()
         if (typeof event.data !== 'string') {
+          // The history holds what a hidden tab skipped, events included.
+          pendingRef.current = null
           held = []
           void unpackHistory(event.data)
             .then((history) => store.backfill(history))
@@ -133,14 +134,19 @@ export function useMetrics(store: MetricsHistoryStore) {
       }
     }
 
-    // When the tab becomes visible again, flush the coalesced snapshot.
+    // A tab visible again after it skipped snapshots redials: the history
+    // after the newest snapshot it holds fills the skipped span, where
+    // ingesting the newest alone would draw one straight segment across it.
+    // A backend without history sends live snapshots only, and the first
+    // takes the skipped events with it. No socket means a redial is already
+    // due, and its history does the same.
     function onVisible() {
-      if (!document.hidden && pendingRef.current) {
-        const data = pendingRef.current
-        pendingRef.current = null
-        store.ingest(data)
-        setIsStale(false)
-      }
+      const ws = wsRef.current
+      if (document.hidden || !pendingRef.current || !ws) return
+      ws.onclose = null
+      ws.onmessage = null
+      ws.close()
+      connectRef.current()
     }
 
     const id = setInterval(watchdog, 2000)
