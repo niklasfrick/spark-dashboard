@@ -270,6 +270,52 @@ describe('MetricsHistoryStore all-engines aggregate series', () => {
   })
 })
 
+describe('MetricsHistoryStore engine poll rounds', () => {
+  /** An engine at `tps` tok/s, read in the backend's poll round `round`. */
+  const engineAt = (tps: number, round: number): EngineSnapshot => ({
+    ...makeEngine(tps),
+    sampled_at_ms: round,
+  })
+  const TPS = 'Vllm-http://localhost:8000:tps'
+
+  it('charts a poll round once, however many snapshots carry it', () => {
+    const store = new MetricsHistoryStore()
+    // Snapshots every 500 ms; the second and the fourth carry the round before.
+    store.ingest(makeSnapshot(1_000, { engines: [engineAt(100, 900)] }))
+    store.ingest(makeSnapshot(1_500, { engines: [engineAt(100, 900)] }))
+    store.ingest(makeSnapshot(2_000, { engines: [engineAt(120, 1_400)] }))
+    store.ingest(makeSnapshot(2_500, { engines: [engineAt(120, 1_400)] }))
+    store.ingest(makeSnapshot(3_000, { engines: [engineAt(90, 2_900)] }))
+
+    expect(store.getChartData(TPS, '15m')).toEqual([
+      { timestamp: 1_000, value: 100 },
+      { timestamp: 2_000, value: 120 },
+      { timestamp: 3_000, value: 90 },
+    ])
+    expect(
+      store.getChartData(engineSeries('tps', ALL_ENGINES_KEY), '15m').map((p) => p.timestamp),
+    ).toEqual([1_000, 2_000, 3_000])
+    // The hardware series take every snapshot.
+    expect(store.getChartData('gpuUtil', '15m')).toHaveLength(5)
+  })
+
+  it('does not notify an engine series for a round it already charted', () => {
+    const store = new MetricsHistoryStore()
+    const listener = vi.fn()
+    store.subscribe(TPS, listener)
+    store.ingest(makeSnapshot(1_000, { engines: [engineAt(100, 900)] }))
+    store.ingest(makeSnapshot(1_500, { engines: [engineAt(100, 900)] }))
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('charts every snapshot from a backend that does not say the round', () => {
+    const store = new MetricsHistoryStore()
+    store.ingest(makeSnapshot(1_000, { engines: [makeEngine(100)] }))
+    store.ingest(makeSnapshot(2_000, { engines: [makeEngine(100)] }))
+    expect(store.getChartData(TPS, '15m')).toHaveLength(2)
+  })
+})
+
 describe('MetricsHistoryStore per-series subscriptions', () => {
   it('notifies only the series a snapshot changed', () => {
     const store = new MetricsHistoryStore()

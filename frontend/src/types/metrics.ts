@@ -360,6 +360,10 @@ export interface EngineSnapshot {
    *  retained for — one that reports no metrics (Ollama, a llama.cpp router,
    *  the demo engines). */
   retained_since: number | null
+  /** When the backend's poll round that read this engine began, in ms since
+   *  the Unix epoch. Snapshots go out on their own ticks, so two in a row can
+   *  carry the same round. It is optional because older backends do not send it. */
+  sampled_at_ms?: number
   recent_requests: InferenceRequestData[]
   deployment_mode: DeploymentMode
   /** Indexes of the GPU(s) the engine was observed running on (NVML

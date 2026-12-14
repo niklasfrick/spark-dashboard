@@ -258,6 +258,8 @@ export class MetricsHistoryStore {
   /** The stored onset of each event still active in the last snapshot. */
   private activeEvents = new Map<string, GpuEventData>()
   private requestBuffers: Record<string, CircularBuffer<InferenceRequestData>> = {}
+  /** The backend poll round each engine's series last took a sample from. */
+  private engineRounds = new Map<string, number>()
   private lastTimestamp = 0
   private lastSnapshot: MetricsSnapshot | null = null
   private ingested = 0
@@ -305,8 +307,16 @@ export class MetricsHistoryStore {
       }
     }
 
+    // The backend sends whatever engine poll round is newest on each of its
+    // ticks, so a round can come twice; a repeat is not a new sample.
+    let freshRound = false
     for (const engine of metrics.engines) {
       const key = engineKey(engine)
+      const round = engine.sampled_at_ms
+      if (round !== undefined && this.engineRounds.get(key) === round) continue
+      if (round !== undefined) this.engineRounds.set(key, round)
+      freshRound = true
+
       if (engine.metrics) {
         this.pushEngineSamples(key, engine.metrics, ts, changed)
       }
@@ -329,7 +339,7 @@ export class MetricsHistoryStore {
     // for all models charts history like any single engine's, and recomputing
     // fifteen minutes of sums at read time from N per-engine buffers would not
     // survive an engine's buffer starting later than another's.
-    const aggregate = aggregateEngineMetrics(metrics.engines)
+    const aggregate = freshRound ? aggregateEngineMetrics(metrics.engines) : null
     if (aggregate) {
       this.pushEngineSamples(ALL_ENGINES_KEY, aggregate, ts, changed)
     }
