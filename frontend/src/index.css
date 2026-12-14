@@ -136,11 +136,6 @@
     }
 }
 
-/* Smooth path morphing for recharts line updates */
-.recharts-line-curve path {
-  transition: d 1s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
@@ -166,7 +161,6 @@
 
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  .recharts-line-curve path { transition: none !important; }
   .animate-pulse-dot { animation: none; }
   /* Held full rather than hidden: it is also what says rotation is running. */
   .engine-rotation-bar { animation: none; transform: none; }

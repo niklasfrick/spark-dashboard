@@ -28,6 +28,7 @@ export class MockWebSocket {
   onclose: ((ev: CloseEvent) => void) | null = null
   onerror: ((ev: Event) => void) | null = null
   readyState = 0
+  binaryType: BinaryType = 'blob'
 
   constructor(url: string) {
     this.url = url
@@ -52,8 +53,8 @@ export class MockWebSocket {
 
   send() {}
 
-  /** Simulate a server message. */
-  receive(data: string) {
+  /** Simulate a server message: a text frame, or a binary one. */
+  receive(data: string | ArrayBuffer) {
     if (this.onmessage) this.onmessage(new MessageEvent('message', { data }))
   }
 

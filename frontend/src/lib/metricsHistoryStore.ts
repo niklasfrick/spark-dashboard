@@ -2,6 +2,7 @@ import { CircularBuffer } from './circular-buffer'
 import { DEFAULT_TIME_WINDOW } from './dashboard/schema'
 import { aggregateEngineMetrics } from './engineAggregate'
 import { engineKey, gpuIndexOf, snapshotGpus } from './identity'
+import { LiveClock } from './liveClock'
 import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 import type { GpuEventData, InferenceRequestData, MetricsSnapshot } from '@/types/metrics'
 
@@ -10,7 +11,13 @@ export interface DataPoint {
   value: number
 }
 
-const BUFFER_CAPACITY = 900 // 15 minutes at 1 sample/sec
+/** How far past its window a chart reads, so its line runs on past the left
+ *  edge while it scrolls, and a sample ages out only once it is out of view. */
+const CHART_READ_MARGIN_MS = 10_000
+/** The backend's default interval between samples. */
+const SAMPLE_INTERVAL_MS = 500
+// 15 minutes, plus the read margin, at that interval or any slower one.
+const BUFFER_CAPACITY = (900_000 + CHART_READ_MARGIN_MS) / SAMPLE_INTERVAL_MS
 const EVENT_BUFFER_CAPACITY = 100
 const REQUEST_BUFFER_CAPACITY = 50
 
@@ -253,25 +260,62 @@ export class MetricsHistoryStore {
   /** The stored onset of each event still active in the last snapshot. */
   private activeEvents = new Map<string, GpuEventData>()
   private requestBuffers: Record<string, CircularBuffer<InferenceRequestData>> = {}
+  /** The backend poll round each engine's series last took a sample from. */
+  private engineRounds = new Map<string, number>()
   private lastTimestamp = 0
   private lastSnapshot: MetricsSnapshot | null = null
   private ingested = 0
   private versions = new Map<string, number>()
   private seriesListeners = new Map<string, Set<() => void>>()
   private allListeners = new Set<() => void>()
+  /** Where "now" is on the charts' time axis, learned from when snapshots land. */
+  readonly clock = new LiveClock()
 
   /**
-   * Append one snapshot to every series it carries a value for, then notify
-   * the changed series' subscribers. A snapshot with an already-seen timestamp
-   * is a re-render artifact, not new data, and is ignored.
+   * Append a snapshot that just arrived to every series it carries a value
+   * for, then notify the changed series' subscribers. A snapshot no newer than
+   * the newest held is one the store has already (a reconnect's history
+   * overlaps what came live), and is ignored. `receivedAt` is the page time it
+   * landed, on `performance.now()`'s clock.
    */
-  ingest(metrics: MetricsSnapshot): void {
-    if (metrics.timestamp_ms === this.lastTimestamp) return
+  ingest(metrics: MetricsSnapshot, receivedAt = performance.now()): void {
+    if (metrics.timestamp_ms <= this.lastTimestamp) return
+    this.clock.observe(metrics.timestamp_ms, receivedAt)
+    const changed = new Set<string>()
+    this.append(metrics, changed)
+    this.notify(changed)
+  }
+
+  /**
+   * Fill in the snapshots the backend kept from before this page connected,
+   * oldest first, so the charts open on the history they would have had
+   * running all along. Like `ingest`, it skips what the store already holds.
+   * They landed all at once, so they teach the clock how often samples come
+   * but not when they arrive.
+   */
+  backfill(snapshots: MetricsSnapshot[]): void {
+    const changed = new Set<string>()
+    const timestamps: number[] = []
+    for (const metrics of snapshots) {
+      if (metrics.timestamp_ms <= this.lastTimestamp) continue
+      this.append(metrics, changed)
+      timestamps.push(metrics.timestamp_ms)
+    }
+    if (timestamps.length === 0) return
+    this.clock.backfill(timestamps)
+    this.notify(changed)
+  }
+
+  /** The newest snapshot's timestamp, 0 before the first: what a reconnect
+   *  asks the backend's history to start after. */
+  newestTimestamp(): number {
+    return this.lastTimestamp
+  }
+
+  private append(metrics: MetricsSnapshot, changed: Set<string>): void {
     this.lastTimestamp = metrics.timestamp_ms
     this.lastSnapshot = metrics
-
     const ts = metrics.timestamp_ms
-    const changed = new Set<string>()
 
     for (const key of SYSTEM_METRIC_KEYS) {
       const val = extractValue(metrics, key)
@@ -296,8 +340,16 @@ export class MetricsHistoryStore {
       }
     }
 
+    // The backend sends whatever engine poll round is newest on each of its
+    // ticks, so a round can come twice; a repeat is not a new sample.
+    let freshRound = false
     for (const engine of metrics.engines) {
       const key = engineKey(engine)
+      const round = engine.sampled_at_ms
+      if (round !== undefined && this.engineRounds.get(key) === round) continue
+      if (round !== undefined) this.engineRounds.set(key, round)
+      freshRound = true
+
       if (engine.metrics) {
         this.pushEngineSamples(key, engine.metrics, ts, changed)
       }
@@ -320,7 +372,7 @@ export class MetricsHistoryStore {
     // for all models charts history like any single engine's, and recomputing
     // fifteen minutes of sums at read time from N per-engine buffers would not
     // survive an engine's buffer starting later than another's.
-    const aggregate = aggregateEngineMetrics(metrics.engines)
+    const aggregate = freshRound ? aggregateEngineMetrics(metrics.engines) : null
     if (aggregate) {
       this.pushEngineSamples(ALL_ENGINES_KEY, aggregate, ts, changed)
     }
@@ -338,7 +390,9 @@ export class MetricsHistoryStore {
       changed.add(EVENTS_SERIES)
     }
     this.activeEvents = active
+  }
 
+  private notify(changed: Set<string>): void {
     this.ingested++
     for (const series of changed) {
       this.versions.set(series, (this.versions.get(series) ?? 0) + 1)
@@ -401,7 +455,7 @@ export class MetricsHistoryStore {
     return this.versions.get(series) ?? 0
   }
 
-  /** Count of ingested snapshots; the `getSnapshot` for `subscribeAll`. */
+  /** Count of ingests and backfills; the `getSnapshot` for `subscribeAll`. */
   ingestVersion(): number {
     return this.ingested
   }
@@ -445,7 +499,7 @@ export class MetricsHistoryStore {
   getChartData(metric: string, window: TimeWindow = DEFAULT_TIME_WINDOW): DataPoint[] {
     const buffer = this.resolveBuffer(metric)
     if (!buffer) return []
-    const cutoff = this.cutoff(window)
+    const cutoff = this.cutoff(window) - CHART_READ_MARGIN_MS
     return buffer.toArray().filter((dp) => dp.timestamp >= cutoff)
   }
 

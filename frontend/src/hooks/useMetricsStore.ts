@@ -7,6 +7,7 @@ import {
 } from '@/lib/metricsHistoryStore'
 import { useHeldWhileFrozen, useLiveMotion } from './useLiveMotion'
 import { DEFAULT_TIME_WINDOW } from '@/lib/dashboard/schema'
+import type { LiveClock } from '@/lib/liveClock'
 import type { TimeWindow } from '@/types/events'
 import type { GpuEventData, InferenceRequestData, MetricsSnapshot } from '@/types/metrics'
 
@@ -123,6 +124,35 @@ export function useLatestSnapshot(): MetricsSnapshot | null {
   const getVersion = useCallback(() => store.ingestVersion(), [store])
   useSyncExternalStore(subscribe, getVersion)
   return useHeldWhileFrozen(store.latest())
+}
+
+/**
+ * Where a chart's time axis ends when it renders, and the clock it scrolls on
+ * between renders. The axis ends at the page's newest sample, never one
+ * series' own, so a series that stopped gaining data slides out of view
+ * instead of stretching to fill its chart. A scrolling chart ends it where the
+ * clock put "now" when that sample landed; a stepping one, at the sample.
+ *
+ * Re-renders on every ingest, and is frozen while a page is being edited like
+ * the series the charts draw. Both are null outside a store (a chart rendered
+ * on its own); the axis end is also null before the first snapshot.
+ */
+export function useChartClock(scrolling: boolean): {
+  clock: LiveClock | null
+  axisEnd: number | null
+} {
+  const store = useContext(MetricsStoreContext)
+  const live = useLiveMotion()
+  const subscribe = useCallback(
+    (listener: () => void) => (store && live ? store.subscribeAll(listener) : noop),
+    [store, live],
+  )
+  const getAxisEnd = useCallback(() => {
+    if (!store) return null
+    return scrolling ? store.clock.settledAxisEnd() : (store.latest()?.timestamp_ms ?? null)
+  }, [store, scrolling])
+  const axisEnd = useHeldWhileFrozen(useSyncExternalStore(subscribe, getAxisEnd))
+  return { clock: store?.clock ?? null, axisEnd }
 }
 
 /** Unsubscribing from a store that is not being listened to. */

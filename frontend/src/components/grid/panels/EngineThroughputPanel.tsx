@@ -115,7 +115,7 @@ function ThroughputPanel({ panel, fields }: PanelContentProps & { fields: Throug
       }
       chart={
         chartSeries.length > 0 ? (
-          <TimeSeriesChart hideTooltipLabel series={chartSeries} unit="tok/s" />
+          <TimeSeriesChart window={panel.window} hideTooltipLabel series={chartSeries} unit="tok/s" />
         ) : undefined
       }
     />

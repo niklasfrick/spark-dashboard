@@ -86,7 +86,7 @@ export function EngineRequestsPanel({ panel }: PanelContentProps) {
       }
       chart={
         chartSeries.length > 0 ? (
-          <TimeSeriesChart hideTooltipLabel series={chartSeries} unit="" />
+          <TimeSeriesChart window={panel.window} hideTooltipLabel series={chartSeries} unit="" />
         ) : undefined
       }
     />

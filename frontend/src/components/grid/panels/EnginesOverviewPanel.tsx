@@ -1,12 +1,9 @@
-import { useMemo } from 'react'
 import { MetricTile, TILE_GRID } from '@/components/engines/EnginePanelPrimitives'
 import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart'
-import { useLatestSnapshot, useMetricsStore } from '@/hooks/useMetricsStore'
+import { useLatestSnapshot, useMetricSeries } from '@/hooks/useMetricsStore'
 import { aggregateEngines, groupRunningByProvider } from '@/lib/engineAggregate'
 import { fmtInt, fmtVal, formatTps, formatTtft } from '@/lib/format'
-import { engineKey } from '@/lib/identity'
-import { engineSeries, type DataPoint } from '@/lib/metricsHistoryStore'
-import { sumSeries } from '@/lib/series'
+import { ALL_ENGINES_KEY, engineSeries } from '@/lib/metricsHistoryStore'
 import { NVIDIA_THEME } from '@/lib/theme'
 import { EngineChip } from './engineIdentity'
 import { EnginePanelBody } from './EnginePanelBody'
@@ -29,21 +26,13 @@ import type { PanelContentProps } from '../panelRegistry'
  */
 export function EnginesOverviewPanel({ panel }: PanelContentProps) {
   const snapshot = useLatestSnapshot()
-  const store = useMetricsStore()
-  const window = panel.window
-
-  const engines = useMemo(() => snapshot?.engines ?? [], [snapshot])
-
-  // Summed decode throughput. Read straight off the store rather than through
-  // `useMetricSeries`, because the number of engines is not known until a
-  // snapshot arrives and a hook per engine would change the hook count.
-  const decode = useMemo((): DataPoint[] => {
-    return engines
-      .map((engine) => store.getChartData(engineSeries('tps', engineKey(engine)), window))
-      .reduce<DataPoint[]>((total, series) => sumSeries(total, series), [])
-  }, [engines, store, window])
+  // Summed decode throughput, as the store summed it when each snapshot came
+  // in: only the engines reporting in that snapshot enter it, and a point once
+  // charted never changes when an engine later leaves or falls silent.
+  const decode = useMetricSeries(engineSeries('tps', ALL_ENGINES_KEY), panel.window)
 
   if (!snapshot) return <PanelNotice>Waiting for metrics</PanelNotice>
+  const engines = snapshot.engines
   if (engines.length === 0) return <PanelNotice>No inference engine running.</PanelNotice>
 
   const totals = aggregateEngines(engines)
@@ -85,6 +74,7 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
       }
       chart={
         <TimeSeriesChart
+          window={panel.window}
           data={decode}
           unit="tok/s"
           seriesLabel="All engines"

@@ -98,6 +98,7 @@ export function EngineCachePanel({ panel }: PanelContentProps) {
       }
       chart={
         <TimeSeriesChart
+          window={panel.window}
           hideTooltipLabel
           series={lines.filter((line) => line !== null)}
           yDomain={[0, 100]}

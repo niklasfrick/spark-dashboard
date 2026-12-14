@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useDashboardConfiguration } from './hooks/useDashboardConfiguration'
 import { useMetrics } from './hooks/useMetrics'
-import { useMetricsIngest } from './hooks/useMetricsIngest'
+import { useMetricsStore } from './hooks/useMetricsStore'
 import { useLastViewedPage } from './hooks/useLastViewedPage'
 import { usePageActions } from './hooks/usePageActions'
 import { useRoute } from './hooks/useRoute'
@@ -25,8 +25,7 @@ import type { DashboardDocument, DashboardPage, DashboardPanel } from './lib/das
  * however many panels the page holds.
  */
 function DashboardPageView({ pageId }: { pageId: string | null }) {
-  const { metrics, connectionStatus, isStale } = useMetrics()
-  useMetricsIngest(metrics)
+  const { connectionStatus, isStale } = useMetrics(useMetricsStore())
   const { document, notices: configurationNotices, readOnly, save, reset } =
     useDashboardConfiguration()
   // The edit session lives in the editor below, but the header has to know about

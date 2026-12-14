@@ -32,7 +32,7 @@ export function MemoryPanel({ panel }: PanelContentProps) {
         <ArcGauge value={usedPercent} label="" unit="%" segments={segments} size={sizePx} />
       )}
       chart={
-        <TimeSeriesChart data={data} yDomain={[0, 100]} unit="%" seriesLabel="Used" />
+        <TimeSeriesChart window={panel.window} data={data} yDomain={[0, 100]} unit="%" seriesLabel="Used" />
       }
     />
   )

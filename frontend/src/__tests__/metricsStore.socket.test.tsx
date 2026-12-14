@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
 import { useEffect } from 'react'
 import { MetricsStoreProvider } from '../hooks/MetricsStoreProvider'
-import { useGpuEvents, useMetricSeries } from '../hooks/useMetricsStore'
+import { useGpuEvents, useMetricSeries, useMetricsStore } from '../hooks/useMetricsStore'
 import { useMetrics } from '../hooks/useMetrics'
-import { useMetricsIngest } from '../hooks/useMetricsIngest'
+import { MetricsHistoryStore } from '../lib/metricsHistoryStore'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
 import type { MetricsSnapshot } from '../types/metrics'
 
@@ -48,10 +48,15 @@ function snapshot(ts: number, util: number, temp: number | null): MetricsSnapsho
   }
 }
 
+/** The backend's history frame: the snapshots as one gzipped JSON array. */
+function historyFrame(snapshots: MetricsSnapshot[]): Promise<ArrayBuffer> {
+  const json = new Response(JSON.stringify(snapshots)).body!
+  return new Response(json.pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+}
+
 /** The app's real wiring: the socket hook feeding the store, as App does. */
 function Feed() {
-  const { metrics } = useMetrics()
-  useMetricsIngest(metrics)
+  useMetrics(useMetricsStore())
   return null
 }
 
@@ -66,6 +71,12 @@ function Probe({ series }: { series: string }) {
     renderCounts[series] = (renderCounts[series] ?? 0) + 1
   })
   return <output data-testid={series}>{data.map((p) => p.value).join(',')}</output>
+}
+
+/** jsdom's `document.hidden` is a plain prototype getter; shadow it on the
+ *  instance so a spec can drive the hidden-tab path. Always restored. */
+function setHidden(hidden: boolean): void {
+  Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
 }
 
 describe('metrics store through the substituted socket', () => {
@@ -97,11 +108,8 @@ describe('metrics store through the substituted socket', () => {
     const utilRenders = renderCounts['gpuUtil']
     const tempRenders = renderCounts['gpuTemp']
 
-    // The next frame carries no temperature; later frames flush on the timer.
-    act(() => {
-      socket.receive(JSON.stringify(snapshot(2000, 12, null)))
-      vi.advanceTimersByTime(2000)
-    })
+    // The next frame carries no temperature, and goes in on receipt too.
+    act(() => socket.receive(JSON.stringify(snapshot(2000, 12, null))))
 
     expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12')
     expect(renderCounts['gpuUtil']).toBeGreaterThan(utilRenders)
@@ -110,31 +118,149 @@ describe('metrics store through the substituted socket', () => {
     expect(screen.getByTestId('gpuTemp')).toHaveTextContent('40')
   })
 
-  it('keeps the events of a snapshot replaced before it was flushed', () => {
-    function Events() {
-      const events = useGpuEvents('15m')
-      return <output data-testid="events">{events.map((e) => e.detail).join(',')}</output>
+  /** The GPU events the store lists for a 15 m window, by detail. */
+  function Events() {
+    const events = useGpuEvents('15m')
+    return <output data-testid="events">{events.map((e) => e.detail).join(',')}</output>
+  }
+
+  const withEvent = (ts: number, util: number, detail: string): MetricsSnapshot => ({
+    ...snapshot(ts, util, 40),
+    gpu_events: [{ timestamp_ms: ts, gpu_index: 0, event_type: 'thermal', detail }],
+  })
+
+  /** Hide the tab, run `whileHidden`, then show it again. */
+  function hiddenFor(whileHidden: () => void): void {
+    setHidden(true)
+    try {
+      act(whileHidden)
+    } finally {
+      setHidden(false)
     }
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+
+  it('refills the span a hidden tab skipped from the history once it is visible', async () => {
+    const backfill = vi.spyOn(MetricsHistoryStore.prototype, 'backfill')
     render(
       <MetricsStoreProvider>
         <Feed />
+        <Probe series="gpuUtil" />
         <Events />
       </MetricsStoreProvider>,
     )
-    const socket = MockWebSocket.instances[0]
-    const withEvent = (ts: number, detail: string) => ({
-      ...snapshot(ts, 10, 40),
-      gpu_events: [{ timestamp_ms: ts, gpu_index: 0, event_type: 'thermal', detail }],
-    })
-
-    act(() => socket.receive(JSON.stringify(snapshot(1000, 10, 40))))
-    // Two frames inside one flush window: the first is overwritten unflushed.
+    const first = MockWebSocket.instances[0]
     act(() => {
-      socket.receive(JSON.stringify(withEvent(2000, 'one-tick')))
-      socket.receive(JSON.stringify(snapshot(3000, 10, 40)))
-      vi.advanceTimersByTime(2000)
+      first.connect()
+      first.receive(JSON.stringify(snapshot(1000, 11, 40)))
     })
 
-    expect(screen.getByTestId('events')).toHaveTextContent('one-tick')
+    // A tab hidden for less than a sample skipped nothing and keeps its socket.
+    hiddenFor(() => {})
+    expect(MockWebSocket.instances).toHaveLength(1)
+
+    hiddenFor(() => {
+      first.receive(JSON.stringify(withEvent(2000, 12, 'while-hidden')))
+      first.receive(JSON.stringify(snapshot(3000, 13, 40)))
+    })
+    // Visible again, it draws nothing across the gap yet and asks for what
+    // came after the newest sample it holds.
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent(/^11$/)
+    expect(MockWebSocket.instances).toHaveLength(2)
+    const second = MockWebSocket.instances[1]
+    expect(second.url).toMatch(/\/ws\?since=1000$/)
+    expect(first.readyState).toBe(3)
+
+    const skipped = await historyFrame([withEvent(2000, 12, 'while-hidden'), snapshot(3000, 13, 40)])
+    await act(async () => {
+      second.connect()
+      second.receive(skipped)
+      second.receive(JSON.stringify(snapshot(3000, 13, 40)))
+      second.receive(JSON.stringify(snapshot(4000, 14, 40)))
+      await vi.waitFor(() => expect(backfill).toHaveBeenCalledTimes(1))
+    })
+    // Every skipped sample is appended once, after the ones already drawn.
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent(/^11,12,13,14$/)
+    expect(screen.getByTestId('events')).toHaveTextContent(/^while-hidden$/)
+
+    // The closed socket schedules no redial of its own (the backoff is 1 s).
+    act(() => vi.advanceTimersByTime(5_000))
+    expect(MockWebSocket.instances).toHaveLength(2)
+    backfill.mockRestore()
+  })
+
+  it('keeps the events a hidden tab skipped when the backend sends no history', () => {
+    render(
+      <MetricsStoreProvider>
+        <Feed />
+        <Probe series="gpuUtil" />
+        <Events />
+      </MetricsStoreProvider>,
+    )
+    const first = MockWebSocket.instances[0]
+    act(() => {
+      first.connect()
+      first.receive(JSON.stringify(snapshot(1000, 11, 40)))
+    })
+    hiddenFor(() => {
+      first.receive(JSON.stringify(withEvent(2000, 12, 'one-tick')))
+      first.receive(JSON.stringify(snapshot(3000, 13, 40)))
+    })
+
+    // An older backend answers the redial with live snapshots only: the line
+    // spans the gap in one segment, and the skipped event still lands.
+    const second = MockWebSocket.instances[1]
+    act(() => {
+      second.connect()
+      second.receive(JSON.stringify(snapshot(4000, 14, 40)))
+    })
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent(/^11,14$/)
+    expect(screen.getByTestId('events')).toHaveTextContent(/^one-tick$/)
+  })
+
+  it('opens on the backend history, and a reconnect fills its gap once', async () => {
+    const backfill = vi.spyOn(MetricsHistoryStore.prototype, 'backfill')
+    render(
+      <MetricsStoreProvider>
+        <Feed />
+        <Probe series="gpuUtil" />
+      </MetricsStoreProvider>,
+    )
+    const opening = await historyFrame([snapshot(1000, 11, 40), snapshot(2000, 12, 40)])
+    const gapFill = await historyFrame([snapshot(3000, 13, 40), snapshot(4000, 14, 40)])
+    const first = MockWebSocket.instances[0]
+    // A fresh page holds nothing, so it asks for all the history there is.
+    expect(first.url).toMatch(/\/ws\?since=0$/)
+
+    await act(async () => {
+      first.connect()
+      first.receive(opening)
+      await vi.waitFor(() => expect(backfill).toHaveBeenCalledTimes(1))
+    })
+    // The charts open on the history, before any live snapshot.
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12')
+
+    // The live stream can repeat the newest kept snapshot: it is taken once.
+    act(() => first.receive(JSON.stringify(snapshot(2000, 12, 40))))
+    act(() => first.receive(JSON.stringify(snapshot(3000, 13, 40))))
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12,13')
+
+    // The socket drops; the redial asks only for what came after.
+    act(() => first.close())
+    act(() => vi.advanceTimersByTime(1000))
+    const second = MockWebSocket.instances[1]
+    expect(second.url).toMatch(/\/ws\?since=3000$/)
+    await act(async () => {
+      second.connect()
+      // A history that overlaps what the page holds adds only the rest, and a
+      // live snapshot that lands while it is unpacked follows it.
+      second.receive(gapFill)
+      second.receive(JSON.stringify(snapshot(5000, 15, 40)))
+      await vi.waitFor(() => expect(backfill).toHaveBeenCalledTimes(2))
+    })
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12,13,14,15')
+    backfill.mockRestore()
   })
 })

@@ -1,11 +1,57 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useMetrics } from '../hooks/useMetrics'
+import { MetricsHistoryStore } from '../lib/metricsHistoryStore'
+import { snapshotAt } from '../test/snapshot'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
 
 substituteWebSocket()
 
-const frame = (ts: number) => JSON.stringify({ timestamp_ms: ts, gpu_events: [] })
+const frame = (ts: number) => JSON.stringify(snapshotAt(ts))
+
+describe('useMetrics on a live socket', () => {
+  beforeEach(() => {
+    MockWebSocket.instances = []
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('ingests each received snapshot without waiting for the timer', () => {
+    const store = new MetricsHistoryStore()
+    renderHook(() => useMetrics(store))
+    const socket = MockWebSocket.instances[0]
+    act(() => {
+      socket.connect()
+      socket.receive(frame(1000))
+    })
+    expect(store.latest()?.timestamp_ms).toBe(1000) // no advanceTimers
+    act(() => socket.receive(frame(2000)))
+    expect(store.latest()?.timestamp_ms).toBe(2000)
+  })
+
+  it('marks the feed stale after 5 s of silence and clears it on the next snapshot', () => {
+    const store = new MetricsHistoryStore()
+    const { result } = renderHook(() => useMetrics(store))
+    const socket = MockWebSocket.instances[0]
+    act(() => {
+      socket.connect()
+      socket.receive(frame(1000))
+    })
+
+    // Under the 5 s threshold the watchdog leaves the badge alone.
+    act(() => vi.advanceTimersByTime(4000))
+    expect(result.current.isStale).toBe(false)
+
+    act(() => vi.advanceTimersByTime(2000))
+    expect(result.current.isStale).toBe(true)
+
+    act(() => socket.receive(frame(20000)))
+    expect(result.current.isStale).toBe(false)
+  })
+})
 
 describe('useMetrics on a socket that goes silent without closing', () => {
   beforeEach(() => {
@@ -21,7 +67,8 @@ describe('useMetrics on a socket that goes silent without closing', () => {
   })
 
   it('drops the dead socket and dials exactly one new one', () => {
-    const { result } = renderHook(() => useMetrics())
+    const store = new MetricsHistoryStore()
+    const { result } = renderHook(() => useMetrics(store))
     const first = MockWebSocket.instances[0]
     act(() => {
       first.connect()
@@ -46,7 +93,8 @@ describe('useMetrics on a socket that goes silent without closing', () => {
   })
 
   it('leaves a socket alone while messages keep arriving', () => {
-    renderHook(() => useMetrics())
+    const store = new MetricsHistoryStore()
+    renderHook(() => useMetrics(store))
     const socket = MockWebSocket.instances[0]
     act(() => socket.connect())
 
