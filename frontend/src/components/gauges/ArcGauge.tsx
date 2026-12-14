@@ -185,7 +185,7 @@ export const ArcGauge = React.memo(function ArcGauge({
                 className="inline-block w-1 h-1 lg:w-1.5 lg:h-1.5 rounded-full"
                 style={{ backgroundColor: seg.color }}
               />
-              <span className="text-[8px] lg:text-[9px] 2xl:text-[10px] text-zinc-300 truncate">{seg.label}</span>
+              <span className="text-[8px] lg:text-[9px] 2xl:text-[10px] leading-tight text-zinc-300 truncate">{seg.label}</span>
             </div>
           ))}
         </div>

@@ -56,7 +56,15 @@ export function HardwarePanelBody({
       ) : (
         <>
           <div className="flex-1 flex items-center gap-2 min-w-0 min-h-0 overflow-hidden">
-            {mode === 'full' && gauge && <div className="shrink-0">{gauge(gaugeSizePx(size.height))}</div>}
+            {/* The column is as wide as the gauge needs and no wider than 45% of
+                the row. A legend wider than the gauge (the memory gauges') wraps
+                inside it instead of widening it and starving the chart; the
+                floor keeps the gauge itself from being clipped in a narrow row. */}
+            {mode === 'full' && gauge && (
+              <div className="shrink-0" style={{ minWidth: gaugeSizePx(size.height), maxWidth: '45%' }}>
+                {gauge(gaugeSizePx(size.height))}
+              </div>
+            )}
             <div className="flex-1 min-w-0 h-full min-h-0">{chart}</div>
           </div>
           {mode === 'full' && below}
