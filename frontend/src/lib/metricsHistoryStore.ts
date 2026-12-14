@@ -272,19 +272,50 @@ export class MetricsHistoryStore {
   readonly clock = new LiveClock()
 
   /**
-   * Append one snapshot to every series it carries a value for, then notify
-   * the changed series' subscribers. A snapshot with an already-seen timestamp
-   * is a re-render artifact, not new data, and is ignored. `receivedAt` is the
-   * page time it landed, on `performance.now()`'s clock.
+   * Append a snapshot that just arrived to every series it carries a value
+   * for, then notify the changed series' subscribers. A snapshot no newer than
+   * the newest held is one the store has already (a reconnect's history
+   * overlaps what came live), and is ignored. `receivedAt` is the page time it
+   * landed, on `performance.now()`'s clock.
    */
   ingest(metrics: MetricsSnapshot, receivedAt = performance.now()): void {
-    if (metrics.timestamp_ms === this.lastTimestamp) return
+    if (metrics.timestamp_ms <= this.lastTimestamp) return
+    this.clock.observe(metrics.timestamp_ms, receivedAt)
+    const changed = new Set<string>()
+    this.append(metrics, changed)
+    this.notify(changed)
+  }
+
+  /**
+   * Fill in the snapshots the backend kept from before this page connected,
+   * oldest first, so the charts open on the history they would have had
+   * running all along. Like `ingest`, it skips what the store already holds.
+   * They landed all at once, so they teach the clock how often samples come
+   * but not when they arrive.
+   */
+  backfill(snapshots: MetricsSnapshot[]): void {
+    const changed = new Set<string>()
+    const timestamps: number[] = []
+    for (const metrics of snapshots) {
+      if (metrics.timestamp_ms <= this.lastTimestamp) continue
+      this.append(metrics, changed)
+      timestamps.push(metrics.timestamp_ms)
+    }
+    if (timestamps.length === 0) return
+    this.clock.backfill(timestamps)
+    this.notify(changed)
+  }
+
+  /** The newest snapshot's timestamp, 0 before the first: what a reconnect
+   *  asks the backend's history to start after. */
+  newestTimestamp(): number {
+    return this.lastTimestamp
+  }
+
+  private append(metrics: MetricsSnapshot, changed: Set<string>): void {
     this.lastTimestamp = metrics.timestamp_ms
     this.lastSnapshot = metrics
-    this.clock.observe(metrics.timestamp_ms, receivedAt)
-
     const ts = metrics.timestamp_ms
-    const changed = new Set<string>()
 
     for (const key of SYSTEM_METRIC_KEYS) {
       const val = extractValue(metrics, key)
@@ -359,7 +390,9 @@ export class MetricsHistoryStore {
       changed.add(EVENTS_SERIES)
     }
     this.activeEvents = active
+  }
 
+  private notify(changed: Set<string>): void {
     this.ingested++
     for (const series of changed) {
       this.versions.set(series, (this.versions.get(series) ?? 0) + 1)
@@ -422,7 +455,7 @@ export class MetricsHistoryStore {
     return this.versions.get(series) ?? 0
   }
 
-  /** Count of ingested snapshots; the `getSnapshot` for `subscribeAll`. */
+  /** Count of ingests and backfills; the `getSnapshot` for `subscribeAll`. */
   ingestVersion(): number {
     return this.ingested
   }

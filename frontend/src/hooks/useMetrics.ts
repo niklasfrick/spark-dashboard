@@ -1,8 +1,12 @@
-// useMetrics owns the socket and the moment a snapshot enters React. Every
-// received snapshot flushes at once, so each sample reaches the charts. Only a
+// useMetrics owns the socket that feeds the metrics store. Each connection
+// first asks for the history the backend kept after the newest snapshot the
+// store holds, so a page opens on full charts and a reconnect fills its gap,
+// then ingests every live snapshot as it arrives. The history comes gzipped;
+// live snapshots that land while it is unpacked wait and follow it. Only a
 // hidden tab coalesces, keeping the newest until it is visible again. The
 // interval timer is a watchdog: the stale badge and the silent-socket redial.
 import { useState, useEffect, useRef } from 'react'
+import type { MetricsHistoryStore } from '../lib/metricsHistoryStore'
 import type { MetricsSnapshot } from '../types/metrics'
 
 // shortcut: assumes --poll-interval well under 15 s (the page cannot see it), send the interval in the snapshot if slower polls must be supported.
@@ -10,8 +14,13 @@ const SILENT_SOCKET_MS = 15000
 
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'disconnected'
 
-export function useMetrics() {
-  const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null)
+/** The snapshots in the backend's gzipped history frame, oldest first. */
+async function unpackHistory(gzipped: ArrayBuffer): Promise<MetricsSnapshot[]> {
+  const json = new Response(gzipped).body!.pipeThrough(new DecompressionStream('gzip'))
+  return (await new Response(json).json()) as MetricsSnapshot[]
+}
+
+export function useMetrics(store: MetricsHistoryStore) {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [isStale, setIsStale] = useState(false)
   const lastMessageTime = useRef<number>(0)
@@ -29,19 +38,25 @@ export function useMetrics() {
   // resource, so the effect is its natural owner anyway.
   useEffect(() => {
     function connect() {
-      const wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`
-      const ws = new WebSocket(wsUrl)
+      const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      // The history after the store's newest snapshot brings a coalesced one again.
+      pendingRef.current = null
+      const ws = new WebSocket(
+        `${scheme}//${window.location.host}/ws?since=${store.newestTimestamp()}`,
+      )
+      ws.binaryType = 'arraybuffer'
       wsRef.current = ws
+      /** Live snapshots that landed while the history is unpacked, and when. */
+      let held: Array<[string, number]> | null = null
 
       ws.onopen = () => {
         setConnectionStatus('connected')
         attemptRef.current = 0
       }
 
-      ws.onmessage = (event) => {
+      function receive(text: string, receivedAt: number) {
         try {
-          const data = JSON.parse(event.data) as MetricsSnapshot
-          lastMessageTime.current = Date.now()
+          const data = JSON.parse(text) as MetricsSnapshot
           // Keep the events of a snapshot that has not been ingested yet.
           const dropped = pendingRef.current?.gpu_events
           if (dropped?.length) data.gpu_events = [...dropped, ...(data.gpu_events ?? [])].slice(-100)
@@ -53,9 +68,28 @@ export function useMetrics() {
             return
           }
           pendingRef.current = null
-          setMetrics(data)
+          store.ingest(data, receivedAt)
           setIsStale(false)
         } catch { /* ignore parse errors */ }
+      }
+
+      ws.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
+        lastMessageTime.current = Date.now()
+        const receivedAt = performance.now()
+        if (typeof event.data !== 'string') {
+          held = []
+          void unpackHistory(event.data)
+            .then((history) => store.backfill(history))
+            .catch(() => { /* charts fill live instead */ })
+            .finally(() => {
+              const live = held ?? []
+              held = null
+              for (const [text, at] of live) receive(text, at)
+            })
+          return
+        }
+        if (held) held.push([event.data, receivedAt])
+        else receive(event.data, receivedAt)
       }
 
       ws.onclose = () => {
@@ -77,9 +111,9 @@ export function useMetrics() {
       wsRef.current?.close()
       if (reconnectTimeout.current) clearTimeout(reconnectTimeout.current)
     }
-  }, [])
+  }, [store])
 
-  // The watchdog: the data path is receipt-driven now (above), so this timer
+  // The watchdog: the data path is receipt-driven (above), so this timer
   // exists solely to notice silence — the stale badge after 5 s, and a
   // silent-socket redial after 15 s. A path that died without a close frame
   // never fires onclose; the redial is what recovers it.
@@ -104,7 +138,7 @@ export function useMetrics() {
       if (!document.hidden && pendingRef.current) {
         const data = pendingRef.current
         pendingRef.current = null
-        setMetrics(data)
+        store.ingest(data)
         setIsStale(false)
       }
     }
@@ -116,7 +150,7 @@ export function useMetrics() {
       clearInterval(id)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [connectionStatus])
+  }, [connectionStatus, store])
 
-  return { metrics, connectionStatus, isStale }
+  return { connectionStatus, isStale }
 }

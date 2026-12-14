@@ -327,6 +327,84 @@ describe('MetricsHistoryStore engine poll rounds', () => {
   })
 })
 
+describe('MetricsHistoryStore backfill', () => {
+  it('opens on the history the backend kept, before any live snapshot', () => {
+    const store = new MetricsHistoryStore()
+    store.backfill([makeSnapshot(1_000, { util: 1 }), makeSnapshot(2_000, { util: 2 })])
+
+    expect(store.getChartData('gpuUtil', '15m')).toEqual([
+      { timestamp: 1_000, value: 1 },
+      { timestamp: 2_000, value: 2 },
+    ])
+    expect(store.latest()?.timestamp_ms).toBe(2_000)
+    expect(store.newestTimestamp()).toBe(2_000)
+
+    store.ingest(makeSnapshot(3_000, { util: 3 }))
+    expect(store.getChartData('gpuUtil', '15m').map((p) => p.value)).toEqual([1, 2, 3])
+  })
+
+  it('takes nothing twice when a reconnect’s history overlaps what it holds', () => {
+    const store = new MetricsHistoryStore()
+    store.ingest(makeSnapshot(1_000, { util: 1 }))
+    store.ingest(makeSnapshot(2_000, { util: 2 }))
+    store.backfill([
+      makeSnapshot(1_000, { util: 1 }),
+      makeSnapshot(2_000, { util: 2 }),
+      makeSnapshot(3_000, { util: 3 }),
+    ])
+    // The live stream then repeats the newest kept one, and an older one.
+    store.ingest(makeSnapshot(3_000, { util: 3 }))
+    store.ingest(makeSnapshot(2_500, { util: 9 }))
+
+    expect(store.getChartData('gpuUtil', '15m')).toEqual([
+      { timestamp: 1_000, value: 1 },
+      { timestamp: 2_000, value: 2 },
+      { timestamp: 3_000, value: 3 },
+    ])
+  })
+
+  it('charts an engine round once across the history and the live stream', () => {
+    const store = new MetricsHistoryStore()
+    const engineAt = (round: number): EngineSnapshot => ({ ...makeEngine(50), sampled_at_ms: round })
+    store.backfill([
+      makeSnapshot(1_000, { engines: [engineAt(900)] }),
+      makeSnapshot(1_500, { engines: [engineAt(900)] }),
+    ])
+    store.ingest(makeSnapshot(2_000, { engines: [engineAt(900)] }))
+    store.ingest(makeSnapshot(2_500, { engines: [engineAt(2_400)] }))
+
+    expect(
+      store.getChartData('Vllm-http://localhost:8000:tps', '15m').map((p) => p.timestamp),
+    ).toEqual([1_000, 2_500])
+  })
+
+  it('notifies each changed series once for a whole history', () => {
+    const store = new MetricsHistoryStore()
+    const series = vi.fn()
+    const all = vi.fn()
+    store.subscribe('gpuUtil', series)
+    store.subscribeAll(all)
+    store.backfill([makeSnapshot(1_000), makeSnapshot(2_000), makeSnapshot(3_000)])
+    expect(series).toHaveBeenCalledTimes(1)
+    expect(all).toHaveBeenCalledTimes(1)
+
+    // A history with nothing new notifies nobody.
+    store.backfill([makeSnapshot(2_000), makeSnapshot(3_000)])
+    expect(all).toHaveBeenCalledTimes(1)
+  })
+
+  it('stores an event once whether it came in the history or live', () => {
+    const store = new MetricsHistoryStore()
+    const event = { timestamp_ms: 1_000, gpu_index: 0, event_type: 'thermal', detail: 'hot' }
+    store.backfill([
+      makeSnapshot(1_000, { gpu_events: [event] }),
+      makeSnapshot(1_500, { gpu_events: [{ ...event, timestamp_ms: 1_500 }] }),
+    ])
+    store.ingest(makeSnapshot(2_000, { gpu_events: [{ ...event, timestamp_ms: 2_000 }] }))
+    expect(store.getEvents('15m').map((e) => e.timestamp_ms)).toEqual([1_000])
+  })
+})
+
 describe('MetricsHistoryStore per-series subscriptions', () => {
   it('notifies only the series a snapshot changed', () => {
     const store = new MetricsHistoryStore()

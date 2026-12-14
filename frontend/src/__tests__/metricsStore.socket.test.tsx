@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
 import { useEffect } from 'react'
 import { MetricsStoreProvider } from '../hooks/MetricsStoreProvider'
-import { useGpuEvents, useMetricSeries } from '../hooks/useMetricsStore'
+import { useGpuEvents, useMetricSeries, useMetricsStore } from '../hooks/useMetricsStore'
 import { useMetrics } from '../hooks/useMetrics'
-import { useMetricsIngest } from '../hooks/useMetricsIngest'
+import { MetricsHistoryStore } from '../lib/metricsHistoryStore'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
 import type { MetricsSnapshot } from '../types/metrics'
 
@@ -48,10 +48,15 @@ function snapshot(ts: number, util: number, temp: number | null): MetricsSnapsho
   }
 }
 
+/** The backend's history frame: the snapshots as one gzipped JSON array. */
+function historyFrame(snapshots: MetricsSnapshot[]): Promise<ArrayBuffer> {
+  const json = new Response(JSON.stringify(snapshots)).body!
+  return new Response(json.pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+}
+
 /** The app's real wiring: the socket hook feeding the store, as App does. */
 function Feed() {
-  const { metrics } = useMetrics()
-  useMetricsIngest(metrics)
+  useMetrics(useMetricsStore())
   return null
 }
 
@@ -150,5 +155,49 @@ describe('metrics store through the substituted socket', () => {
     } finally {
       setHidden(false)
     }
+  })
+
+  it('opens on the backend history, and a reconnect fills its gap once', async () => {
+    const backfill = vi.spyOn(MetricsHistoryStore.prototype, 'backfill')
+    render(
+      <MetricsStoreProvider>
+        <Feed />
+        <Probe series="gpuUtil" />
+      </MetricsStoreProvider>,
+    )
+    const opening = await historyFrame([snapshot(1000, 11, 40), snapshot(2000, 12, 40)])
+    const gapFill = await historyFrame([snapshot(3000, 13, 40), snapshot(4000, 14, 40)])
+    const first = MockWebSocket.instances[0]
+    // A fresh page holds nothing, so it asks for all the history there is.
+    expect(first.url).toMatch(/\/ws\?since=0$/)
+
+    await act(async () => {
+      first.connect()
+      first.receive(opening)
+      await vi.waitFor(() => expect(backfill).toHaveBeenCalledTimes(1))
+    })
+    // The charts open on the history, before any live snapshot.
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12')
+
+    // The live stream can repeat the newest kept snapshot: it is taken once.
+    act(() => first.receive(JSON.stringify(snapshot(2000, 12, 40))))
+    act(() => first.receive(JSON.stringify(snapshot(3000, 13, 40))))
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12,13')
+
+    // The socket drops; the redial asks only for what came after.
+    act(() => first.close())
+    act(() => vi.advanceTimersByTime(1000))
+    const second = MockWebSocket.instances[1]
+    expect(second.url).toMatch(/\/ws\?since=3000$/)
+    await act(async () => {
+      second.connect()
+      // A history that overlaps what the page holds adds only the rest, and a
+      // live snapshot that lands while it is unpacked follows it.
+      second.receive(gapFill)
+      second.receive(JSON.stringify(snapshot(5000, 15, 40)))
+      await vi.waitFor(() => expect(backfill).toHaveBeenCalledTimes(2))
+    })
+    expect(screen.getByTestId('gpuUtil')).toHaveTextContent('11,12,13,14,15')
+    backfill.mockRestore()
   })
 })

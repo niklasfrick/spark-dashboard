@@ -89,11 +89,7 @@ export class LiveClock {
       while (this.lateness.length && this.lateness[0].at < receivedAt - DELIVERIES_KEPT_MS) {
         this.lateness.shift()
       }
-      this.gaps.push(timestamp - this.newest)
-      if (this.gaps.length > GAPS_KEPT) this.gaps.shift()
-      const sorted = [...this.gaps].sort((a, b) => a - b)
-      // Rounded, so a millisecond of jitter in the median does not nudge the axis.
-      this.intervalMs = Math.round(sorted[Math.floor(sorted.length / 2)] / 10) * 10
+      this.learnGaps([timestamp - this.newest])
     }
     this.offset = resync ? observed : Math.min(estimate, observed)
     this.newest = resync ? timestamp : Math.max(this.newest, timestamp)
@@ -110,6 +106,26 @@ export class LiveClock {
         ? this.marginTarget
         : carried
     this.marginSince = receivedAt
+  }
+
+  /**
+   * Samples stamped `timestamps`, oldest first, that the backend kept from
+   * before the page connected. They landed all at once, so they say how often
+   * samples come but not how late they land. Taken before the first sample
+   * arrives live, so the axis starts at the right interval behind it.
+   */
+  backfill(timestamps: number[]): void {
+    if (this.offset !== null) return
+    this.learnGaps(timestamps.slice(1).map((t, i) => t - timestamps[i]))
+  }
+
+  private learnGaps(gaps: number[]): void {
+    this.gaps.push(...gaps)
+    this.gaps.splice(0, this.gaps.length - GAPS_KEPT)
+    if (this.gaps.length === 0) return
+    const sorted = [...this.gaps].sort((a, b) => a - b)
+    // Rounded, so a millisecond of jitter in the median does not nudge the axis.
+    this.intervalMs = Math.round(sorted[Math.floor(sorted.length / 2)] / 10) * 10
   }
 
   /** The end of the time axis at page time `now`. Null before the first sample. */

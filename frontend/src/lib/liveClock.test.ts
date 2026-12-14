@@ -134,6 +134,13 @@ describe('LiveClock', () => {
       expect(lagAt(clock, 20_250)).toBeGreaterThan(500 + 240)
     })
 
+    it('starts at the interval a backfill shows, before the first live sample', () => {
+      const clock = new LiveClock()
+      clock.backfill([T0 - 2_000, T0 - 1_500, T0 - 1_000, T0 - 500])
+      clock.observe(T0, 0)
+      expect(T0 - clock.axisEnd(0)!).toBeCloseTo(500 + 250, 0)
+    })
+
     it('does not plan for a sample more than half an interval late', () => {
       const clock = new LiveClock()
       // 400 ms polls; now and then a sample lands with the next one, as if
