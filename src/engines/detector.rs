@@ -3317,13 +3317,17 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
 async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
     let answers = |path: &'static str| async move { http.get(path).send().await.ok() };
     match engine_type {
-        // GET /health -- 200 = healthy, and not Basalt's, whose public
-        // `/health` answers 200 too, often on vLLM's port 8000.
+        // GET /health -- 200 = healthy, and not Basalt's or DGPP's, whose
+        // public `/health` answers 200 too, often on vLLM's port 8000.
+        // vLLM's own has no body, so it is never asked anything further.
         EngineType::Vllm => match answers("/health").await {
-            Some(r) if r.status().is_success() => r
-                .text()
-                .await
-                .is_ok_and(|body| !super::basalt::is_basalt_health(&body)),
+            Some(r) if r.status().is_success() => match r.text().await {
+                Ok(body) => {
+                    !super::basalt::is_basalt_health(&body)
+                        && (body.is_empty() || !super::dgpp::identify(http).await)
+                }
+                Err(_) => false,
+            },
             _ => false,
         },
         EngineType::Sglang => {
@@ -8070,27 +8074,157 @@ mod tests {
         }
     }
 
+    /// DGPP often serves on vLLM's port 8000, and on 8080 like llama-server
+    /// and TensorFold: its answers are taken by its own probe alone, vLLM's,
+    /// whose own is any healthy `/health`, included.
     #[tokio::test]
-    async fn the_dgpp_probe_requires_dgpp_owned_by() {
+    async fn a_dgpp_server_is_taken_by_its_own_probe_alone() {
         use super::super::test_server::TestServer;
-        let dgpp_health = include_str!("fixtures/dgpp_health.json");
-        let dgpp_models = include_str!("fixtures/dgpp_v1_models.json");
-        let server = TestServer::start(move |req| match req.path.as_str() {
-            "/health" => (200, dgpp_health.to_string()),
-            "/v1/models" => (200, dgpp_models.to_string()),
+        let server = TestServer::start(|r| match r.path.as_str() {
+            "/health" => (200, include_str!("fixtures/dgpp_health.json").into()),
+            "/v1/models" => (200, include_str!("fixtures/dgpp_v1_models.json").into()),
+            "/metrics" | "/v1/metrics" => (200, "{}".into()),
+            "/metrics/prometheus" => (200, include_str!("fixtures/dgpp_metrics.txt").into()),
             _ => (404, String::new()),
         })
         .await;
         let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
-        assert!(probe_engine(&http, &EngineType::Dgpp).await);
-        for other in [
+        for engine_type in [
+            EngineType::Vllm,
+            EngineType::Sglang,
+            EngineType::LlamaCpp,
+            EngineType::Ollama,
             EngineType::Infernix,
             EngineType::Hibana,
             EngineType::Basalt,
             EngineType::TensorRtLlm,
             EngineType::TensorFold,
         ] {
-            assert!(!probe_engine(&http, &other).await, "{other:?}");
+            assert!(!probe_engine(&http, &engine_type).await, "{engine_type:?}");
+        }
+        assert!(probe_engine(&http, &EngineType::Dgpp).await);
+    }
+
+    /// The other way round: each other engine's answers are taken by its own
+    /// probe and not by DGPP's, a healthy `/health` that says `ok` included.
+    #[tokio::test]
+    async fn the_dgpp_probe_takes_no_other_engines_server() {
+        use super::super::test_server::TestServer;
+        fn body(capture: &'static str) -> &'static str {
+            capture.split_once("\r\n\r\n").expect("a curl -i capture").1
+        }
+        type Routes = Vec<(&'static str, &'static str)>;
+        let servers: [(EngineType, &str, Routes); 9] = [
+            (
+                EngineType::Vllm,
+                "uvicorn",
+                vec![
+                    ("/health", ""),
+                    ("/v1/models", r#"{"data":[{"id":"m","owned_by":"vllm"}]}"#),
+                ],
+            ),
+            (
+                EngineType::Sglang,
+                "uvicorn",
+                vec![
+                    ("/health", ""),
+                    ("/ready", ""),
+                    ("/model_info", "{}"),
+                    ("/v1/models", r#"{"data":[{"id":"m","owned_by":"sglang"}]}"#),
+                ],
+            ),
+            (
+                EngineType::LlamaCpp,
+                "llama.cpp",
+                vec![
+                    ("/health", include_str!("fixtures/llamacpp_health.json")),
+                    (
+                        "/v1/models",
+                        include_str!("fixtures/llamacpp_v1_models.json"),
+                    ),
+                ],
+            ),
+            (
+                EngineType::Ollama,
+                "",
+                vec![
+                    ("/", include_str!("fixtures/ollama_root.txt")),
+                    ("/api/version", include_str!("fixtures/ollama_version.json")),
+                    ("/api/ps", include_str!("fixtures/ollama_ps_loaded.json")),
+                    (
+                        "/v1/models",
+                        r#"{"data":[{"id":"m","owned_by":"library"}]}"#,
+                    ),
+                ],
+            ),
+            (
+                EngineType::Infernix,
+                "",
+                vec![
+                    ("/health", include_str!("fixtures/infernix_health.json")),
+                    (
+                        "/v1/models",
+                        include_str!("fixtures/infernix_v1_models.json"),
+                    ),
+                    ("/metrics", include_str!("fixtures/infernix_metrics.txt")),
+                ],
+            ),
+            (
+                EngineType::Hibana,
+                "",
+                vec![
+                    ("/health", include_str!("fixtures/hibana_health.json")),
+                    ("/v1/models", include_str!("fixtures/hibana_v1_models.json")),
+                ],
+            ),
+            (
+                EngineType::Basalt,
+                "",
+                vec![
+                    ("/health", include_str!("fixtures/basalt_health.json")),
+                    ("/v1/models", include_str!("fixtures/basalt_v1_models.json")),
+                ],
+            ),
+            (
+                EngineType::TensorRtLlm,
+                "uvicorn",
+                vec![
+                    ("/health", ""),
+                    ("/v1/models", include_str!("fixtures/trtllm_v1_models.json")),
+                ],
+            ),
+            (
+                EngineType::TensorFold,
+                "TensorFold",
+                vec![
+                    (
+                        "/health",
+                        body(include_str!("fixtures/tensorfold_health.txt")),
+                    ),
+                    (
+                        "/v1/models",
+                        body(include_str!("fixtures/tensorfold_v1_models.txt")),
+                    ),
+                ],
+            ),
+        ];
+        for (engine_type, name, routes) in servers {
+            let server = TestServer::start_with_headers(move |r| {
+                let route = routes.iter().find(|(path, _)| *path == r.path);
+                let (status, body) = route.map_or((404, ""), |(_, body)| (200, *body));
+                let headers = match name {
+                    "" => Vec::new(),
+                    name => vec![("Server", name.to_string())],
+                };
+                (status, body.to_string(), headers)
+            })
+            .await;
+            let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
+            assert!(probe_engine(&http, &engine_type).await, "{engine_type:?}");
+            assert!(
+                !probe_engine(&http, &EngineType::Dgpp).await,
+                "{engine_type:?}"
+            );
         }
     }
 }
