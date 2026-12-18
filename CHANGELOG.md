@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.21.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.20.0...spark-dashboard-v0.21.0) (2026-12-18)
+
+
+### Features
+
+* **engines:** detect and poll DGPP ([@whpthomas](https://github.com/whpthomas)) ([b4b556b](https://github.com/niklasfrick/spark-dashboard/commit/b4b556b93b00c432bb532153a6127be1b849818c))
+* **engines:** stamp each engine poll round with when it began ([@niklasfrick](https://github.com/niklasfrick)) ([88f91a7](https://github.com/niklasfrick/spark-dashboard/commit/88f91a76c66f63eb1d64ac5fcbe2222c3856b064))
+* **frontend:** chart each engine poll round once ([@niklasfrick](https://github.com/niklasfrick)) ([11b1540](https://github.com/niklasfrick/spark-dashboard/commit/11b15406c027f5967250274a8280902f91553995))
+* **frontend:** end the time axis as close behind the newest sample as deliveries allow ([@niklasfrick](https://github.com/niklasfrick)) ([4ea27db](https://github.com/niklasfrick/spark-dashboard/commit/4ea27dbc383d20f17c2ed12a87e98ca94b7da287))
+* **frontend:** flush every metrics snapshot on receipt ([@niklasfrick](https://github.com/niklasfrick)) ([775dc65](https://github.com/niklasfrick/spark-dashboard/commit/775dc65cfd6785370f6ab8323317a56bc9161bf2))
+* **frontend:** grow each chart's time axis with its history, up to the panel window ([@niklasfrick](https://github.com/niklasfrick)) ([f3ae93a](https://github.com/niklasfrick/spark-dashboard/commit/f3ae93a8d906b33668318544b1a871c20f428b7f))
+* **frontend:** hold fifteen minutes at 500 ms and time the clock on the real cadence ([@niklasfrick](https://github.com/niklasfrick)) ([934e77f](https://github.com/niklasfrick/spark-dashboard/commit/934e77f5a53d7a7697cd5caa1a58a848e78a6626))
+* **frontend:** name DGPP engines and give them an icon ([@whpthomas](https://github.com/whpthomas)) ([c5c7cbc](https://github.com/niklasfrick/spark-dashboard/commit/c5c7cbcb4484837f8fa4b44ed6a286b5971988bb))
+* **frontend:** open the charts on the backend's history ([@niklasfrick](https://github.com/niklasfrick)) ([a2e53e3](https://github.com/niklasfrick/spark-dashboard/commit/a2e53e3e76818fa15331e1f8ba50dd572a09e829))
+* **frontend:** plot every raw sample on a time axis per panel window ([@niklasfrick](https://github.com/niklasfrick)) ([4bbbf63](https://github.com/niklasfrick/spark-dashboard/commit/4bbbf632e6ff83e91ab7000f1d35affb048bdbbe))
+* **frontend:** scroll the line charts live and keep every drawn sample fixed ([@niklasfrick](https://github.com/niklasfrick)) ([b993d2b](https://github.com/niklasfrick/spark-dashboard/commit/b993d2be5e5798ec72f014b5a970853601bef695))
+* **frontend:** scroll the time-series charts continuously between samples ([@niklasfrick](https://github.com/niklasfrick)) ([8891369](https://github.com/niklasfrick/spark-dashboard/commit/8891369c64c247f26d312ffc72e00a6753ca46cf))
+* **server:** keep fifteen minutes of snapshots and send them to a client first ([@niklasfrick](https://github.com/niklasfrick)) ([73a8ffc](https://github.com/niklasfrick/spark-dashboard/commit/73a8ffc28de95494efc874af04f334953054e10f))
+* **server:** sample every 500 ms and poll the engines at the same interval ([@niklasfrick](https://github.com/niklasfrick)) ([0f3463b](https://github.com/niklasfrick/spark-dashboard/commit/0f3463b88b41b512d12cca24ec60e0f6195c5298))
+* **server:** sample every 500 ms and send 15 minutes of history on connect ([@niklasfrick](https://github.com/niklasfrick)) ([d304d49](https://github.com/niklasfrick/spark-dashboard/commit/d304d49918754ca5844127febd5c85e484784e25))
+
+
+### Bug Fixes
+
+* **engines:** blank DGPP's live acceptance rate with drafting off ([@niklasfrick](https://github.com/niklasfrick)) ([44355e2](https://github.com/niklasfrick/spark-dashboard/commit/44355e20872e7759c3c30cadcfb1cac06271e7fc))
+* **engines:** drop a tracked engine when another engine type takes over its endpoint ([@niklasfrick](https://github.com/niklasfrick)) ([a544bdd](https://github.com/niklasfrick/spark-dashboard/commit/a544bdd29c95c25215c357d62e8773f1c1271e9c))
+* **engines:** drop a tracked engine when another engine type takes over its endpoint ([@niklasfrick](https://github.com/niklasfrick)) ([b528b3f](https://github.com/niklasfrick/spark-dashboard/commit/b528b3f0f50fb8f7aaf7776df5da898f9c52f8dc))
+* **engines:** keep the vLLM probe off DGPP servers ([@niklasfrick](https://github.com/niklasfrick)) ([aa86c7a](https://github.com/niklasfrick/spark-dashboard/commit/aa86c7a119ca25543e1388fbad56b81546d6f5fa))
+* **engines:** probe DGPP only on an IPv4 --bind-host ([@niklasfrick](https://github.com/niklasfrick)) ([fb45821](https://github.com/niklasfrick/spark-dashboard/commit/fb458219512d188c94201ab56115e5aa9922652f))
+* **engines:** skip DGPP containers that serve no HTTP API ([@niklasfrick](https://github.com/niklasfrick)) ([1c2d641](https://github.com/niklasfrick/spark-dashboard/commit/1c2d641be944dfd379a5ddde42225f233c6f81e0))
+* **engines:** stop reading DGPP's --config file ([@niklasfrick](https://github.com/niklasfrick)) ([27c0b06](https://github.com/niklasfrick/spark-dashboard/commit/27c0b065f9095098867d48fae18cb463d88fe70f))
+* **frontend:** chart the engines overview total as it was summed on ingest ([@niklasfrick](https://github.com/niklasfrick)) ([7e98d90](https://github.com/niklasfrick/spark-dashboard/commit/7e98d907aa5e0cab22682e6e3804eca498240b9b))
+* **frontend:** fill the span a hidden tab skipped from the backend history ([@niklasfrick](https://github.com/niklasfrick)) ([1a32dbb](https://github.com/niklasfrick/spark-dashboard/commit/1a32dbb63c9ccc759e399fa4302eca73db727967))
+* **frontend:** keep the Memory chart from being squeezed by the gauge legend ([@niklasfrick](https://github.com/niklasfrick)) ([7deb99d](https://github.com/niklasfrick/spark-dashboard/commit/7deb99dab712be1bb26a72c83cee4c64108d6589)), refs [#213](https://github.com/niklasfrick/spark-dashboard/issues/213)
+* **gpu:** fill the power gauge against the GPU's power limit ([#207](https://github.com/niklasfrick/spark-dashboard/issues/207)) ([@niklasfrick](https://github.com/niklasfrick)) ([d828533](https://github.com/niklasfrick/spark-dashboard/commit/d82853374cf4b65c9168721b1dd067d71fb69447))
+
+
+### Performance Improvements
+
+* **frontend:** draw the chart lines on time so a sample redraws every chart at once ([@niklasfrick](https://github.com/niklasfrick)) ([14b273f](https://github.com/niklasfrick/spark-dashboard/commit/14b273f7b406946c2162c9b58ff708a55592c1a2))
+
 ## [0.20.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.19.0...spark-dashboard-v0.20.0) (2026-12-11)
 
 
