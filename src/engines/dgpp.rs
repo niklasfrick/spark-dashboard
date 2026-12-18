@@ -291,7 +291,8 @@ fn engine_metrics(
         spec_decode_accepted_tokens_total: spec_accepted.map(count),
         spec_decode_drafts_total: spec_drafts.map(count),
         spec_decode_acceptance_rate: spec_acceptance_rate(spec_accepted, spec_draft),
-        spec_decode_acceptance_rate_live: live(rates.spec_acceptance_rate_live),
+        spec_decode_acceptance_rate_live: live(rates.spec_acceptance_rate_live)
+            .filter(|_| spec_enabled),
         spec_decode_mean_acceptance_length: spec_mean_acceptance_length(spec_accepted, spec_drafts),
         ttft_ms: retained(histogram_mean(TTFT)),
         per_request_prompt_tps: retained(per_request_prompt_tps),
@@ -506,7 +507,13 @@ mod tests {
             r#"dgpp_spec_decode_depth{model_name="Qwen4-35B-A3B"} 0"#,
         );
         let raw = parse_dgpp(&disabled).unwrap();
-        let m = engine_metrics(&raw, &raw, RateInputs::default(), Warmup::Over, true);
+        let rates = RateInputs {
+            tokens_per_sec: Some(92.5),
+            spec_acceptance_rate_live: Some(78.5),
+            ..RateInputs::default()
+        };
+        let m = engine_metrics(&raw, &raw, rates, Warmup::Over, true);
+        assert_eq!(m.tokens_per_sec, Some(92.5));
         assert_eq!(m.spec_decode_draft_tokens_total, None);
         assert_eq!(m.spec_decode_accepted_tokens_total, None);
         assert_eq!(m.spec_decode_drafts_total, None);
