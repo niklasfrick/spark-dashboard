@@ -591,8 +591,10 @@ ITL, and TPOT means, percentiles, and SLO goodput). DGPP measures ITL per engine
 pass, not per token: with speculative decoding a pass delivers several tokens, so
 ITL reads higher than TPOT. Batch size, preemptions, and expert placement read
 "not reported". Verified against responses captured from build
-`0.4.0+gb3a0f9979b90.dirty`; the adapter's author reported running it against
-0.4.2. DGPP has no `--demo` simulator. Notes on its routes and metrics are in
+`0.4.0+gb3a0f9979b90.dirty`, and on 2026-12-18 against a live DGPP 0.4.2
+(`0.4.2+g5f96b86931a3`) on a DGX Spark, where the values matched
+`/metrics/prometheus`. TTFT percentiles can read higher than any real request
+because DGPP's histogram buckets are coarse. DGPP has no `--demo` simulator. Notes on its routes and metrics are in
 [docs/engines/dgpp.md](docs/engines/dgpp.md).
 
 Ollama has no metric panels, and unlike SGLang no flag changes that: it exposes

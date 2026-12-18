@@ -1,8 +1,8 @@
 # DGPP engine: discovery notes
 
-Discovery for adding [DGPP](https://github.com/HawkBearPig/dgpp)'s server, `dgpp-serve`, as a spark-dashboard engine. Verified against a live `dgpp-serve` (v0.4.0) running on a DGX Spark (GB10). The adapter is `src/engines/dgpp.rs`.
+Discovery for adding [DGPP](https://github.com/HawkBearPig/dgpp)'s server, `dgpp-serve`, as a spark-dashboard engine. Verified 2026-12-18 on a DGX Spark (GB10) against a live `dgpp-serve` 0.4.2 (build `0.4.2+g5f96b86931a3`, the prebuilt aarch64 package) serving `Qwen/Qwen4-35B-A3B-FP8`: the dashboard values matched `/metrics/prometheus`. The adapter is `src/engines/dgpp.rs`.
 
-The metric names come from `src/engines/fixtures/dgpp_metrics.txt`, whose `dgpp_build_info` reads `version="0.4.0+gb3a0f9979b90.dirty"`: a build from a modified tree at commit `b3a0f9979b90`, serving `Qwen4-35B-A3B`. The adapter's author also ran it against v0.4.2, built from source on 2026-12-14 and serving Qwen4 (reported in #204); no fixture was captured from that version.
+The metric names come from `src/engines/fixtures/dgpp_metrics.txt`, whose `dgpp_build_info` reads `version="0.4.0+gb3a0f9979b90.dirty"`: a build from a modified tree at commit `b3a0f9979b90`, serving `Qwen4-35B-A3B`; no fixture was captured from 0.4.2.
 
 ## Launch and configuration
 
@@ -16,7 +16,7 @@ dgpp-serve --model org/model --port 8000 --bind-host 0.0.0.0
 - **Servers detection misses**: `--engine dgpp --engine-url http://<host>:<port>`. Both flags are needed, paired by position. The URL is used as given: it is polled as DGPP without a probe, and stays listed while the server is down.
 - **Bind host**: `--bind-host` takes an IPv4 address (default `0.0.0.0`). It is probed there, or on `localhost` for `0.0.0.0` and for anything that is not an IPv4 address.
 - **Multi-rank clusters**: Only rank 0 (`--rank` omitted or `--rank 0`) serves the HTTP OpenAI API and `/metrics/prometheus`. Peer ranks (`--rank > 0`) only run an optional `dgpp_rank_*` listener and are skipped by detection, natively and in a container, as is a `--memory-plan` run.
-- **Model identity**: the name is the `/v1/models` id. `--model` on the command line also gives the Hugging Face repo (`ORG/NAME`) for the provider avatar, even when `--model-alias` sets a shorter id; a model named only in the `--config` file does not.
+- **Model identity**: the name follows the shared rule in `src/engines/model_info.rs`: the `/v1/models` id when it carries an `ORG/` prefix, else the `--model` value from the command line, else the id as-is. So with `--model Qwen/Qwen4-35B-A3B-FP8` on the command line and the alias `Qwen4-35B-A3B` set only in the config file, the dashboard shows the `--model` value while `/v1/models` lists the alias. `--model` also gives the Hugging Face repo (`ORG/NAME`) for the provider avatar; a model named only in the `--config` file does not.
 
 ## Endpoints
 
@@ -41,7 +41,7 @@ dgpp-serve --model org/model --port 8000 --bind-host 0.0.0.0
 | `prefix_cache_hit_rate` | `dgpp_prompt_tokens_cached_total / dgpp_prompt_tokens_total * 100` | Enabled when `dgpp_prefix_cache_slots > 0` |
 | `prefix_cache_queries_total` | `dgpp_prompt_tokens_total` | Token volume when prefix cache is enabled |
 | `spec_decode_*` | `dgpp_spec_decode_num_{drafts,draft_tokens,accepted_tokens}_total` | Populated when `dgpp_spec_decode_depth > 0` |
-| `ttft_*` | `dgpp_time_to_first_token_seconds` | `prefix_cache="hit"` and `"miss"` merged |
+| `ttft_*` | `dgpp_time_to_first_token_seconds` | `prefix_cache="hit"` and `"miss"` merged. DGPP's histogram buckets are coarse, so percentiles can read higher than any real request |
 | `queue_time_ms` | `dgpp_request_queue_time_seconds` | Histogram mean |
 | `e2e_*` | `dgpp_e2e_request_latency_seconds` | Histogram mean, percentiles, SLO goodput, buckets |
 | `itl_*` | `dgpp_inter_token_latency_seconds` | Gap between engine passes, not between tokens: with speculative decoding a pass delivers several, so ITL reads higher than TPOT (33 ms against 12.5 ms in the fixture) |
