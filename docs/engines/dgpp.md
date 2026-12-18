@@ -2,6 +2,8 @@
 
 Discovery for adding [DGPP](https://github.com/HawkBearPig/dgpp)'s server, `dgpp-serve`, as a spark-dashboard engine. Verified against a live `dgpp-serve` (v0.4.0) running on a DGX Spark (GB10). The adapter is `src/engines/dgpp.rs`.
 
+The metric names come from `src/engines/fixtures/dgpp_metrics.txt`, whose `dgpp_build_info` reads `version="0.4.0+gb3a0f9979b90.dirty"`: a build from a modified tree at commit `b3a0f9979b90`, serving `Qwen4-35B-A3B`. The adapter's author also ran it against v0.4.2, built from source on 2026-12-14 and serving Qwen4 (reported in #204); no fixture was captured from that version.
+
 ## Launch and configuration
 
 ```bash
