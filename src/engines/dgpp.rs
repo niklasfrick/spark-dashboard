@@ -472,19 +472,40 @@ mod tests {
         assert_close(m.tpot_ms, (3.116_620_452_029_192 / 249.0) * 1000.0);
         assert_close(m.per_request_tps, 249.0 / 3.116_620_452_029_192);
 
-        assert!(m.ttft_ms.is_some());
-        assert!(m.ttft_percentiles.is_some());
-        assert!(m.ttft_goodput_pct.is_some());
-        assert!(m.ttft_buckets.is_some());
-        assert!(m.queue_time_ms.is_some());
-        assert!(m.e2e_latency_ms.is_some());
-        assert!(m.e2e_percentiles.is_some());
-        assert!(m.e2e_buckets.is_some());
-        assert!(m.inter_token_latency_ms.is_some());
-        assert!(m.itl_percentiles.is_some());
-        assert!(m.itl_buckets.is_some());
-        assert!(m.tpot_percentiles.is_some());
-        assert!(m.tpot_buckets.is_some());
+        // TTFT is the cache hits' and misses' histograms together.
+        assert_close(m.ttft_ms, 1_066.032_785_616);
+        assert_close(m.queue_time_ms, 25.723_077_32);
+        assert_close(m.e2e_latency_ms, 10_283.017_993_951_8);
+        assert_close(m.inter_token_latency_ms, 32.962_856_691);
+        for (percentiles, p50, p95, p99) in [
+            (m.ttft_percentiles, 613.095_238_1, 4_350.0, 6_458.333_333_3),
+            (m.e2e_percentiles, 4_925.595_238_1, 38_550.0, 93_600.0),
+            (
+                m.itl_percentiles,
+                35.085_444_678,
+                39.865_125_461,
+                47.459_803_922,
+            ),
+            (m.tpot_percentiles, 12.5, 14.75, 14.95),
+        ] {
+            let percentiles = percentiles.expect("percentiles");
+            assert_close(percentiles.p50_ms, p50);
+            assert_close(percentiles.p95_ms, p95);
+            assert_close(percentiles.p99_ms, p99);
+        }
+        assert_close(m.ttft_goodput_pct, 106.0 / 250.0 * 100.0);
+        assert_close(m.e2e_goodput_pct, 127.0 / 249.0 * 100.0);
+        assert_close(m.itl_goodput_pct, 69_626.0 / 69_675.0 * 100.0);
+        assert_close(m.tpot_goodput_pct, 100.0);
+        for (buckets, count) in [
+            (m.ttft_buckets, 250.0),
+            (m.e2e_buckets, 249.0),
+            (m.itl_buckets, 69_675.0),
+            (m.tpot_buckets, 249.0),
+        ] {
+            let buckets = buckets.expect("buckets");
+            assert_eq!(buckets.last().unwrap().cumulative_count, count);
+        }
 
         assert_eq!(m.spec_decode_drafts_total, Some(69_675));
         assert_eq!(m.spec_decode_draft_tokens_total, Some(139_350));
@@ -520,6 +541,44 @@ mod tests {
         assert_eq!(m.spec_decode_acceptance_rate, None);
         assert_eq!(m.spec_decode_acceptance_rate_live, None);
         assert_eq!(m.spec_decode_mean_acceptance_length, None);
+    }
+
+    /// `--no-prefix-cache` leaves the slots at 0 and the token counters in
+    /// place: the prefix cache is then no group and has no figure, also on a
+    /// server that had one at the last poll.
+    #[tokio::test]
+    async fn no_prefix_cache_slots_leave_the_prefix_cache_unreported() {
+        let slots = Arc::new(AtomicUsize::new(99));
+        let served = Arc::clone(&slots);
+        let server = TestServer::start(move |_| {
+            let slots = served.load(Ordering::SeqCst);
+            let body = METRICS.replace(
+                r#"dgpp_prefix_cache_slots{model_name="Qwen4-35B-A3B"} 99"#,
+                &format!(r#"dgpp_prefix_cache_slots{{model_name="Qwen4-35B-A3B"}} {slots}"#),
+            );
+            (200, body)
+        })
+        .await;
+        let retention = Retention::in_memory();
+        let adapter = adapter(&server.url, None);
+        let scope = retention.scope(EngineType::Dgpp, &server.url, Some("Qwen4-35B-A3B"));
+
+        let on = adapter.get_metrics(&scope).await.unwrap();
+        assert!(on.prefix_cache_queries_total.is_some());
+        assert!(adapter.metric_groups().contains(&MetricGroup::PrefixCache));
+
+        slots.store(0, Ordering::SeqCst);
+        let off = adapter.get_metrics(&scope).await.unwrap();
+        assert!(off.total_prompt_tokens.is_some());
+        assert_eq!(off.prefix_cache_queries_total, None);
+        assert_eq!(off.prefix_cache_hit_rate, None);
+        assert!(!adapter.metric_groups().contains(&MetricGroup::PrefixCache));
+
+        // The hit rate is blank on counters that would give one.
+        let raw = parse_dgpp(METRICS).unwrap();
+        let m = engine_metrics(&raw, &raw, RateInputs::default(), Warmup::Over, false);
+        assert_eq!(m.prefix_cache_hit_rate, None);
+        assert_eq!(m.prefix_cache_queries_total, None);
     }
 
     #[test]
