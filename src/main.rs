@@ -550,13 +550,14 @@ mod tests {
         let args = parse(&[
             "--engine",
             "vllm,SGLang,ollama,llamacpp,llama.cpp,Llama-CPP,Infernix,Hibana,Basalt,\
-             TensorRT-LLM,tensorrtllm,trtllm,TRT-LLM,TensorFold,llamafile",
+             TensorRT-LLM,tensorrtllm,trtllm,TRT-LLM,TensorFold,DGPP,llamafile",
             "--engine-url",
             "http://127.0.0.1:8000,http://127.0.0.1:30000,http://127.0.0.1:11434,\
              http://127.0.0.1:9931,http://127.0.0.1:8080,http://127.0.0.1:8081,\
              http://127.0.0.1:8090,http://127.0.0.1:30007,http://127.0.0.1:8070,\
              http://127.0.0.1:8010,http://127.0.0.1:8011,http://127.0.0.1:8012,\
-             http://127.0.0.1:8013,http://127.0.0.1:8083,http://127.0.0.1:8082",
+             http://127.0.0.1:8013,http://127.0.0.1:8083,http://127.0.0.1:8084,\
+             http://127.0.0.1:8082",
         ]);
         let overrides: Vec<_> = engine_overrides(&args, &ApiKeyResolver::default())
             .into_iter()
@@ -581,6 +582,7 @@ mod tests {
                 (EngineType::TensorRtLlm, "http://127.0.0.1:8012".to_string()),
                 (EngineType::TensorRtLlm, "http://127.0.0.1:8013".to_string()),
                 (EngineType::TensorFold, "http://127.0.0.1:8083".to_string()),
+                (EngineType::Dgpp, "http://127.0.0.1:8084".to_string()),
             ]
         );
     }
@@ -676,15 +678,5 @@ mod tests {
         assert_eq!(count(&["--demo", "--simulate-gpus", "3"]), 3);
         assert_eq!(count(&["--simulate-gpus", "1"]), 1);
         assert_eq!(count(&[]), 0);
-    }
-
-    #[test]
-    fn engine_overrides_recognizes_dgpp() {
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let args = parse(&["--engine", "dgpp", "--engine-url", "http://127.0.0.1:8000"]);
-        let overrides = engine_overrides(&args, &ApiKeyResolver::default());
-        assert_eq!(overrides.len(), 1);
-        assert_eq!(overrides[0].engine_type, EngineType::Dgpp);
-        assert_eq!(overrides[0].endpoint, "http://127.0.0.1:8000");
     }
 }
