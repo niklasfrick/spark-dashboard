@@ -2051,7 +2051,8 @@ struct DgppLaunch {
     rank: Option<i64>,
     memory_plan: bool,
     has_config: bool,
-    host: Option<String>,
+    /// `--bind-host`; DGPP accepts an IPv4 address and nothing else.
+    host: Option<std::net::Ipv4Addr>,
     port: Option<u16>,
     model: Option<String>,
     model_alias: Option<String>,
@@ -2080,11 +2081,14 @@ impl DgppLaunch {
         }
     }
 
-    /// Where it may listen, one endpoint per port (`ports`).
+    /// Where it may listen, one endpoint per port (`ports`), on localhost
+    /// when bound to every interface or to no IPv4 address: a name there
+    /// would send the probe, and the dashboard's API key, wherever it points.
     fn endpoints(&self) -> Vec<String> {
+        let host = self.host.map(|ip| ip.to_string());
         self.ports()
             .into_iter()
-            .map(|port| llamacpp_endpoint(self.host.as_deref(), port))
+            .map(|port| llamacpp_endpoint(host.as_deref(), port))
             .collect()
     }
 
@@ -2139,7 +2143,7 @@ fn dgpp_launch<S: AsRef<str>>(args: &[S]) -> Option<DgppLaunch> {
             "--config" => launch.has_config = true,
             "--rank" => launch.rank = value.and_then(|v| v.parse().ok()),
             "--port" => launch.port = value.and_then(|v| v.parse().ok()),
-            "--bind-host" => launch.host = value.map(str::to_string),
+            "--bind-host" => launch.host = value.and_then(|v| v.parse().ok()),
             "--model" => launch.model = value.map(str::to_string),
             "--model-alias" => launch.model_alias = value.map(str::to_string),
             "--checkpoint-dir" => launch.checkpoint_dir = value.map(str::to_string),
@@ -7890,6 +7894,30 @@ mod tests {
             assert_eq!(dgpp_endpoints(line), localhost(ports), "{line}");
         }
         assert_eq!(default_port(&EngineType::Dgpp), 8080);
+    }
+
+    /// `--bind-host` is probed as given when it is an IPv4 address, and on
+    /// localhost when it is the wildcard or anything else.
+    #[test]
+    fn a_dgpp_server_is_probed_on_an_ipv4_bind_host_alone() {
+        for (bind_host, host) in [
+            ("192.168.1.20", "192.168.1.20"),
+            ("127.0.0.1", "127.0.0.1"),
+            ("0.0.0.0", "localhost"),
+            ("attacker.example", "localhost"),
+            ("user@attacker.example", "localhost"),
+            ("192.168.1.20@attacker.example", "localhost"),
+            ("2130706433", "localhost"),
+            ("::1", "localhost"),
+            ("", "localhost"),
+        ] {
+            let line = format!("dgpp-serve --port 9000 --bind-host {bind_host}");
+            assert_eq!(
+                dgpp_endpoints(&line),
+                [format!("http://{host}:9000")],
+                "{line}"
+            );
+        }
     }
 
     /// Peer ranks and `--memory-plan` runs serve no HTTP API, and `--port 0`
