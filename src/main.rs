@@ -180,9 +180,10 @@ struct RunArgs {
     /// port set in --config is not detected: name it here.
     ///
     /// dgpp is DGPP's dgpp-serve (rank 0). Its metrics are always on at
-    /// /metrics/prometheus. Launches with --config have their port and model
-    /// read from the resolved cluster JSON when readable; peer ranks
-    /// (--rank > 0) serve no OpenAI API and are ignored.
+    /// /metrics/prometheus. Started with --config and no --port, it is looked
+    /// for on 8000, 18080 and 8080; on any other port set only in that file it
+    /// is not detected: name it here. Peer ranks (--rank > 0) serve no OpenAI
+    /// API and are ignored.
     ///
     /// Ollama has no metric panels: it exposes no server-side metrics, so the
     /// dashboard shows only whether its server is up and which models it has
