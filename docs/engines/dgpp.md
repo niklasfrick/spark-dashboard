@@ -12,9 +12,11 @@ dgpp-serve --config /path/to/cluster.resolved.json --rank 0
 dgpp-serve --model org/model --port 8000 --bind-host 0.0.0.0
 ```
 
-- **Default port**: `8080` (`apps/dgpp_serve.cpp` initializes `uint16_t port = 8080`), overridden by `--config` (`http.port` then `ports.http`), then by CLI `--port`. When `--config` is unreadable (for example under systemd `ProtectHome=true` when the config lives under `/home`), detection falls back across ports `8000`, `18080`, and `8080`; for custom ports behind `ProtectHome=true`, pass `--engine dgpp --engine-url http://localhost:<port>`.
-- **Multi-rank clusters**: Only rank 0 (`--rank` omitted or `--rank 0`) serves the HTTP OpenAI API and `/metrics/prometheus`. Peer ranks (`--rank > 0`) only run an optional `dgpp_rank_*` listener and are skipped by detection.
-- **Model identity**: `model` in `--config` (or `--model`) carries the Hugging Face repo (`ORG/NAME`) for metadata enrichment and provider avatar lookup even when `engine.model_alias` (or `--model-alias`) sets a shorter `/v1/models` id.
+- **Port**: `--port`, else `8080` (`apps/dgpp_serve.cpp` initializes `uint16_t port = 8080`). Detection never opens the `--config` file, whose path is another process's to choose. A launch with `--config` and no `--port` is probed on `8000` (DGPP's shipped templates), `18080` (its `.env.example`) and `8080`, in that order; one with neither on `8080` alone. A custom port set only in the config file (`http.port`, `ports.http`) is not found, unless it is a container's published port, nor is `--port 0`.
+- **Servers detection misses**: `--engine dgpp --engine-url http://<host>:<port>`. Both flags are needed, paired by position. The URL is used as given: it is polled as DGPP without a probe, and stays listed while the server is down.
+- **Bind host**: `--bind-host` takes an IPv4 address (default `0.0.0.0`). It is probed there, or on `localhost` for `0.0.0.0` and for anything that is not an IPv4 address.
+- **Multi-rank clusters**: Only rank 0 (`--rank` omitted or `--rank 0`) serves the HTTP OpenAI API and `/metrics/prometheus`. Peer ranks (`--rank > 0`) only run an optional `dgpp_rank_*` listener and are skipped by detection, natively and in a container, as is a `--memory-plan` run.
+- **Model identity**: the name is the `/v1/models` id. `--model` on the command line also gives the Hugging Face repo (`ORG/NAME`) for the provider avatar, even when `--model-alias` sets a shorter id; a model named only in the `--config` file does not.
 
 ## Endpoints
 
@@ -42,7 +44,7 @@ dgpp-serve --model org/model --port 8000 --bind-host 0.0.0.0
 | `ttft_*` | `dgpp_time_to_first_token_seconds` | `prefix_cache="hit"` and `"miss"` merged |
 | `queue_time_ms` | `dgpp_request_queue_time_seconds` | Histogram mean |
 | `e2e_*` | `dgpp_e2e_request_latency_seconds` | Histogram mean, percentiles, SLO goodput, buckets |
-| `itl_*` | `dgpp_inter_token_latency_seconds` | Pass-to-pass token delivery gap histogram |
+| `itl_*` | `dgpp_inter_token_latency_seconds` | Gap between engine passes, not between tokens: with speculative decoding a pass delivers several, so ITL reads higher than TPOT (33 ms against 12.5 ms in the fixture) |
 | `tpot_*`, `per_request_tps` | `dgpp_request_time_per_output_token_seconds` | Per-request TPOT histogram & `1000 / tpot_ms` |
 
 Not reported (`not reported` in UI): `BatchSize` (no cross-phase per-iteration token histogram), `Preemptions` (no preemption/swap counter), and `ExpertPlacement` (weights stay resident). `PrefixCache` is omitted when `dgpp_prefix_cache_slots == 0` (`--no-prefix-cache`).

@@ -574,17 +574,25 @@ DGPP (`dgpp-serve`) is detected with no configuration: a host process running
 a container whose command runs it, is found and confirmed as DGPP by `/health`
 (`"status": "ok"`) and `/v1/models` (`owned_by: "dgpp"`). Peer ranks
 (`--rank > 0`) and `--memory-plan` dry runs serve no OpenAI HTTP API and are
-ignored. When launched with `--config <cluster.json>`, the dashboard reads the
-resolved HTTP port (`http.port` or `ports.http`), bind host, HF repo (`model`),
-and `engine.model_alias` from that file, with CLI flags (`--port`, `--bind-host`,
-`--model`, `--model-alias`) overriding it; without either, it defaults to port
-8080. Each poll reads `/metrics/prometheus` (not `/metrics`, which returns JSON):
+ignored, in a container too; a container named or tagged after DGPP counts only
+once a `dgpp-serve` process runs in it. It is probed on its `--port`, otherwise
+on 8080, at its `--bind-host` when that is an IPv4 address. The dashboard never
+opens a `--config` file: launched with one and no `--port`, DGPP is looked for on
+8000, 18080 and 8080, and a server on any other port set only in that file is not
+found unless its container publishes that port, nor is one on `--port 0`. Point
+at it with `--engine dgpp --engine-url http://<host>:<port>`: both flags are
+needed, and the URL is polled as DGPP without being probed first.
+Each poll reads `/metrics/prometheus` (not `/metrics`, which returns JSON):
 it reports throughput, running and queued requests against `request_slots`
 (`dgpp_max_concurrent_requests`), request total, queue time, KV cache use,
 prefix cache (when `dgpp_prefix_cache_slots > 0`), speculative decoding (when
 `dgpp_spec_decode_depth > 0`), and all four latency distributions (TTFT, E2E,
-ITL, and TPOT means, percentiles, and SLO goodput). Batch size, preemptions,
-and expert placement read "not reported". Notes on its routes and metrics are in
+ITL, and TPOT means, percentiles, and SLO goodput). DGPP measures ITL per engine
+pass, not per token: with speculative decoding a pass delivers several tokens, so
+ITL reads higher than TPOT. Batch size, preemptions, and expert placement read
+"not reported". Verified against responses captured from build
+`0.4.0+gb3a0f9979b90.dirty`; the adapter's author reported running it against
+0.4.2. DGPP has no `--demo` simulator. Notes on its routes and metrics are in
 [docs/engines/dgpp.md](docs/engines/dgpp.md).
 
 Ollama has no metric panels, and unlike SGLang no flag changes that: it exposes
