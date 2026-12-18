@@ -1276,8 +1276,6 @@ fn listen_port(
         EngineType::TensorRtLlm => {
             trtllm_launch(&command.split_whitespace().collect::<Vec<_>>()).port
         }
-        EngineType::Dgpp => dgpp_launch(&command.split_whitespace().collect::<Vec<_>>())
-            .and_then(|launch| launch.port),
         _ => parse_port_from_command_str(command),
     };
     port_of(container_command)
@@ -2156,6 +2154,24 @@ fn dgpp_launch<S: AsRef<str>>(args: &[S]) -> Option<DgppLaunch> {
     }
 
     Some(launch)
+}
+
+/// The ports a containerized DGPP server may listen on inside its container
+/// (`DgppLaunch::ports`): those of the first of its processes that runs
+/// `dgpp-serve` and serves HTTP, else of the container's command. Empty when
+/// none does (a peer rank, `--memory-plan`, `--port 0`), so the container
+/// has no endpoint to probe.
+#[cfg(any(target_os = "linux", test))]
+fn dgpp_container_ports(container_command: &str, commands: &[String]) -> Vec<u16> {
+    commands
+        .iter()
+        .map(String::as_str)
+        .filter(|command| runs_engine(command, &EngineType::Dgpp))
+        .chain(std::iter::once(container_command))
+        .filter_map(|command| dgpp_launch(&command.split_whitespace().collect::<Vec<_>>()))
+        .map(|launch| launch.ports())
+        .find(|ports| !ports.is_empty())
+        .unwrap_or_default()
 }
 
 /// The port a containerized TensorFold server listens on inside its
@@ -3120,6 +3136,8 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             // network's say (`vllm_container_endpoints`): the port that
             // publishes it first, then any other published port.
             let container_cmd = container.command.as_deref().unwrap_or_default();
+            // The further ports a DGPP server may be on (`DgppLaunch::ports`).
+            let mut fallback_ports: Vec<u16> = Vec::new();
             let port = match engine_type {
                 // Hibana's `--port`, else the container's HIBANA_PORT, else
                 // its target's port (`HibanaLaunch::port`).
@@ -3139,6 +3157,19 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                         );
                         continue;
                     };
+                    Some(port)
+                }
+                EngineType::Dgpp => {
+                    let mut ports = dgpp_container_ports(container_cmd, &commands).into_iter();
+                    let Some(port) = ports.next() else {
+                        tracing::debug!(
+                            "DGPP container (image={}) serves no HTTP API on a port its launch \
+                             names (a peer rank, --memory-plan or --port 0); not an endpoint",
+                            container.image.as_deref().unwrap_or("?"),
+                        );
+                        continue;
+                    };
+                    fallback_ports.extend(ports);
                     Some(port)
                 }
                 _ => listen_port(&engine_type, container_cmd, &commands),
@@ -3165,7 +3196,16 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                 default_port(&engine_type)
             });
             let mut endpoints =
-                vllm_container_endpoints(port, network_mode, &published, &addresses).into_iter();
+                vllm_container_endpoints(port, network_mode, &published, &addresses);
+            for port in fallback_ports {
+                for endpoint in vllm_container_endpoints(port, network_mode, &published, &addresses)
+                {
+                    if !endpoints.contains(&endpoint) {
+                        endpoints.push(endpoint);
+                    }
+                }
+            }
+            let mut endpoints = endpoints.into_iter();
             let Some(endpoint) = endpoints.next() else {
                 tracing::debug!(
                     "{engine_type} container (image={}) has no network (network mode none); \
@@ -7964,30 +8004,70 @@ mod tests {
         }
     }
 
+    /// A DGPP container is told by `dgpp-serve` in its command, and one only
+    /// named or tagged after DGPP by a `dgpp-serve` process in it.
     #[test]
-    fn dgpp_container_classification_and_probe_matching() {
-        assert_eq!(
-            classify_container(&[], "custom/base:latest", "dgpp-serve --port 8000"),
+    fn dgpp_containers_are_told_by_command_then_image_and_name() {
+        let class = |names: &[&str], image: &str, command: &str| {
+            classify_container(&strings(names), image, command)
+        };
+        let dgpp = |strong_signal| {
             Some(ContainerClass {
                 engine_type: EngineType::Dgpp,
-                strong_signal: true,
+                strong_signal,
             })
-        );
+        };
+        assert_eq!(class(&["/x"], "base", "dgpp-serve --port 8000"), dgpp(true));
         assert_eq!(
-            classify_container(
-                &["/dgpp-node0".to_string()],
-                "ubuntu:24.04",
-                "sleep infinity"
-            ),
-            Some(ContainerClass {
-                engine_type: EngineType::Dgpp,
-                strong_signal: false,
-            })
+            class(&["/x"], "base", "/entrypoint.sh dgpp-serve --port 8000"),
+            dgpp(true)
         );
+        assert_eq!(class(&["/x"], "org/dgpp:0.4.2", "bash"), dgpp(false));
+        assert_eq!(class(&["/dgpp-node0"], "ubuntu", "bash"), dgpp(false));
         assert!(runs_engine(
             "/opt/dgpp/dgpp-serve --config /etc/dgpp/cluster.json --rank 0",
             &EngineType::Dgpp
         ));
+        assert!(!runs_engine("tail -f /var/log/dgpp", &EngineType::Dgpp));
+    }
+
+    /// A DGPP container listens where its `dgpp-serve` process says, else
+    /// where its command does; one that only runs a peer rank, a memory plan
+    /// or `--port 0` has no port to probe.
+    #[test]
+    fn a_dgpp_container_is_probed_on_the_ports_of_a_server_in_it() {
+        let ports =
+            |command: &str, processes: &[&str]| dgpp_container_ports(command, &strings(processes));
+        assert_eq!(ports("dgpp-serve --port 9000", &[]), [9000]);
+        assert_eq!(ports("dgpp-serve --model org/m", &[]), [8080]);
+        assert_eq!(
+            ports("dgpp-serve --config c.json", &[]),
+            [8000, 18080, 8080]
+        );
+        assert_eq!(
+            ports(
+                "/entrypoint.sh dgpp-serve",
+                &[
+                    "/bin/sh /entrypoint.sh dgpp-serve",
+                    "exporter --port 9400",
+                    "dgpp-serve --port 9000"
+                ]
+            ),
+            [9000]
+        );
+        assert_eq!(
+            ports("bash", &["dgpp-serve --rank 1", "dgpp-serve --port 9000"]),
+            [9000]
+        );
+        for launch in [
+            "dgpp-serve --config c.json --rank 1",
+            "dgpp-serve --memory-plan --port 9000",
+            "dgpp-serve --port 0",
+        ] {
+            assert!(ports(launch, &[]).is_empty(), "{launch}");
+            assert!(ports(launch, &[launch]).is_empty(), "{launch}");
+            assert!(ports("sleep infinity", &[launch]).is_empty(), "{launch}");
+        }
     }
 
     #[tokio::test]
