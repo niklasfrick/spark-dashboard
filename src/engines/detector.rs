@@ -917,7 +917,7 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::TensorFold => {
             tensorfold_launch(&cmd.split_whitespace().collect::<Vec<_>>())?.served_model()
         }
-        EngineType::Dgpp => dgpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None)
+        EngineType::Dgpp => dgpp_launch(&cmd.split_whitespace().collect::<Vec<_>>())
             .filter(DgppLaunch::serves_http)?
             .served_model(),
     }
@@ -947,7 +947,7 @@ fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::TensorFold => {
             tensorfold_launch(&cmd.split_whitespace().collect::<Vec<_>>())?.hf_repo()
         }
-        EngineType::Dgpp => dgpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None)
+        EngineType::Dgpp => dgpp_launch(&cmd.split_whitespace().collect::<Vec<_>>())
             .filter(DgppLaunch::serves_http)?
             .hf_repo(),
     }
@@ -1276,7 +1276,7 @@ fn listen_port(
         EngineType::TensorRtLlm => {
             trtllm_launch(&command.split_whitespace().collect::<Vec<_>>()).port
         }
-        EngineType::Dgpp => dgpp_launch(&command.split_whitespace().collect::<Vec<_>>(), |_| None)
+        EngineType::Dgpp => dgpp_launch(&command.split_whitespace().collect::<Vec<_>>())
             .and_then(|launch| launch.port),
         _ => parse_port_from_command_str(command),
     };
@@ -2044,9 +2044,8 @@ fn tensorfold_launch<S: AsRef<str>>(args: &[S]) -> Option<TensorFoldLaunch> {
     Some(launch)
 }
 
-/// What a `dgpp-serve` launch says, from its `--config` JSON (if readable)
-/// and its command-line overrides (`--port`, `--bind-host`, `--model`,
-/// `--model-alias`, `--checkpoint-dir`, `--rank`, `--memory-plan`).
+/// What a `dgpp-serve` launch says on its command line. Its `--config` file
+/// is never opened: the path is another process's to choose.
 #[derive(Debug, Default, PartialEq)]
 struct DgppLaunch {
     rank: Option<i64>,
@@ -2066,23 +2065,27 @@ impl DgppLaunch {
         !self.memory_plan && self.rank.unwrap_or(0) == 0
     }
 
-    /// The primary endpoint and any fallback endpoints to probe. When `--port`
-    /// is explicit or `--config` is readable, only that port is probed. When
-    /// `--config` is unreadable (for instance under systemd `ProtectHome=true`
-    /// when the config lives under `/home`), probe DGPP's cluster defaults
-    /// (`8000` from shipped templates, `18080` from `.env.example`, and `8080`
-    /// binary default).
-    fn endpoints(&self) -> (String, Vec<String>) {
-        let on = |port| llamacpp_endpoint(self.host.as_deref(), port);
-        if let Some(port) = self.port {
-            return (on(port), Vec::new());
+    /// The ports to probe, in order: `--port`, else DGPP's default, 8080. A
+    /// `--config` sets a port no scan reads, so the one its templates ship
+    /// (8000) and the one of its `.env.example` (18080) come before the
+    /// default. None for a launch that serves no HTTP API, or on `--port 0`,
+    /// a port the kernel picks.
+    fn ports(&self) -> Vec<u16> {
+        match self.port {
+            _ if !self.serves_http() => Vec::new(),
+            Some(0) => Vec::new(),
+            Some(port) => vec![port],
+            None if self.has_config => vec![8000, 18080, super::dgpp::DEFAULT_PORT],
+            None => vec![super::dgpp::DEFAULT_PORT],
         }
-        let ports: [u16; 3] = if self.has_config {
-            [8000, 18080, super::dgpp::DEFAULT_PORT]
-        } else {
-            [super::dgpp::DEFAULT_PORT, 8000, 18080]
-        };
-        (on(ports[0]), ports[1..].iter().copied().map(on).collect())
+    }
+
+    /// Where it may listen, one endpoint per port (`ports`).
+    fn endpoints(&self) -> Vec<String> {
+        self.ports()
+            .into_iter()
+            .map(|port| llamacpp_endpoint(self.host.as_deref(), port))
+            .collect()
     }
 
     fn served_model(&self) -> Option<String> {
@@ -2111,69 +2114,14 @@ impl DgppLaunch {
     }
 }
 
-/// Read a `dgpp-serve` launch off a command's words, loading `--config` first
-/// so CLI flags given before or after it override what the config set (as
-/// `dgpp_serve.cpp` does). Returns `None` if `args` does not name `dgpp-serve`.
-fn dgpp_launch<S: AsRef<str>>(
-    args: &[S],
-    read_config: impl Fn(&str) -> Option<String>,
-) -> Option<DgppLaunch> {
+/// Read a `dgpp-serve` launch off a command's words. Returns `None` if `args`
+/// does not name `dgpp-serve`.
+fn dgpp_launch<S: AsRef<str>>(args: &[S]) -> Option<DgppLaunch> {
     let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
     let pos = args.iter().position(|arg| is_dgpp_serve_program(arg))?;
     let args = &args[pos + 1..];
 
     let mut launch = DgppLaunch::default();
-    let mut config_path: Option<&str> = None;
-
-    let mut i = 0;
-    while i < args.len() {
-        let (flag, inline) = match args[i].split_once('=') {
-            Some((flag, value)) => (flag, Some(value)),
-            None => (args[i], None),
-        };
-        if flag == "--config" {
-            if let Some(path) = inline.or_else(|| args.get(i + 1).copied()) {
-                config_path = Some(path);
-                launch.has_config = true;
-            }
-            i += if inline.is_some() { 1 } else { 2 };
-        } else {
-            i += 1;
-        }
-    }
-
-    if let Some(raw) = config_path.and_then(&read_config) {
-        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) {
-            if let Some(model) = json.get("model").and_then(serde_json::Value::as_str) {
-                launch.model = Some(model.to_string());
-            }
-            if let Some(bind) = json
-                .pointer("/http/bind_host")
-                .and_then(serde_json::Value::as_str)
-            {
-                launch.host = Some(bind.to_string());
-            }
-            let port = json
-                .pointer("/http/port")
-                .and_then(serde_json::Value::as_u64)
-                .or_else(|| {
-                    json.pointer("/ports/http")
-                        .and_then(serde_json::Value::as_u64)
-                })
-                .and_then(|p| u16::try_from(p).ok())
-                .filter(|&p| p > 0);
-            if let Some(port) = port {
-                launch.port = Some(port);
-            }
-            if let Some(alias) = json
-                .pointer("/engine/model_alias")
-                .and_then(serde_json::Value::as_str)
-            {
-                launch.model_alias = Some(alias.to_string());
-            }
-        }
-    }
-
     let mut i = 0;
     while i < args.len() {
         let (flag, inline) = match args[i].split_once('=') {
@@ -2188,6 +2136,7 @@ fn dgpp_launch<S: AsRef<str>>(
                 i += 1;
                 continue;
             }
+            "--config" => launch.has_config = true,
             "--rank" => launch.rank = value.and_then(|v| v.parse().ok()),
             "--port" => launch.port = value.and_then(|v| v.parse().ok()),
             "--bind-host" => launch.host = value.map(str::to_string),
@@ -2203,35 +2152,6 @@ fn dgpp_launch<S: AsRef<str>>(
     }
 
     Some(launch)
-}
-
-/// Read a DGPP `--config` file on the host (bounded to 1 MiB), resolving a
-/// relative path against `/proc/<pid>/cwd` on Linux.
-#[cfg(target_os = "linux")]
-fn read_dgpp_config(pid: u32, path: &str) -> Option<String> {
-    use std::io::Read;
-    const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
-    let candidate = std::path::Path::new(path);
-    let resolved = if candidate.is_relative() {
-        std::fs::read_link(format!("/proc/{pid}/cwd"))
-            .ok()?
-            .join(candidate)
-    } else {
-        candidate.to_path_buf()
-    };
-    let file = std::fs::File::open(resolved).ok()?;
-    let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.len() > MAX_CONFIG_BYTES {
-        return None;
-    }
-    let mut buf = String::new();
-    file.take(MAX_CONFIG_BYTES).read_to_string(&mut buf).ok()?;
-    Some(buf)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn read_dgpp_config(_pid: u32, _path: &str) -> Option<String> {
-    None
 }
 
 /// The port a containerized TensorFold server listens on inside its
@@ -2562,21 +2482,18 @@ fn engines_from_processes(
             }
             EngineType::Dgpp => {
                 let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
-                let Some(launch) = dgpp_launch(&args, |path| read_dgpp_config(pid, path)) else {
-                    continue;
-                };
-                if !launch.serves_http() {
+                let launch = dgpp_launch(&args).unwrap_or_default();
+                let mut endpoints = launch.endpoints().into_iter();
+                let Some(endpoint) = endpoints.next() else {
                     tracing::debug!(
-                        "dgpp-serve (pid {pid}) does not serve HTTP (rank={:?}, memory_plan={}); skipping",
-                        launch.rank,
-                        launch.memory_plan,
+                        "dgpp-serve (pid {pid}) serves no HTTP API on a port its launch names \
+                         (a peer rank, --memory-plan or --port 0); not an endpoint"
                     );
                     continue;
-                }
-                let (endpoint, fallback_endpoints) = launch.endpoints();
+                };
                 (
                     endpoint,
-                    fallback_endpoints,
+                    endpoints.collect(),
                     launch.served_model(),
                     launch.hf_repo(),
                 )
@@ -7930,127 +7847,93 @@ mod tests {
         assert!(!probe_engine(&http, &EngineType::TensorFold).await);
     }
 
+    /// The endpoints the one candidate of a `dgpp-serve` process is probed
+    /// on, in order.
+    fn dgpp_endpoints(line: &str) -> Vec<String> {
+        let found = scan_argvs(&[(100, Some(1), argv(line))], unreadable);
+        assert_eq!(found.len(), 1, "{line}");
+        assert_eq!(found[0].engine_type, EngineType::Dgpp, "{line}");
+        std::iter::once(&found[0].endpoint)
+            .chain(&found[0].fallback_endpoints)
+            .cloned()
+            .collect()
+    }
+
+    /// `--port` is the one port probed, `--config` beside it or not. Without
+    /// it, a `--config` launch is tried on the ports DGPP's own files set
+    /// and its default, any other on the default alone; a port that does not
+    /// parse is none.
     #[test]
-    fn dgpp_process_detection_reads_config_overrides_and_skips_peer_ranks() {
-        let config_json = r#"{
-            "model": "example-org/example-model",
-            "http": { "bind_host": "0.0.0.0", "port": 8000 },
-            "ports": { "http": 18080 },
-            "engine": { "model_alias": "example-alias" }
-        }"#;
-
-        let rank0 = to_args(&[
-            "/home/user/dgpp/build-release/dgpp-serve",
-            "--config",
-            "/tmp/cluster.resolved.json",
-            "--rank",
-            "0",
-        ]);
-        let launch = dgpp_launch(
-            &[
-                "/home/user/dgpp/build-release/dgpp-serve",
-                "--config",
-                "/tmp/cluster.resolved.json",
-                "--rank",
-                "0",
-            ],
-            |_| Some(config_json.to_string()),
-        )
-        .unwrap();
-        assert!(launch.serves_http());
-        assert_eq!(
-            launch.endpoints(),
-            ("http://localhost:8000".to_string(), Vec::new())
-        );
-        assert_eq!(launch.served_model().as_deref(), Some("example-alias"));
-        assert_eq!(
-            launch.hf_repo().as_deref(),
-            Some("example-org/example-model")
-        );
-        assert_eq!(engine_of_process(&rank0), Some(EngineType::Dgpp));
-
-        // When --config is present but unreadable (e.g. systemd ProtectHome=true),
-        // fall back across DGPP's cluster/env/binary default ports.
-        let unreadable_config = dgpp_launch(
-            &[
-                "dgpp-serve",
-                "--config",
-                "/home/user/dgpp/cluster.resolved.json",
-                "--rank",
-                "0",
-            ],
-            |_| None,
-        )
-        .unwrap();
-        assert_eq!(
-            unreadable_config.endpoints(),
+    fn a_dgpp_server_is_probed_on_the_ports_its_launch_leaves_open() {
+        let localhost = |ports: &[u16]| -> Vec<String> {
+            ports
+                .iter()
+                .map(|port| format!("http://localhost:{port}"))
+                .collect()
+        };
+        for (line, ports) in [
+            ("dgpp-serve --model org/m", &[8080][..]),
+            ("dgpp-serve --model org/m --port 9000", &[9000]),
+            ("dgpp-serve --port=9000 --port 9001", &[9001]),
             (
-                "http://localhost:8000".to_string(),
-                vec![
-                    "http://localhost:18080".to_string(),
-                    "http://localhost:8080".to_string(),
-                ]
-            )
-        );
+                "/opt/dgpp/build-release/dgpp-serve --config c.json --rank 0",
+                &[8000, 18080, 8080],
+            ),
+            ("dgpp-serve --config=c.json", &[8000, 18080, 8080]),
+            ("dgpp-serve --config c.json --port 9000", &[9000]),
+            ("dgpp-serve --port 9000 --config c.json", &[9000]),
+            ("dgpp-serve --port eighty", &[8080]),
+            ("dgpp-serve --port 65536", &[8080]),
+            ("dgpp-serve --config c.json --port -1", &[8000, 18080, 8080]),
+            ("sudo -u llm dgpp-serve --port 9000", &[9000]),
+        ] {
+            assert_eq!(dgpp_endpoints(line), localhost(ports), "{line}");
+        }
+        assert_eq!(default_port(&EngineType::Dgpp), 8080);
+    }
 
-        // CLI --port and --model-alias override --config.
-        let override_launch = dgpp_launch(
-            &[
-                "dgpp-serve",
-                "--config",
-                "/tmp/cluster.resolved.json",
-                "--port=9090",
-                "--model-alias",
-                "custom-alias",
-            ],
-            |_| Some(config_json.to_string()),
-        )
-        .unwrap();
-        assert_eq!(
-            override_launch.endpoints(),
-            ("http://localhost:9090".to_string(), Vec::new())
-        );
-        assert_eq!(
-            override_launch.served_model().as_deref(),
-            Some("custom-alias")
-        );
+    /// Peer ranks and `--memory-plan` runs serve no HTTP API, and `--port 0`
+    /// is a port no command line shows: none is a candidate.
+    #[test]
+    fn a_dgpp_process_serving_no_http_on_a_known_port_is_no_candidate() {
+        for line in [
+            "dgpp-serve --config c.json --rank 1",
+            "dgpp-serve --rank=3 --port 9000",
+            "sudo dgpp-serve --config c.json --rank 1",
+            "dgpp-serve --model org/m --memory-plan",
+            "dgpp-serve --memory-plan --port 9000",
+            "dgpp-serve --port 0",
+            "dgpp-serve --config c.json --port=0",
+        ] {
+            assert_eq!(engine_of_process(&argv(line)), Some(EngineType::Dgpp));
+            assert!(
+                scan_argvs(&[(100, Some(1), argv(line))], unreadable).is_empty(),
+                "{line}"
+            );
+        }
+    }
 
-        // Peer rank (> 0) and --memory-plan do not serve HTTP.
-        let rank1 = dgpp_launch(
-            &[
-                "dgpp-serve",
-                "--config",
-                "/tmp/cluster.resolved.json",
-                "--rank",
-                "1",
-            ],
-            |_| Some(config_json.to_string()),
-        )
-        .unwrap();
-        assert!(!rank1.serves_http());
-
-        let memory_plan = dgpp_launch(
-            &["dgpp-serve", "--model", "org/model", "--memory-plan"],
-            |_| None,
-        )
-        .unwrap();
-        assert!(!memory_plan.serves_http());
-
-        // Without --port or --config, defaults to 8080 with cluster ports as fallbacks.
-        let default_launch =
-            dgpp_launch(&["dgpp-serve", "--model", "org/model"], |_| None).unwrap();
-        assert_eq!(
-            default_launch.endpoints(),
+    /// Its alias names the model, else `--model`, else the checkpoint
+    /// directory; the HF repo is `--model`'s, or a hub-cache checkpoint's.
+    /// A `--config` launch that gives neither names none.
+    #[test]
+    fn a_dgpp_launch_names_its_model_and_repo() {
+        for (line, model, repo) in [
+            ("dgpp-serve --model org/m", Some("org/m"), Some("org/m")),
             (
-                "http://localhost:8080".to_string(),
-                vec![
-                    "http://localhost:8000".to_string(),
-                    "http://localhost:18080".to_string(),
-                ]
-            )
-        );
-        assert_eq!(default_launch.served_model().as_deref(), Some("org/model"));
-        assert_eq!(default_launch.hf_repo().as_deref(), Some("org/model"));
+                "dgpp-serve --model org/m --model-alias qwen",
+                Some("qwen"),
+                Some("org/m"),
+            ),
+            ("dgpp-serve --checkpoint-dir /srv/qwen/", Some("qwen"), None),
+            ("dgpp-serve --config org/m", None, None),
+            ("dgpp-serve --model org/m --rank 1", None, None),
+        ] {
+            let model_of = parse_model_for(&EngineType::Dgpp, line);
+            assert_eq!(model_of.as_deref(), model, "{line}");
+            let repo_of = parse_repo_for(&EngineType::Dgpp, line);
+            assert_eq!(repo_of.as_deref(), repo, "{line}");
+        }
     }
 
     #[test]
