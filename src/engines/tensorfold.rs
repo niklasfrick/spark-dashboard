@@ -34,7 +34,7 @@
 //! since falling at the reload it would read as a restart.
 
 use super::common::{
-    spec_acceptance_rate, spec_live_acceptance_rate, warmup_skip_from_env, EngineHttp,
+    error_chain, spec_acceptance_rate, spec_live_acceptance_rate, warmup_skip_from_env, EngineHttp,
 };
 use super::finished_rates::{Finished, FinishedRates};
 use super::histogram::{goodput_pct, mean_ms, percentiles_ms, wire_buckets};
@@ -652,7 +652,7 @@ impl EngineAdapter for TensorFoldAdapter {
                 let status = response.status().as_u16();
                 health_status(status, &response.text().await.unwrap_or_default())
             }
-            Err(e) => EngineStatus::Error(e.to_string()),
+            Err(e) => EngineStatus::Error(error_chain(&e)),
         }
     }
 
@@ -661,8 +661,7 @@ impl EngineAdapter for TensorFoldAdapter {
     }
 
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
-        let response = self.http.get(METRICS_PATH).send().await.ok()?;
-        let status = response.status().as_u16();
+        let (status, body) = self.http.scrape(METRICS_PATH, retained).await?;
         // 2xx is read, 401/403 a key the dashboard lacks or that may not
         // read metrics. Any other answer says nothing.
         if matches!(status, 200..=299 | 401 | 403) {
@@ -679,7 +678,7 @@ impl EngineAdapter for TensorFoldAdapter {
         if !(200..=299).contains(&status) {
             return None;
         }
-        let raw = parse_prometheus_text(&response.text().await.ok()?)?;
+        let raw = parse_prometheus_text(&body)?;
         Some(self.read(&raw, Instant::now(), retained).await)
     }
 }

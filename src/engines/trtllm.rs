@@ -480,8 +480,7 @@ impl EngineAdapter for TrtllmAdapter {
     }
 
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
-        let response = self.http.get(METRICS_PATH).send().await.ok()?;
-        let status = response.status().as_u16();
+        let (status, body) = self.http.scrape(METRICS_PATH, retained).await?;
         // 2xx is on, 404 the route not mounted (metrics off), 401/403 an
         // operator's middleware refusing the dashboard's key. Any other
         // answer says nothing.
@@ -500,7 +499,7 @@ impl EngineAdapter for TrtllmAdapter {
         if !(200..=299).contains(&status) {
             return None;
         }
-        let raw = parse_trtllm(&response.text().await.ok()?)?;
+        let raw = parse_trtllm(&body)?;
         Some(self.read(&raw, Instant::now(), retained).await)
     }
 }

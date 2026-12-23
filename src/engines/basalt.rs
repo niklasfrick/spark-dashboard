@@ -26,8 +26,8 @@
 //! `/status` or the logs, which carry prompts and answers.
 
 use super::common::{
-    live_count, spec_acceptance_rate, spec_live_acceptance_rate, spec_mean_acceptance_length,
-    warmup_skip_from_env, CounterRate, EngineHttp,
+    error_chain, live_count, spec_acceptance_rate, spec_live_acceptance_rate,
+    spec_mean_acceptance_length, warmup_skip_from_env, CounterRate, EngineHttp,
 };
 use super::histogram::{goodput_pct, mean_ms, percentiles_ms, wire_buckets};
 use super::model_info::ModelResolver;
@@ -583,7 +583,7 @@ impl EngineAdapter for BasaltAdapter {
             }
             Ok(r) if r.status().as_u16() == 503 => EngineStatus::Loading,
             Ok(r) => EngineStatus::Error(format!("HTTP {}", r.status())),
-            Err(e) => EngineStatus::Error(e.to_string()),
+            Err(e) => EngineStatus::Error(error_chain(&e)),
         }
     }
 
@@ -606,13 +606,12 @@ impl EngineAdapter for BasaltAdapter {
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
         // The stats document names the model the server shows; the scrape
         // is asked for that model's series alone.
-        let response = self.http.get("/metrics").send().await.ok()?;
-        let status = response.status();
-        self.latch(status.as_u16());
-        if !status.is_success() {
+        let (status, body) = self.http.scrape("/metrics", retained).await?;
+        self.latch(status);
+        if !(200..300).contains(&status) {
             return None;
         }
-        let stats: Value = serde_json::from_str(&response.text().await.ok()?).ok()?;
+        let stats: Value = serde_json::from_str(&body).ok()?;
         let model = stats
             .pointer("/engine/model")
             .and_then(Value::as_str)
@@ -628,11 +627,11 @@ impl EngineAdapter for BasaltAdapter {
             *self.rates.lock().await = LiveRates::default();
             return None;
         }
-        let response = self.http.get(&prometheus_path(model)).send().await.ok()?;
-        if !response.status().is_success() {
+        let (status, body) = self.http.scrape(&prometheus_path(model), retained).await?;
+        if !(200..300).contains(&status) {
             return None;
         }
-        let mut raw = parse_basalt(&response.text().await.ok()?)?;
+        let mut raw = parse_basalt(&body)?;
         fold_request_total(&mut raw, &stats);
         if let Some(moe) = mixture_of_experts(&raw) {
             self.mixture_of_experts.store(moe, Ordering::Relaxed);

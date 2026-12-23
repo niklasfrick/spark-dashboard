@@ -98,15 +98,10 @@ impl EngineAdapter for VllmAdapter {
     }
 
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
-        let body = self
-            .http
-            .get("/metrics")
-            .send()
-            .await
-            .ok()?
-            .text()
-            .await
-            .ok()?;
+        let (status, body) = self.http.scrape("/metrics", retained).await?;
+        if !(200..300).contains(&status) {
+            return None;
+        }
 
         let raw = parse_prometheus_text(&body)?;
 

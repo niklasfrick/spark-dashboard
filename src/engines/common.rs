@@ -3,6 +3,7 @@
 //! rates, and the speculative-decoding acceptance figures it derives from
 //! drafted- and accepted-token counters (vLLM's, llama.cpp's).
 
+use super::retention::RetentionScope;
 use super::EngineStatus;
 use std::time::{Duration, Instant};
 
@@ -76,9 +77,44 @@ impl EngineHttp {
         match result {
             Ok(r) if r.status().is_success() => EngineStatus::Running,
             Ok(r) => EngineStatus::Error(format!("HTTP {}", r.status())),
-            Err(e) => EngineStatus::Error(e.to_string()),
+            Err(e) => EngineStatus::Error(error_chain(&e)),
         }
     }
+
+    /// Scrape `path`: the `(status, body)` it answered with, or `None` when no
+    /// whole answer came. Any failure, a non-2xx status included, is noted on
+    /// `retained` for the poll to log.
+    pub(crate) async fn scrape(
+        &self,
+        path: &str,
+        retained: &RetentionScope,
+    ) -> Option<(u16, String)> {
+        let answer = async {
+            let response = self.get(path).send().await?;
+            Ok::<_, reqwest::Error>((response.status(), response.text().await?))
+        };
+        match answer.await {
+            Ok((status, body)) => {
+                if !status.is_success() {
+                    retained.note_failed_scrape(format!("{path} answered HTTP {status}"));
+                }
+                Some((status.as_u16(), body))
+            }
+            Err(e) => {
+                retained.note_failed_scrape(error_chain(&e));
+                None
+            }
+        }
+    }
+}
+
+/// `error` with its causes: reqwest's own message only says that a request
+/// failed, not that it timed out or was refused.
+pub(crate) fn error_chain(error: &dyn std::error::Error) -> String {
+    std::iter::successors(Some(error), |e| e.source())
+        .map(|e| e.to_string())
+        .collect::<Vec<_>>()
+        .join(": ")
 }
 
 /// A token counter's rate between polls, in tokens/s.
@@ -174,6 +210,32 @@ pub(crate) fn spec_live_acceptance_rate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_failed_scrape_names_its_cause() {
+        use tokio::io::AsyncWriteExt;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let http = EngineHttp::new(reqwest::Client::new(), url, None);
+        let retained = RetentionScope::detached();
+
+        // A body cut short.
+        let serve = async {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let head = b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nx";
+            sock.write_all(head).await.unwrap();
+        };
+        let (answer, ()) = tokio::join!(http.scrape("/metrics", &retained), serve);
+        assert_eq!(answer, None);
+        assert!(retained.take_failed_scrape().is_some());
+
+        // Nobody listening: the cause, not only that sending failed.
+        drop(listener);
+        assert_eq!(http.scrape("/metrics", &retained).await, None);
+        let reason = retained.take_failed_scrape().unwrap();
+        assert!(reason.contains("refused"), "{reason}");
+    }
 
     #[test]
     fn the_live_count_adds_the_requests_in_flight_and_never_goes_back() {
