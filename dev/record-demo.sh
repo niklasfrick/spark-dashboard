@@ -89,8 +89,8 @@ step "Starting the demo server on ${URL}"
 "${CARGO_TARGET_DIR:-$ROOT/target}/release/spark-dashboard" --demo --bind 127.0.0.1 --port "$PORT" \
   --state-dir "$work_dir/state" >"$work_dir/server.log" 2>&1 &
 server_pid=$!
-# The recorder starts capturing a fixed time after this, so the charts (about
-# a minute of history) open on real waveforms and every run frames the same data.
+# The recorder starts capturing a fixed time after this, so the charts open on
+# well-developed waveforms and every run frames the same data.
 server_started="$(date +%s)"
 info "pid ${server_pid}, log ${work_dir}/server.log"
 
@@ -106,7 +106,7 @@ info "healthy"
 
 # ── Record ───────────────────────────────────────────────────────────────────
 # The recorder only starts capturing once the page has loaded, the avatars and
-# fonts are in and the server has been up for 70 s — the clip opens on scene 1.
+# fonts are in and the server has been up for 100 s — the clip opens on scene 1.
 step "Recording (about two minutes)"
 SPARK_DEMO_SERVER_START="$server_started" node "$ROOT/frontend/scripts/record-demo.mjs" "${URL}/" "$work_dir/out" ||
   { tail -n 40 "$work_dir/server.log" >&2; die "the recorder failed."; }
