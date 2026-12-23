@@ -162,10 +162,11 @@ It never reads `/api/state/stream` (one of eight server-wide slots), `/api/monit
 | --- | --- | --- |
 | `tokens_per_sec` | per-poll rate of `basalt_generation_tokens_total` plus the running requests' `/slots` `generated` | derived |
 | `prompt_tokens_per_sec` | stats `live.prefill_tok_s_mean`, Basalt's own read rate, at a poll where it moved since the last poll, which saw it too: a read reported in between. While a read runs that has not reported, none; with no read running, 0. A figure that has not moved may be the read before's, so it is never shown. The prompt counter is no rate: it moves when a request finishes, by its whole prompt (measured: 37,849 tok/s from it at a read's end, against reads of 5,120 to 8,095 tok/s) | native |
-| `avg_tokens_per_sec`, `avg_prompt_tokens_per_sec` | the mean of the per-poll rates above zero since the model's retention began. For the prompt rate that is one sample per poll a read reported at: about one per read, more for a long read that reports as it goes | derived |
+| `avg_tokens_per_sec` | the tokens of finished requests over the time they decoded (`basalt_decode_seconds_total`), on every route; time that requests shared counts once (`finished_rates.rs`). It moves when a request finishes. The per-poll rates are no samples for it: a request starts and ends partway through a poll, which made their mean read 5 to 16% low. Nor is `basalt_engine_decode_tokens_total` over `_busy_seconds_total`: those leave out each solo request's first window, drafting and writes | derived |
+| `avg_prompt_tokens_per_sec` | the mean of the per-poll prompt rates above zero since the model's retention began: one sample per poll a read reported at, so about one per read, more for a long read that reports as it goes | derived |
 | `total_generation_tokens`, `total_prompt_tokens` | the token counters, retained | native |
 | `active_requests`, `queued_requests` | `basalt_requests_running`, `basalt_requests_waiting` | native |
-| `total_requests` | `basalt_requests_finished_total`, every finish reason summed, retained. Raw completions (`/v1/completions`, Kobold's `/api/v1/generate` and `/api/extra/generate/stream`) reach neither this total nor the latency histograms: `Service.run_raw` records neither (`service.py:2373`). Warmup counts requests by the stats `totals.requests`, which holds them (`service.py:2569`) | native |
+| `total_requests` | stats `totals.requests`, retained: every request finished on any route. `basalt_requests_finished_total` is not used, since raw completions never reach it ([below](#raw-completions-have-no-latencies)). Warmup counts requests by the same total | native |
 | `request_slots` | stats `live.slots.total` | native |
 | `prefix_cache_queries_total` | `basalt_prefix_cache_query_tokens_total` | native |
 | `prefix_cache_hit_rate` | hit tokens / query tokens | derived |
@@ -183,6 +184,17 @@ It never reads `/api/state/stream` (one of eight server-wide slots), `/api/monit
 | `expert_host_ram_mib` | stats `engine.ram_experts_mib`; none when absent (the scrape's `basalt_ram_part_bytes{part="experts"}` reads 0 then, `engine/console.py:381`) | native |
 
 Not reported: batch size (no tokens-per-step counter), preemptions and swapped requests (stats-only, after the first request, some models only), queue time (TTFT includes it, nothing times it apart), KV cache use, and inter-token latency. Expert placement is declared only once a scrape of the served model serving shows routed experts (`basalt_experts`, read while `basalt_model_state` is idle, reading or generating); a dense model's Experts panel says "not reported". The GPU cache and the host-RAM copy are shown side by side, never summed.
+
+### Raw completions have no latencies
+
+`/v1/completions` and Kobold's `/api/v1/generate` and `/api/extra/generate/stream` run through `Service.run_raw` (`service.py:2373`). It adds the request to `totals` as the chat path does, but never calls `PromStats.record`, the only place that fills `basalt_requests_finished_total` and the three latency histograms. `/v1/chat/completions`, `/v1/responses` and `/v1/messages` go through `Service.run`, which does. The same holds on upstream `main` at `ae0c8f704`. Measured there, one chat request and one completion left `totals.requests` at 2 and each histogram at 1.
+
+| Request | Tokens and average rate | Request total | TTFT, E2E, TPOT and goodput |
+| --- | --- | --- | --- |
+| chat, responses, messages | yes | yes | yes |
+| raw completions | yes | yes | no |
+
+The dashboard does not fill the gap from `requests[]`: that list holds the newest 12 requests, rounds durations to 0.1 s, and times TTFT without the queue. The Latency and SLO Goodput panels say how many requests their figures cover instead ("5 of 7 timed").
 
 ## Fixtures
 

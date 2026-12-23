@@ -1382,6 +1382,24 @@ describe('a tile whose metric group is not reported', () => {
     expect(within(tile(experts, 'Host RAM')).getByText('17.5')).toBeInTheDocument()
   })
 
+  it('says how many of a Basalt engine\'s requests its latencies cover, once some are left out', async () => {
+    const basalt = (total: number, timed: number) => ({
+      ...declaring(ALPHA, BASALT_GROUPS, {
+        total_requests: total,
+        e2e_buckets: [{ le_seconds: Number.MAX_VALUE, cumulative_count: timed }],
+      }),
+      engine_type: 'Basalt' as const,
+    })
+    await showEngine(basalt(5, 5))
+    expect(screen.queryByText(/\d timed/)).not.toBeInTheDocument()
+
+    // Two raw completions: counted, and in no latency histogram.
+    receive(makeSnapshot(2000, [basalt(7, 5)]))
+    for (const panel of ['Latency', 'SLO Goodput']) {
+      expect(within(region(panel)).getByText('5 of 7 timed')).toBeInTheDocument()
+    }
+  })
+
   it('says which tiles a TensorRT-LLM 1.3 engine does not report, and shows the rest', async () => {
     const trtllm = {
       ...declaring(ALPHA, TENSORRT_LLM_1_3_GROUPS, { request_slots: 8 }),

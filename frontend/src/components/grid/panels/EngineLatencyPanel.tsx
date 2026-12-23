@@ -17,6 +17,7 @@ import { reportedLines } from './reportedLines'
 import { EnginePanelBody } from './EnginePanelBody'
 import { engineIdentity } from './engineLabel'
 import { EnginePanelNotice } from './PanelNotice'
+import { TimedRequestsNote } from './TimedRequestsNote'
 import { useEnginePanel } from './useEnginePanel'
 import type { PanelContentProps } from '../panelRegistry'
 
@@ -91,7 +92,14 @@ export function EngineLatencyPanel({ panel }: PanelContentProps) {
   return (
     <EnginePanelBody
       identity={engineIdentity(resolution)}
-      actions={<LatencyModeControl mode={mode} onModeChange={setMode} />}
+      actions={
+        <>
+          <TimedRequestsNote
+            engine={resolution.status === 'resolved' ? resolution.engine : null}
+          />
+          <LatencyModeControl mode={mode} onModeChange={setMode} />
+        </>
+      }
       // Six tiles, two to a row.
       tileRows={3}
       tiles={

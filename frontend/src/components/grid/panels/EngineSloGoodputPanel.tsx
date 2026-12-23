@@ -9,6 +9,7 @@ import { combinedGoodput, formatSloThreshold, recomputeGoodputPct } from '@/lib/
 import { EnginePanelBody } from './EnginePanelBody'
 import { engineIdentity } from './engineLabel'
 import { EnginePanelNotice, PanelNotice } from './PanelNotice'
+import { TimedRequestsNote } from './TimedRequestsNote'
 import { useEnginePanel } from './useEnginePanel'
 import type { PanelContentProps } from '../panelRegistry'
 
@@ -87,13 +88,16 @@ export function EngineSloGoodputPanel({ panel }: PanelContentProps) {
     <EnginePanelBody
       identity={engineIdentity(resolution)}
       actions={
-        <SloSettingsControl
-          thresholds={thresholds}
-          isCustomized={isCustomized}
-          disabled={engine === null || engine.model === null}
-          onChange={setThresholds}
-          onReset={reset}
-        />
+        <>
+          <TimedRequestsNote engine={engine} />
+          <SloSettingsControl
+            thresholds={thresholds}
+            isCustomized={isCustomized}
+            disabled={engine === null || engine.model === null}
+            onChange={setThresholds}
+            onReset={reset}
+          />
+        </>
       }
       // Two rows of objectives under a headline that is half again as tall.
       tileRows={3.5}
