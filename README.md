@@ -140,8 +140,11 @@ page is whatever set of panels you choose to put on it.
   a phone, derived from your desktop arrangement rather than authored twice
 - **Saved on the server**, shared by everyone who opens the instance, and
   outliving restarts, upgrades and container replacement
-- 15-minute rolling history with circular buffers, arc gauges, time-series
-  charts, per-core heatmap
+- **Figures that outlast a restart** — token and request totals, averages,
+  latencies and goodput are kept per model across engine and dashboard
+  restarts, until you reset them. See [Per-model retention](#per-model-retention)
+- 15-minute rolling history, kept by the server so a page opens with its charts
+  filled; line charts that scroll between samples, arc gauges, per-core heatmap
 - Connection status badge, staleness detection, auto-reconnect
 
 Every panel the palette offers:
@@ -703,7 +706,8 @@ the dashboard returns, as long as the engine did not restart in between. Each
 engine in the metrics snapshot carries `retained_since`, the moment its
 model's figures began.
 
-One model's figures are reset with:
+The **Requests** panel shows since when its model's figures count (*Since …*);
+click it to reset them. The same reset over HTTP:
 
 ```
 DELETE /api/retention?engine_type=<type>&endpoint=<url>&model=<name>
