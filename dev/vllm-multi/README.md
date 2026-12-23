@@ -19,8 +19,8 @@ Dashboard integration: the three vLLM containers are published on
 `:8001`, `:8002`, `:8003` so the dashboard's Docker detector sees each as
 a separate engine. Client-facing traffic goes through the proxy on `:8000`.
 
-Sum of GPU memory reservations = 0.75 of the GPU-visible pool, leaving
-~30 GB for the host OS, CPU workloads, and the dashboard itself on the
+Sum of GPU memory reservations = 0.53 of the GPU-visible pool, leaving
+~55 GB for the host OS, CPU workloads, and the dashboard itself on the
 Spark's ~120 GB GPU-addressable slice.
 
 All three models are open-weight and pullable without auth. Putting
