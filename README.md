@@ -471,7 +471,12 @@ inter-token latency, KV cache use and preemptions read "not reported". Basalt
 adds a request's tokens to its counters only when it finishes, so while
 requests run the live decode rate adds what they have generated so far, from
 `/slots`; the live prefill rate is Basalt's own read rate, shown at the poll
-after a read reports it, and never the read before's. Serving a mixture-of-experts model, it also fills the Experts
+after a read reports it, and never the read before's. The average decode rate
+is the tokens of finished requests over the time they decoded, so it moves as
+each one finishes. Basalt does not time raw completions (`/v1/completions` and
+its KoboldCpp routes): they count in the tokens, the average and the request
+total, but not in the latencies or SLO goodput, whose panels then say how many
+requests they cover. Serving a mixture-of-experts model, it also fills the Experts
 panel: how many of the routed experts its GPU expert cache holds, the GPU
 memory that cache takes, and the host RAM their copy takes. On a GB10 both come
 out of the one unified memory pool; the panel shows them side by side and never

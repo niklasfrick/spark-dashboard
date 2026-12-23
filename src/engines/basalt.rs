@@ -20,15 +20,18 @@
 //! that model's Prometheus text (`?model=`), and — only while a request
 //! runs — `/slots`: Basalt adds a request's tokens to its counters when the
 //! request finishes, so the generation rate of a running request comes from
-//! the slots' own counts, as on llama.cpp. The prompt rate is Basalt's own
-//! read rate (`read_rate`). The adapter never reads `/api/state/stream` (it
-//! takes one of eight server-wide stream slots), nor `/api/monitor`,
-//! `/status` or the logs, which carry prompts and answers.
+//! the slots' own counts, as on llama.cpp. The mean generation rate is
+//! taken as requests finish, over the seconds Basalt says they decoded. The
+//! prompt rate is Basalt's own read rate (`read_rate`). The adapter never
+//! reads `/api/state/stream` (it takes one of eight server-wide stream
+//! slots), nor `/api/monitor`, `/status` or the logs, which carry prompts
+//! and answers.
 
 use super::common::{
     error_chain, live_count, spec_acceptance_rate, spec_live_acceptance_rate,
     spec_mean_acceptance_length, warmup_skip_from_env, CounterRate, EngineHttp,
 };
+use super::finished_rates::{Finished, FinishedRates, TokenRates};
 use super::histogram::{goodput_pct, mean_ms, percentiles_ms, wire_buckets};
 use super::model_info::ModelResolver;
 use super::prometheus::{parse_prometheus_text, ParsedMetrics};
@@ -48,13 +51,12 @@ use tokio::sync::Mutex;
 /// The port `basalt serve` listens on without `--port` (`serve/config.py`).
 pub const DEFAULT_PORT: u16 = 8080;
 
-/// Finished requests, by finish reason: the request total, and the requests
-/// the latency histograms hold. Raw completions (`/v1/completions` and
-/// Kobold's routes) reach neither; `REQUESTS` counts them.
-const FINISHED: &str = "basalt_requests_finished_total";
-/// Requests finished on every route, raw completions included: the stats
-/// document's `totals.requests`, folded into the scrape's counters under
-/// this name as `DRAFT_ROUNDS` is. Warmup progress is measured on it.
+/// Requests finished on every route: the stats document's
+/// `totals.requests`, folded into the scrape's counters under this name as
+/// `DRAFT_ROUNDS` is. It is the request total, and warmup progress is
+/// measured on it. The scrape's own `basalt_requests_finished_total` and its
+/// latency histograms leave out the raw completions (`/v1/completions` and
+/// Kobold's routes).
 const REQUESTS: &str = "basalt:requests_total";
 /// Prompt tokens of finished requests, those read from the prefix cache
 /// included.
@@ -63,6 +65,9 @@ const PROMPT_TOKENS: &str = "basalt_prompt_tokens_total";
 const PROMPT_SECONDS: &str = "basalt_prompt_seconds_total";
 /// Output tokens of finished requests.
 const GENERATION_TOKENS: &str = "basalt_generation_tokens_total";
+/// The seconds finished requests spent decoding, each request's own: two
+/// that ran side by side count twice.
+const DECODE_SECONDS: &str = "basalt_decode_seconds_total";
 const PREFIX_HIT_TOKENS: &str = "basalt_prefix_cache_hit_tokens_total";
 const PREFIX_QUERY_TOKENS: &str = "basalt_prefix_cache_query_tokens_total";
 /// Draft tokens proposed and accepted at each draft position, since the
@@ -277,6 +282,8 @@ struct LiveRates {
     read_rate: Option<f64>,
     /// The `(accepted, draft)` token counters of the last scrape.
     spec: Option<(f64, f64)>,
+    /// What the mean generation rate is taken from.
+    finished: FinishedRates,
 }
 
 impl LiveRates {
@@ -308,6 +315,24 @@ impl LiveRates {
         let spec_live = spec_live_acceptance_rate(self.spec, spec);
         self.spec = spec;
         (tokens_per_sec, prompt_tokens_per_sec, spec_live)
+    }
+
+    /// The generation tokens this poll saw finish, over the time their
+    /// requests decoded: its part in the mean rate. The live rate is no
+    /// sample for the mean, since a request starts and ends partway through
+    /// a poll, and that poll's rate counts its idle part too.
+    fn finished(&mut self, raw: &ParsedMetrics, now: Instant) -> TokenRates {
+        let counter = |name: &str| raw.counters.get(name).copied().unwrap_or(0.0);
+        let finished = Finished {
+            generation: counter(GENERATION_TOKENS),
+            prompt: 0.0,
+            service_seconds: counter(DECODE_SECONDS),
+            requests: counter(REQUESTS),
+        };
+        // Basalt counts a request and its tokens at once, and the request
+        // total is read first: a request without tokens here has none.
+        self.finished.skip_tokenless(finished);
+        self.finished.observe(finished, None, now)
     }
 
     /// This poll's prompt rate: Basalt's read rate where it moved between
@@ -394,7 +419,7 @@ fn engine_metrics(
         total_generation_tokens: counter(GENERATION_TOKENS).map(count),
         active_requests: gauge(RUNNING),
         queued_requests: gauge(WAITING),
-        total_requests: counter(FINISHED).map(count),
+        total_requests: counter(REQUESTS).map(count),
         prefix_cache_hit_rate,
         prefix_cache_queries_total: prefix_queries.map(count),
         spec_decode_draft_tokens_total: spec_draft.map(count),
@@ -652,13 +677,17 @@ impl EngineAdapter for BasaltAdapter {
         } else {
             None
         };
-        let (tokens_per_sec, prompt_tokens_per_sec, spec_live) =
-            self.rates
-                .lock()
-                .await
-                .observe(&raw, in_flight, read_rate(&stats), Instant::now());
+        let now = Instant::now();
+        let ((tokens_per_sec, prompt_tokens_per_sec, spec_live), finished) = {
+            let mut rates = self.rates.lock().await;
+            (
+                rates.observe(&raw, in_flight, read_rate(&stats), now),
+                rates.finished(&raw, now),
+            )
+        };
+        retained.mean_rates_over(finished.serving_seconds, finished.mean_generation, None);
         let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) =
-            retained.mean_rates(tokens_per_sec, prompt_tokens_per_sec);
+            retained.mean_rates(None, prompt_tokens_per_sec);
 
         Some(engine_metrics(
             &folded.adjusted,
@@ -699,9 +728,11 @@ mod tests {
     /// The scrape path of the captured server's model.
     const SCRAPE: &str = "/metrics?format=prometheus&model=qwen4-35b-a3b";
 
-    fn metrics_of(body: &str) -> EngineMetrics {
+    fn metrics_of(body: &str, stats: &str) -> EngineMetrics {
+        let mut parsed = parse_basalt(body).expect("a Basalt scrape");
+        fold_request_total(&mut parsed, &serde_json::from_str(stats).unwrap());
         engine_metrics(
-            &parse_basalt(body).expect("a Basalt scrape"),
+            &parsed,
             StatsFacts::default(),
             RateInputs::default(),
             Warmup::Over,
@@ -752,10 +783,9 @@ mod tests {
 
     #[test]
     fn the_generating_scrape_maps_onto_the_fields_basalt_reports() {
-        let m = metrics_of(GENERATING);
+        let m = metrics_of(GENERATING, STATS_GENERATING);
         assert_eq!(m.active_requests, Some(2));
         assert_eq!(m.queued_requests, Some(0));
-        // 115 stopped, 47 at their length, one cancelled, one failed.
         assert_eq!(m.total_requests, Some(164));
         assert_eq!(m.total_prompt_tokens, Some(5_666_518));
         assert_eq!(m.total_generation_tokens, Some(156_117));
@@ -808,7 +838,7 @@ mod tests {
 
     #[test]
     fn the_idle_scrape_has_nothing_running() {
-        let m = metrics_of(IDLE);
+        let m = metrics_of(IDLE, STATS_IDLE);
         assert_eq!(m.active_requests, Some(0));
         assert_eq!(m.queued_requests, Some(0));
         assert_eq!(m.total_requests, Some(163));
@@ -1248,6 +1278,87 @@ mod tests {
         requests.store(165, Ordering::SeqCst);
         let m = adapter.get_metrics(&retained).await.unwrap();
         assert!(!m.warming_up);
+    }
+
+    /// One raw completion of 791 tokens, decoded in 10 s. The mean rate is
+    /// its tokens over those seconds, whatever the polls beside it read
+    /// while it ran, and the request total counts it. Basalt puts no raw
+    /// completion in its latency histograms, so the latencies stay empty.
+    #[tokio::test]
+    async fn a_raw_completion_counts_in_the_mean_rate_and_the_request_total() {
+        const TOKENS: &str = r#"basalt_generation_tokens_total{model_name="qwen4-35b-a3b"} "#;
+        const SECONDS: &str = r#"basalt_decode_seconds_total{model_name="qwen4-35b-a3b"} "#;
+        let after = GENERATING
+            .replace(&format!("{TOKENS}156117"), &format!("{TOKENS}156908"))
+            .replace(
+                &format!("{SECONDS}1519.6765999999986"),
+                &format!("{SECONDS}1529.6765999999986"),
+            );
+        assert_ne!(after, GENERATING);
+        let finished = Arc::new(AtomicBool::new(false));
+        let done = finished.clone();
+        let server = TestServer::start(move |r| {
+            let done = done.load(Ordering::SeqCst);
+            match r.path.as_str() {
+                "/metrics" => {
+                    let mut stats: Value = serde_json::from_str(STATS_GENERATING).unwrap();
+                    stats["totals"]["requests"] = (164 + u64::from(done)).into();
+                    (200, stats.to_string())
+                }
+                SCRAPE if done => (200, after.clone()),
+                SCRAPE => (200, GENERATING.to_string()),
+                "/slots" => (200, SLOTS_GENERATING.to_string()),
+                _ => (404, String::new()),
+            }
+        })
+        .await;
+        let adapter = adapter(&server.url, None);
+        let retained = RetentionScope::detached();
+        for _ in 0..2 {
+            let m = adapter.get_metrics(&retained).await.unwrap();
+            assert_eq!(m.avg_tokens_per_sec, None);
+            assert_eq!(m.total_requests, Some(0));
+        }
+
+        finished.store(true, Ordering::SeqCst);
+        for _ in 0..2 {
+            let m = adapter.get_metrics(&retained).await.unwrap();
+            assert_close(m.avg_tokens_per_sec, 79.1);
+            assert_eq!(m.total_requests, Some(1));
+            assert_eq!(m.total_generation_tokens, Some(791));
+            assert_eq!((m.ttft_ms, m.e2e_latency_ms, m.tpot_ms), (None, None, None));
+        }
+    }
+
+    /// A request that ends before its first token counts in Basalt's request
+    /// total, and may add a moment of decoding. The next request's mean rate
+    /// is still its own: 791 tokens over its 10 s, also where the scrape
+    /// holds it a poll before the request total does.
+    #[test]
+    fn a_request_without_tokens_does_not_raise_the_next_ones_mean_rate() {
+        let idle = parse_basalt(GENERATING).unwrap();
+        let scrape = |requests: f64, tokens: f64, seconds: f64| {
+            let mut raw = idle.clone();
+            raw.counters.insert(REQUESTS.to_string(), requests);
+            raw.counters.insert(GENERATION_TOKENS.to_string(), tokens);
+            raw.counters.insert(DECODE_SECONDS.to_string(), seconds);
+            raw
+        };
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        for errored_seconds in [0.0, 0.02] {
+            let mut rates = LiveRates::default();
+            let mut mean = |raw: ParsedMetrics, s| rates.finished(&raw, at(s)).mean_generation;
+            let done = 100.0 + errored_seconds;
+            assert_eq!(mean(scrape(5.0, 1000.0, 100.0), 0), None);
+            assert_eq!(mean(scrape(6.0, 1000.0, done), 1), None);
+            assert_eq!(mean(scrape(6.0, 1000.0, done), 11), None);
+            assert_close(mean(scrape(7.0, 1791.0, done + 10.0), 12), 79.1);
+            assert_eq!(mean(scrape(8.0, 1791.0, done + 10.0), 13), None);
+            assert_eq!(mean(scrape(8.0, 1791.0, done + 10.0), 23), None);
+            assert_eq!(mean(scrape(8.0, 2582.0, done + 20.0), 24), None);
+            assert_close(mean(scrape(9.0, 2582.0, done + 20.0), 25), 79.1);
+        }
     }
 
     /// A server that swapped models shows the new one in its stats document

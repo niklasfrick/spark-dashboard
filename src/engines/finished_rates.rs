@@ -112,6 +112,20 @@ pub(super) struct FinishedRates {
 }
 
 impl FinishedRates {
+    /// Leaves out the requests that finished without a token, and their
+    /// seconds, so that the next finish is not read over them. Call it before
+    /// `observe`, and only for an engine whose scrape never holds a request
+    /// before its tokens: elsewhere those tokens may still come.
+    pub(super) fn skip_tokenless(&mut self, finished: Finished) {
+        if self
+            .finishes
+            .back()
+            .is_some_and(|last| last.tokens.generation == finished.generation)
+        {
+            self.ran = (finished.service_seconds, finished.requests);
+        }
+    }
+
     /// `busy`: whether requests run or wait, where the scrape can say.
     pub(super) fn observe(
         &mut self,
