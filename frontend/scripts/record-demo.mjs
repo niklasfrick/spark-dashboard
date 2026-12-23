@@ -16,9 +16,10 @@
 // scene 1, so page load, the avatar wait and the history filling up are never
 // in it: there is no pre-roll to trim.
 //
-// The charts span about a minute, so capture starts at a fixed 70 s after the
-// server did (SPARK_DEMO_SERVER_START, epoch seconds, set by the shell
-// script). Every run then opens on full waveforms of the same simulated data.
+// A chart's time axis spans the history it has, up to the panel's window
+// (5 minutes by default), so capture starts at a fixed 100 s after the server
+// did (SPARK_DEMO_SERVER_START, epoch seconds, set by the shell script). Every
+// run then opens on well-developed waveforms of the same simulated data.
 //
 // Uses only the `playwright` package the browser tests already install
 // (`npx playwright install chromium` once).
@@ -31,12 +32,12 @@ const [url = 'http://127.0.0.1:3001/', outDir = 'demo-out'] = process.argv.slice
 const WIDTH = 1280
 const HEIGHT = 800
 
-/** What the new page is renamed to in scene 3. */
+/** What the new page is called, typed into the dialog in scene 2. */
 const PAGE_NAME = 'Qwen3 serving'
-/** The panel scene 4 adds, drags and resizes, and scene 5 reconfigures. */
+/** The panel scene 3 adds, drags and resizes, and scene 4 reconfigures. */
 const ADDED_PANEL = 'GPU Memory'
 /** How long after the server started the capture begins. */
-const WARMUP_S = 70
+const WARMUP_S = 100
 /** Where the pointer waits while nothing is being done: the empty middle of
  *  the header, clear of every chart's hover tooltip. */
 const REST = { x: 700, y: 34 }
@@ -108,29 +109,22 @@ async function main() {
   log('scene 1: default page')
   await pause(9000)
 
-  // ── 2. A new page from the Legacy starting layout. ─────────────────────
+  // ── 2. A new, named page from the Standard starting layout. ────────────
   log('scene 2: new page from a starting layout')
-  await mouse.click(page.getByRole('button', { name: 'Pages', exact: true }))
-  await pause(700)
-  await mouse.click(page.getByRole('button', { name: 'Legacy layout' }))
-  await page.getByRole('link', { name: 'Legacy', exact: true }).and(page.locator('[aria-current="page"]')).waitFor()
-  await pause(1500)
-
-  // ── 3. Rename it. The menu stays open on the new page for exactly this. ─
-  log('scene 3: rename the page')
-  const nameField = page.getByRole('textbox', { name: 'Page name' })
-  await mouse.click(nameField)
-  await page.keyboard.press('ControlOrMeta+A')
-  await page.keyboard.type(PAGE_NAME, { delay: 70 })
-  await pause(400)
-  await page.keyboard.press('Enter')
-  await page.getByRole('link', { name: PAGE_NAME, exact: true }).waitFor()
-  await pause(600)
-  await page.keyboard.press('Escape')
+  await mouse.click(page.getByRole('button', { name: 'Add page', exact: true }))
+  const dialog = page.getByRole('dialog', { name: 'New page' })
+  // The name field has focus already, and Standard is preselected.
+  await dialog.waitFor()
   await pause(900)
+  await page.keyboard.type(PAGE_NAME, { delay: 70 })
+  await pause(600)
+  await mouse.click(dialog.getByRole('button', { name: 'Create page' }))
+  await page.getByRole('link', { name: PAGE_NAME, exact: true }).and(page.locator('[aria-current="page"]')).waitFor()
+  await mouse.moveTo(REST.x, REST.y)
+  await pause(2000)
 
-  // ── 4. Edit the layout: make room, add a panel, drag it, resize it. ────
-  log('scene 4: edit the layout')
+  // ── 3. Edit the layout: make room, add a panel, drag it, resize it. ────
+  log('scene 3: edit the layout')
   await mouse.click(page.getByRole('button', { name: 'Edit layout' }))
   await pause(700)
   // The starting layout fills the page, so three engine panels go first to
@@ -188,11 +182,12 @@ async function main() {
     throw new Error(`${ADDED_PANEL} did not end flush: x ${box.x}..${box.x + box.width}, SLO Goodput at ${stop.x}, grid at ${grid.x}`)
   }
 
-  // ── 5. The new panel's settings: a longer time window. ─────────────────
-  log('scene 5: panel settings')
+  // ── 4. The new panel's settings: a longer time window. ─────────────────
+  log('scene 4: panel settings')
   await mouse.click(page.getByRole('button', { name: `Configure ${ADDED_PANEL}`, exact: true }))
   await pause(600)
-  const windowSelect = page.getByRole('region', { name: 'Panel settings' }).getByRole('combobox', { name: 'Time window' })
+  const settings = page.getByRole('dialog', { name: `${ADDED_PANEL} settings` })
+  const windowSelect = settings.getByRole('combobox', { name: 'Time window' })
   // Beside the value rather than on it, so the new window stays readable.
   await mouse.moveToLocator(windowSelect, 0.9)
   await pause(300)
@@ -200,15 +195,15 @@ async function main() {
   // in the video; choose the option directly instead.
   await windowSelect.selectOption('15m')
   await pause(1000)
-  await mouse.click(page.getByRole('region', { name: 'Panel settings' }).getByRole('button', { name: 'Done' }))
+  await mouse.click(settings.getByRole('button', { name: 'Done' }))
   await pause(300)
   await mouse.click(page.getByRole('button', { name: 'Save layout' }))
   await page.getByRole('button', { name: 'Edit layout' }).waitFor()
   await mouse.moveTo(REST.x, REST.y)
   await pause(1300)
 
-  // ── 6. Back to the first page. ─────────────────────────────────────────
-  log('scene 6: back to the first page')
+  // ── 5. Back to the first page. ─────────────────────────────────────────
+  log('scene 5: back to the first page')
   await mouse.click(page.getByRole('link', { name: 'Overview', exact: true }))
   await page.getByRole('link', { name: 'Overview', exact: true }).and(page.locator('[aria-current="page"]')).waitFor()
   await mouse.moveTo(REST.x, REST.y)
