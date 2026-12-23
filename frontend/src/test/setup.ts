@@ -5,7 +5,7 @@
 // types, so specs assert on what the DOM says rather than on null-ness.
 import '@testing-library/jest-dom/vitest'
 
-import { afterEach } from 'vitest'
+import { afterAll, afterEach } from 'vitest'
 
 // jsdom only provides localStorage for non-opaque origins, and on Node >= 25
 // vitest's jsdom environment ends up exposing a broken stub for it: the getter
@@ -53,3 +53,10 @@ if (
 afterEach(() => {
   window.localStorage.clear()
 })
+
+// Recharts' store (RTK autoBatchEnhancer) races each frame against a real 100 ms
+// timer, and whichever fires calls `cancelAnimationFrame`. Outlive that timer
+// before jsdom is torn down and takes the global with it. `setTimeout` is taken
+// here, ahead of any spec's fake timers.
+const realSetTimeout = globalThis.setTimeout
+afterAll(() => new Promise<void>((resolve) => realSetTimeout(resolve, 100)))
