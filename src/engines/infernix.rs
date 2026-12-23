@@ -508,13 +508,12 @@ impl EngineAdapter for InfernixAdapter {
     }
 
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
-        let response = self.http.get("/metrics").send().await.ok()?;
-        let status = response.status();
-        self.latch(status.as_u16());
-        if !status.is_success() {
+        let (status, body) = self.http.scrape("/metrics", retained).await?;
+        self.latch(status);
+        if !(200..300).contains(&status) {
             return None;
         }
-        let raw = parse_infernix(&response.text().await.ok()?)?;
+        let raw = parse_infernix(&body)?;
 
         let warmup_out = retained.observe(&raw, &self.warmup);
         if warmup_out.just_transitioned {

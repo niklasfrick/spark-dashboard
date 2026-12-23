@@ -263,6 +263,7 @@ impl Retention {
             engine: (engine_type, endpoint.to_string()),
             model: model.map(str::to_string),
             restarted: AtomicBool::new(false),
+            failed_scrape: Mutex::default(),
         }
     }
 
@@ -280,6 +281,7 @@ pub struct RetentionScope {
     engine: EngineKey,
     model: Option<String>,
     restarted: AtomicBool,
+    failed_scrape: Mutex<Option<String>>,
 }
 
 impl RetentionScope {
@@ -350,6 +352,22 @@ impl RetentionScope {
     /// and the model is resolved again, as after a restart.
     pub(crate) fn note_restart(&self) {
         self.restarted.store(true, Ordering::Relaxed);
+    }
+
+    /// Note why this poll's scrape failed, for the poll to log.
+    pub(crate) fn note_failed_scrape(&self, reason: String) {
+        *self
+            .failed_scrape
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(reason);
+    }
+
+    /// Why this poll's scrape failed, taken off the scope.
+    pub(crate) fn take_failed_scrape(&self) -> Option<String> {
+        self.failed_scrape
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// When the model's retention began, in seconds since the Unix epoch.

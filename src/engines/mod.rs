@@ -709,6 +709,8 @@ pub trait EngineAdapter: Send + Sync {
     /// Scrape the engine. The adapter folds what the engine counts up into
     /// `retained`, and reads every cumulative figure off what the model has
     /// retained there; gauges and per-poll rates are the engine's own.
+    /// `None` when it read nothing; a request that failed is noted on
+    /// `retained` (`EngineHttp::scrape` does), for the poll to log.
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics>;
 }
 
@@ -725,6 +727,10 @@ const MODEL_REFRESH_INTERVAL: Duration = Duration::from_secs(600);
 /// no key and no command-line hint). Prevents a 1-second hot loop while still
 /// recovering a still-starting engine reasonably quickly.
 const MODEL_UNRESOLVED_RETRY: Duration = Duration::from_secs(30);
+
+/// How often at most one engine's failed polls are logged: an endpoint that
+/// keeps failing is tried again on every poll.
+const FAILED_POLL_LOG_INTERVAL: Duration = Duration::from_secs(60);
 
 pub struct EngineState {
     pub adapter: Box<dyn EngineAdapter>,
@@ -754,6 +760,11 @@ pub struct EngineState {
     /// Where the models' HF avatars are read from.
     pub avatars: Arc<model_info::AvatarCache>,
     retention: Arc<Retention>,
+    /// What the last poll read, and the model it read it for: shown once more
+    /// when the next poll fails, then dropped.
+    last_metrics: Option<(Option<String>, EngineMetrics)>,
+    /// When a failed poll of this engine was last logged.
+    failed_poll_logged_at: Option<Instant>,
 }
 
 impl EngineState {
@@ -775,6 +786,8 @@ impl EngineState {
             container_id: None,
             avatars: Arc::clone(&model_info::HF_AVATARS),
             retention: Retention::in_memory(),
+            last_metrics: None,
+            failed_poll_logged_at: None,
         }
     }
 
@@ -824,8 +837,10 @@ impl EngineState {
         }
     }
 
-    /// Drop the cached model so the next successful probe re-resolves it.
+    /// Drop the cached model so the next successful probe re-resolves it, and
+    /// the metrics last read for it.
     fn invalidate_model_cache(&mut self) {
+        self.last_metrics = None;
         self.cached_model = None;
         self.model_metadata_error = None;
         self.model_fetched_at = None;
@@ -918,6 +933,10 @@ impl EngineState {
     async fn poll(&mut self) -> EngineSnapshot {
         let health = self.adapter.health_check().await;
         let success = matches!(health, EngineStatus::Running | EngineStatus::Loading);
+        let failed_probe = match &health {
+            EngineStatus::Error(reason) => Some(format!("health check: {reason}")),
+            _ => None,
+        };
         self.record_probe_result(success);
 
         // Use the health-check returned status for the snapshot
@@ -949,6 +968,8 @@ impl EngineState {
         if retained.engine_restarted() {
             self.invalidate_model_cache();
         }
+        let failure = failed_probe.or_else(|| retained.take_failed_scrape());
+        let metrics = self.hold_metrics(&status, retained.model(), metrics, failure);
 
         // What an engine serving several models has loaded changes from one
         // tick to the next, so it is re-read on every tick the engine answers;
@@ -968,6 +989,54 @@ impl EngineState {
             model.avatar_url = avatar(&model.hf_org);
         }
         snapshot
+    }
+
+    /// The metrics this poll reports: what it read or, when a running engine's
+    /// poll failed, what the poll before it read. Only once: a second failure
+    /// in a row reports none. Why it failed goes to the log.
+    fn hold_metrics(
+        &mut self,
+        status: &EngineStatus,
+        model: Option<&str>,
+        read: Option<EngineMetrics>,
+        failure: Option<String>,
+    ) -> Option<EngineMetrics> {
+        if let Some(metrics) = read {
+            self.last_metrics = Some((model.map(str::to_string), metrics.clone()));
+            return Some(metrics);
+        }
+        let held = self
+            .last_metrics
+            .take()
+            .filter(|(of, _)| of.as_deref() == model)
+            .map(|(_, metrics)| metrics);
+        // An engine that is down, reports no metrics, has them off or refused
+        // the key says so on its snapshot: nothing failed.
+        if *status != EngineStatus::Running
+            || self.adapter.metric_groups().is_empty()
+            || self.adapter.metrics_off()
+            || self.adapter.metrics_error().is_some()
+        {
+            return None;
+        }
+        // Without a failure or earlier metrics, it has none to read yet.
+        let reason = match failure {
+            Some(reason) => reason,
+            None if held.is_some() => "the engine answered without metrics".to_string(),
+            None => return None,
+        };
+        if self
+            .failed_poll_logged_at
+            .is_none_or(|at| at.elapsed() >= FAILED_POLL_LOG_INTERVAL)
+        {
+            self.failed_poll_logged_at = Some(Instant::now());
+            tracing::warn!(
+                engine = %self.adapter.engine_type(),
+                endpoint = %self.adapter.endpoint(),
+                "metrics poll failed: {reason}"
+            );
+        }
+        held
     }
 
     /// Returns true when the engine has been in Stopped state for longer than
@@ -1826,6 +1895,193 @@ mod tests {
         assert_eq!(poll_serving(&mut state, &serving, "model-a", 0).await, b(3));
         assert_eq!(poll_serving(&mut state, &serving, "model-a", 1).await, a(5));
         assert_eq!(poll_serving(&mut state, &serving, "model-a", 4).await, a(8));
+    }
+
+    /// What a test's `tracing` output is written to.
+    #[derive(Clone, Default)]
+    struct LogBuffer(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl LogBuffer {
+        fn lines(&self) -> Vec<String> {
+            let log = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+            log.lines()
+                .filter(|line| line.contains("metrics poll failed"))
+                .map(str::to_string)
+                .collect()
+        }
+    }
+
+    impl std::io::Write for LogBuffer {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Collect this thread's log for as long as the guard lives.
+    fn capture_log() -> (LogBuffer, tracing::subscriber::DefaultGuard) {
+        let log = LogBuffer::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    /// Poll a vLLM once per entry of `script`, which names the path that
+    /// fails on that poll and its status (`""` for none). Its running
+    /// requests count its good scrapes; returned is what each poll reported.
+    async fn poll_failing(script: &[(&'static str, u16)]) -> Vec<Option<u64>> {
+        let failing = Arc::new(std::sync::Mutex::new(("", 0)));
+        let current = failing.clone();
+        let scrapes = std::sync::atomic::AtomicU64::new(0);
+        let server = test_server::TestServer::start(move |request| {
+            let (path, status) = *current.lock().unwrap();
+            match request.path.as_str() {
+                asked if asked == path => (status, "broken".to_string()),
+                "/v1/models" => (200, r#"{"data":[{"id":"m"}]}"#.to_string()),
+                "/metrics" => {
+                    let n = 1 + scrapes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let body = format!(
+                        "# TYPE vllm:num_requests_running gauge\n\
+                         vllm:num_requests_running {n}\n"
+                    );
+                    (200, body)
+                }
+                _ => (200, String::new()),
+            }
+        })
+        .await;
+        let adapter = create_adapter(
+            EngineType::Vllm,
+            server.url.clone(),
+            reqwest::Client::new(),
+            None,
+            None,
+            None,
+        );
+        let mut state = EngineState::new(adapter, DeploymentMode::Native);
+        let mut seen = Vec::new();
+        for step in script {
+            *failing.lock().unwrap() = *step;
+            let snapshot = state.poll().await;
+            assert_eq!(snapshot.status, EngineStatus::Running);
+            seen.push(snapshot.metrics.and_then(|m| m.active_requests));
+        }
+        seen
+    }
+
+    const FINE: (&str, u16) = ("", 0);
+
+    #[tokio::test]
+    async fn one_failed_scrape_keeps_the_last_metrics_and_a_second_empties_them() {
+        let (log, _guard) = capture_log();
+        let down = ("/metrics", 503);
+        assert_eq!(
+            poll_failing(&[FINE, down, FINE, down, down, FINE]).await,
+            [Some(1), Some(1), Some(2), Some(2), None, Some(3)]
+        );
+        let lines = log.lines();
+        assert_eq!(lines.len(), 1, "once a minute at most: {lines:?}");
+        assert!(lines[0].contains("/metrics answered HTTP 503"), "{lines:?}");
+    }
+
+    #[tokio::test]
+    async fn one_failed_health_check_keeps_the_last_metrics_too() {
+        let (log, _guard) = capture_log();
+        let down = ("/health", 500);
+        assert_eq!(
+            poll_failing(&[FINE, down, down]).await,
+            [Some(1), Some(1), None]
+        );
+        let lines = log.lines();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("health check: HTTP 500"), "{lines:?}");
+    }
+
+    /// `hold_metrics` for a running engine serving model `m`.
+    fn hold(
+        state: &mut EngineState,
+        read: Option<EngineMetrics>,
+        failure: Option<&str>,
+    ) -> Option<EngineMetrics> {
+        let failure = failure.map(str::to_string);
+        state.hold_metrics(&EngineStatus::Running, Some("m"), read, failure)
+    }
+
+    #[test]
+    fn a_lasting_failure_is_logged_again_after_the_interval() {
+        let (log, _guard) = capture_log();
+        let mut state = state();
+        for _ in 0..5 {
+            hold(&mut state, None, Some("timed out"));
+        }
+        assert_eq!(log.lines().len(), 1);
+        state.failed_poll_logged_at = Some(ago(FAILED_POLL_LOG_INTERVAL));
+        hold(&mut state, None, Some("timed out"));
+        assert_eq!(log.lines().len(), 2);
+    }
+
+    #[test]
+    fn metrics_are_not_held_for_another_model_or_past_a_restart() {
+        let mut state = state();
+        hold(&mut state, Some(EngineMetrics::default()), None);
+        let other = state.hold_metrics(&EngineStatus::Running, Some("n"), None, None);
+        assert!(other.is_none());
+
+        hold(&mut state, Some(EngineMetrics::default()), None);
+        state.invalidate_model_cache();
+        assert!(hold(&mut state, None, None).is_none());
+    }
+
+    #[test]
+    fn metrics_off_refused_or_not_reported_is_no_failed_poll() {
+        let (log, _guard) = capture_log();
+        for mut state in [
+            state_metrics_off(),
+            state_metrics_refused(),
+            state_reporting(BTreeSet::new()),
+        ] {
+            hold(&mut state, Some(EngineMetrics::default()), None);
+            assert!(hold(&mut state, None, Some("HTTP 404")).is_none());
+        }
+        // Nor is an engine that has no metrics to read yet.
+        assert!(hold(&mut state(), None, None).is_none());
+        assert_eq!(log.lines(), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn every_scraping_adapter_says_why_its_scrape_failed() {
+        let server = test_server::TestServer::start(|_| (503, String::new())).await;
+        for engine_type in [
+            EngineType::Vllm,
+            EngineType::Sglang,
+            EngineType::LlamaCpp,
+            EngineType::Infernix,
+            EngineType::Hibana,
+            EngineType::Basalt,
+            EngineType::TensorRtLlm,
+            EngineType::TensorFold,
+            EngineType::Dgpp,
+        ] {
+            let client = reqwest::Client::new();
+            let adapter = create_adapter(
+                engine_type.clone(),
+                server.url.clone(),
+                client,
+                None,
+                None,
+                None,
+            );
+            let retained = RetentionScope::detached();
+            assert!(adapter.get_metrics(&retained).await.is_none());
+            let reason = retained.take_failed_scrape().unwrap_or_default();
+            assert!(reason.contains("HTTP 503"), "{engine_type}: {reason:?}");
+        }
     }
 
     /// A vLLM whose served model and counters a test sets between polls:

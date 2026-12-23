@@ -346,13 +346,11 @@ impl EngineAdapter for DgppAdapter {
     }
 
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
-        let response = self.http.get(METRICS_PATH).send().await.ok()?;
-        let status = response.status();
-        self.latch(status.as_u16());
-        if !status.is_success() {
+        let (status, body) = self.http.scrape(METRICS_PATH, retained).await?;
+        self.latch(status);
+        if !(200..300).contains(&status) {
             return None;
         }
-        let body = response.text().await.ok()?;
         let raw = parse_dgpp(&body)?;
 
         let prefix_cache_enabled = raw.gauge_sum(PREFIX_SLOTS).is_some_and(|s| s > 0.0);

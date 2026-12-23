@@ -245,20 +245,18 @@ impl EngineAdapter for SglangAdapter {
     }
 
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
-        let resp = self.http.get("/metrics").send().await.ok()?;
-        let status = resp.status();
-        let body = resp.text().await.ok()?;
+        let (status, body) = self.http.scrape("/metrics", retained).await?;
+        let success = (200..300).contains(&status);
         // The latch decision is `metrics_off_signal`, pure below so the ways
         // a scrape can answer are testable without a server. A failure to
-        // reach the server never gets here — the `send()` above stops it —
+        // reach the server never gets here — the `scrape()` above stops it —
         // because offline is not the same as off.
-        if let Some(off) = metrics_off_signal(status.is_success(), status.as_u16()) {
+        if let Some(off) = metrics_off_signal(success, status) {
             self.metrics_off.store(off, Ordering::Relaxed);
         }
         // Metrics on but no SGLang series yet is "no data yet": the engine
         // reports nothing this tick, and its panels say it has no metrics yet.
-        let raw = status
-            .is_success()
+        let raw = success
             .then(|| parse_sglang(&body))
             .flatten()
             .filter(has_sglang_series)?;

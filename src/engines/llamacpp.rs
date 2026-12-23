@@ -18,8 +18,8 @@
 //! anyway (verified live on v0.7.0 / b11669).
 
 use super::common::{
-    live_count, spec_acceptance_rate, spec_live_acceptance_rate, spec_mean_acceptance_length,
-    CounterRate, EngineHttp,
+    error_chain, live_count, spec_acceptance_rate, spec_live_acceptance_rate,
+    spec_mean_acceptance_length, CounterRate, EngineHttp,
 };
 use super::histogram::mean_ms;
 use super::model_info::{classify_models_error_status, format_param_size, hf_org_of};
@@ -300,7 +300,7 @@ impl EngineAdapter for LlamaCppAdapter {
                 let status = response.status();
                 health_status(status, &response.text().await.unwrap_or_default())
             }
-            Err(e) => EngineStatus::Error(e.to_string()),
+            Err(e) => EngineStatus::Error(error_chain(&e)),
         }
     }
 
@@ -345,7 +345,7 @@ impl EngineAdapter for LlamaCppAdapter {
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
         // A server that cannot be reached is offline, not off: nothing is
         // latched before it answers.
-        let (status, body) = self.answer(self.http.get("/metrics")).await?;
+        let (status, body) = self.http.scrape("/metrics", retained).await?;
         let answer = metrics_answer(status);
         self.latch(answer);
         if answer != MetricsAnswer::On {

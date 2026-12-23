@@ -213,11 +213,11 @@ impl EngineAdapter for HibanaAdapter {
     }
 
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
-        let response = self.http.get("/metrics").send().await.ok()?;
-        if !response.status().is_success() {
+        let (status, body) = self.http.scrape("/metrics", retained).await?;
+        if !(200..300).contains(&status) {
             return None;
         }
-        let raw = parse_hibana(&response.text().await.ok()?)?;
+        let raw = parse_hibana(&body)?;
 
         let folded = retained.observe(&raw, &self.warmup);
         if folded.just_transitioned {
