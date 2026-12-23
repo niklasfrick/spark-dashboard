@@ -170,7 +170,7 @@ remove the line to return to hardware-only metrics.
 
 ## Prerequisites
 
-- **Local machine**: Node.js 20+, npm, rsync, ssh
+- **Local machine**: Node.js 20.19+, 22.13+ or 24+, npm, rsync, ssh
 - **Remote host**: Linux with NVIDIA drivers, Rust 1.95+ in `~/.cargo/env`, reachable over SSH
 - **SSH key auth** configured — the scripts make many non-interactive SSH calls and will block on password prompts
 - Optional: `brew install fswatch` for instant change detection (otherwise the watcher polls every 2s)

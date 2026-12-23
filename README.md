@@ -41,7 +41,7 @@ docker run --rm --gpus all --pid=host -p 3000:3000 \
 ```
 
 `--group-add` puts the container in the host's `docker` group so it can read the
-mounted socket and discover vLLM **containers**. Skip it (or get the GID wrong)
+mounted socket and discover engine **containers**. Skip it (or get the GID wrong)
 and engine discovery silently falls back to host processes only — containerized
 engines won't appear. The named volume keeps saved dashboards across container
 replacement; without it they die with the container.
@@ -99,7 +99,7 @@ and go, and one with nothing loaded is running and idle.
 
 **Multi-Engine Support**
 - Run and monitor any number of inference engines side by side — each
-  vLLM process or container is detected automatically
+  supported process or container is detected automatically
 - Every engine panel follows the page's engine selection by default, so one
   layout works whether the host runs one engine or four
 - Pin a panel to a specific engine to watch two of them at once; a pinned
@@ -185,8 +185,9 @@ traffic to the remote backend.
 
 ## Configuration
 
-All operator config lives in a repo-root `.env` file. Copy the template and
-edit:
+The dev scripts read their config from a repo-root `.env` file (an installed
+service reads `/etc/spark-dashboard/config.env`, see
+[Managing the service](#managing-the-service)). Copy the template and edit:
 
 ```bash
 cp dev/.env.example .env
@@ -201,8 +202,8 @@ cp dev/.env.example .env
 
 Legacy `SPARK_USER` / `SPARK_HOST` / `SPARK_DIR` are still accepted as a
 fallback when `DEPLOY_*` are unset — `dev.sh` prints a one-line deprecation
-note. The scripts in `dev/` source this file; Vite picks up `VITE_*` variables
-automatically. `.env` is gitignored — never commit it.
+note. `dev.sh` and `docker-dev.sh` source this file, and `dev.sh` passes
+`VITE_BACKEND_URL` on to Vite. `.env` is gitignored — never commit it.
 
 ## Install on your Linux host
 
@@ -261,8 +262,8 @@ sudo spark-dashboard service status       # same as `systemctl status`
 Optional overrides live in `/etc/spark-dashboard/config.env` — set
 `SPARK_DASHBOARD_PORT`, `SPARK_DASHBOARD_BIND`, `SPARK_DASHBOARD_POLL_INTERVAL`,
 `SPARK_DASHBOARD_GPU_INDEX`, `SPARK_DASHBOARD_STATE_DIR`,
-`SPARK_DASHBOARD_PROVIDER_API_KEY`, or `RUST_LOG`, then
-`sudo systemctl restart spark-dashboard`.
+`SPARK_DASHBOARD_PROVIDER_API_KEY`, `RUST_LOG`, or any other variable listed
+under [CLI options](#cli-options), then `sudo systemctl restart spark-dashboard`.
 
 ### Upgrade
 
@@ -294,6 +295,7 @@ spark-dashboard [OPTIONS]                 run the server (default)
 spark-dashboard service install [--prefix /usr/local]
 spark-dashboard service uninstall [--purge]
 spark-dashboard service status
+spark-dashboard healthcheck [--port 3000]  probe /healthz, exit 0 or 1
 
   -p, --port <PORT>           Listen port [default: 3000] [env: SPARK_DASHBOARD_PORT]
   -b, --bind <BIND>           Bind address [default: 0.0.0.0] [env: SPARK_DASHBOARD_BIND]
@@ -796,7 +798,7 @@ page, and the page answers what it follows — which is what lets one saved
 arrangement be correct on a laptop running a single engine and on a server
 running four.
 
-You choose that answer from **Page config**, beside *Edit layout* in the header:
+You choose that answer from **Page config**, beside *Edit layout* above the panels:
 
 | Choice | What following panels show |
 | --- | --- |
@@ -896,7 +898,7 @@ split frames don't produce partial lines.
 
 ### Prerequisites
 
-- **Local machine** (macOS or Linux): Node.js 20+, npm, rsync, ssh
+- **Local machine** (macOS or Linux): Node.js 20.19+, 22.13+ or 24+, npm, rsync, ssh
 - **Remote host**: Linux + NVIDIA drivers, Rust 1.95+, SSH access with key-based auth (no password prompts)
 - Optional: `brew install fswatch` for instant file-change detection (the
   watcher falls back to 2s polling without it)
@@ -909,11 +911,12 @@ split frames don't produce partial lines.
 
 The script handles everything:
 
-1. **Syncs** the full project to the remote host via rsync
-2. **Builds** the Rust backend on the remote host (`cargo build --release`)
-3. **Starts** the backend on the remote host (port 3000)
-4. **Starts** the Vite dev server locally (port 5173)
-5. **Watches** `src/` and `Cargo.toml` for Rust changes — auto-syncs and rebuilds on the remote host
+1. **Builds** the frontend bundle locally (`npm run build`), for the backend to embed
+2. **Syncs** the full project to the remote host via rsync
+3. **Builds** the Rust backend on the remote host (`cargo build --release`)
+4. **Starts** the backend on the remote host (port 3000)
+5. **Starts** the Vite dev server locally (port 5173)
+6. **Watches** `src/` and `Cargo.toml` for Rust changes — auto-syncs and rebuilds on the remote host
 
 | What you edit                        | What happens                                                             |
 | ------------------------------------ | ------------------------------------------------------------------------ |
@@ -953,8 +956,9 @@ proxy is transparent — no code changes between dev and production.
 
 Releases are cut from `main` via [release-please](https://github.com/googleapis/release-please) —
 conventional commits drive the version bump, merging the release PR tags
-`vX.Y.Z` and triggers `cargo publish` to crates.io. `main` always reflects
-the latest stable version; see [CHANGELOG.md](./CHANGELOG.md) for release notes.
+`spark-dashboard-vX.Y.Z` and triggers `cargo publish` to crates.io and the
+container image build to GHCR. `main` always reflects the latest stable version;
+see [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
 ## Testing
 
