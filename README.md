@@ -347,6 +347,10 @@ every metric panel names the flag instead of guessing. SGLang reports the
 metric groups its version exposes — acceptance rate and length for speculative
 decoding are gauges there, so vLLM's draft/accepted token counters stay "not
 reported" on an SGLang engine.
+SGLang counts a request's tokens only when the request finishes. The live decode
+rate is therefore SGLang's own `sglang:gen_throughput` gauge. The average decode
+rate and both prompt rates are read as requests finish, over the time those
+requests ran, so the live prompt rate stays at 0 until the first one finishes.
 
 llama.cpp (`llama-server`) is detected with no configuration: a host process or
 a container running `llama-server` is found and confirmed as llama.cpp by its

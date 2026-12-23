@@ -1,6 +1,6 @@
 //! Token rates from counters that move only when a request finishes, as
-//! TensorRT-LLM's do, and TensorFold's where it publishes no scheduler
-//! counters: the tokens a poll sees finish are read over the time their
+//! TensorRT-LLM's and SGLang's do, and TensorFold's where it publishes no
+//! scheduler counters: the tokens a poll sees finish are read over the time their
 //! requests were in service, not over the poll.
 
 use std::collections::VecDeque;
@@ -12,8 +12,8 @@ const HORIZON_SECS: f64 = 3600.0;
 
 /// What a scrape says of the requests that have finished, each counter
 /// read as zero where the scrape lacks it: their generation and prompt
-/// tokens, and the seconds they were in service, the queue left out, with
-/// their count.
+/// tokens, and the seconds they were in service, the queue left out where
+/// the scrape can tell it, with their count.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(super) struct Finished {
     pub(super) generation: f64,

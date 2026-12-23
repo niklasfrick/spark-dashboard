@@ -1,0 +1,123 @@
+# HELP sglang:realtime_tokens_total Total number of tokens processed (updated on each log interval). mode: prefill_compute, prefill_cache, decode.
+# TYPE sglang:realtime_tokens_total counter
+sglang:realtime_tokens_total{engine_type="unified",mode="prefill_compute",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 719.0
+sglang:realtime_tokens_total{engine_type="unified",mode="decode",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 1520.0
+# HELP sglang:time_to_first_token_seconds Histogram of time to first token in seconds.
+# TYPE sglang:time_to_first_token_seconds histogram
+sglang:time_to_first_token_seconds_sum{engine_type="unified",is_streaming="false",model_name="qwen3-0.6b"} 8.227171428035945
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="0.1",model_name="qwen3-0.6b"} 1.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="0.2",model_name="qwen3-0.6b"} 2.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="0.4",model_name="qwen3-0.6b"} 2.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="0.6",model_name="qwen3-0.6b"} 2.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="0.8",model_name="qwen3-0.6b"} 2.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="1.0",model_name="qwen3-0.6b"} 2.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="2.0",model_name="qwen3-0.6b"} 2.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="4.0",model_name="qwen3-0.6b"} 2.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="6.0",model_name="qwen3-0.6b"} 2.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="8.0",model_name="qwen3-0.6b"} 2.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="10.0",model_name="qwen3-0.6b"} 3.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="20.0",model_name="qwen3-0.6b"} 3.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="40.0",model_name="qwen3-0.6b"} 3.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="60.0",model_name="qwen3-0.6b"} 3.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="80.0",model_name="qwen3-0.6b"} 3.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="100.0",model_name="qwen3-0.6b"} 3.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="200.0",model_name="qwen3-0.6b"} 3.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="400.0",model_name="qwen3-0.6b"} 3.0
+sglang:time_to_first_token_seconds_bucket{engine_type="unified",is_streaming="false",le="+Inf",model_name="qwen3-0.6b"} 3.0
+sglang:time_to_first_token_seconds_count{engine_type="unified",is_streaming="false",model_name="qwen3-0.6b"} 3.0
+# HELP sglang:e2e_request_latency_seconds Histogram of End-to-end request latency in seconds
+# TYPE sglang:e2e_request_latency_seconds histogram
+sglang:e2e_request_latency_seconds_sum{engine_type="unified",is_streaming="false",model_name="qwen3-0.6b"} 9.791835675947368
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="0.1",model_name="qwen3-0.6b"} 0.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="0.2",model_name="qwen3-0.6b"} 0.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="0.4",model_name="qwen3-0.6b"} 0.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="0.6",model_name="qwen3-0.6b"} 0.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="0.8",model_name="qwen3-0.6b"} 0.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="1.0",model_name="qwen3-0.6b"} 0.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="2.0",model_name="qwen3-0.6b"} 1.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="4.0",model_name="qwen3-0.6b"} 1.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="6.0",model_name="qwen3-0.6b"} 1.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="8.0",model_name="qwen3-0.6b"} 1.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="10.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="20.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="40.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="60.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="80.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="100.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="200.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="400.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="600.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="1200.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="1800.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="2400.0",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_bucket{engine_type="unified",is_streaming="false",le="+Inf",model_name="qwen3-0.6b"} 2.0
+sglang:e2e_request_latency_seconds_count{engine_type="unified",is_streaming="false",model_name="qwen3-0.6b"} 2.0
+# HELP sglang:prompt_tokens_total Number of prefill tokens processed.
+# TYPE sglang:prompt_tokens_total counter
+sglang:prompt_tokens_total{engine_type="unified",is_streaming="false",model_name="qwen3-0.6b"} 362.0
+# HELP sglang:generation_tokens_total Number of generation tokens processed.
+# TYPE sglang:generation_tokens_total counter
+sglang:generation_tokens_total{engine_type="unified",is_streaming="false",model_name="qwen3-0.6b"} 208.0
+# HELP sglang:num_requests_total Number of requests processed.
+# TYPE sglang:num_requests_total counter
+sglang:num_requests_total{engine_type="unified",is_streaming="false",model_name="qwen3-0.6b"} 2.0
+# HELP sglang:num_running_reqs The number of running requests.
+# TYPE sglang:num_running_reqs gauge
+sglang:num_running_reqs{engine_type="unified",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 1.0
+# HELP sglang:num_queue_reqs The number of requests in the waiting queue.
+# TYPE sglang:num_queue_reqs gauge
+sglang:num_queue_reqs{engine_type="unified",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 0.0
+# HELP sglang:gen_throughput The generation throughput (token/s).
+# TYPE sglang:gen_throughput gauge
+sglang:gen_throughput{engine_type="unified",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 120.68146574940636
+# HELP sglang:token_usage The token usage.
+# TYPE sglang:token_usage gauge
+sglang:token_usage{engine_type="unified",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 0.1
+# HELP sglang:full_token_usage The token usage for full attention layers.
+# TYPE sglang:full_token_usage gauge
+sglang:full_token_usage{engine_type="unified",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 0.10205078125
+# HELP sglang:queue_time_seconds Histogram of queueing time in seconds.
+# TYPE sglang:queue_time_seconds histogram
+sglang:queue_time_seconds_sum{engine_type="unified",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 0.0018371287733316422
+sglang:queue_time_seconds_bucket{engine_type="unified",le="0.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 0.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="0.001",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 2.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="0.005",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="0.01",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="0.05",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="0.1",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="0.2",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="0.5",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="1.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="2.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="3.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="4.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="5.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="10.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="15.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="20.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="30.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="40.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="50.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="60.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="70.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="80.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="90.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="100.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="200.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="300.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="400.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="500.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="600.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="700.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="800.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="900.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="1000.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="1200.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="1400.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="1600.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="1800.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="2000.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="2500.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="3000.0",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_bucket{engine_type="unified",le="+Inf",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0
+sglang:queue_time_seconds_count{engine_type="unified",model_name="qwen3-0.6b",moe_ep_rank="0",pp_rank="0",tp_rank="0"} 3.0

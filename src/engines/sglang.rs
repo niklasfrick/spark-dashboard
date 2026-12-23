@@ -1,4 +1,5 @@
-use super::common::{warmup_skip_from_env, CounterRate, EngineHttp};
+use super::common::{warmup_skip_from_env, EngineHttp};
+use super::finished_rates::{Finished, FinishedRates};
 use super::histogram::{goodput_pct, mean_ms, percentiles_ms, wire_buckets};
 use super::model_info::ModelResolver;
 use super::prometheus::{parse_prometheus_text, GaugeSeries, ParsedMetrics};
@@ -46,8 +47,7 @@ pub struct SglangAdapter {
     /// (`--model-path` / `--served-model-name`), HF enrichment — shared with
     /// the vLLM adapter, since SGLang's `/v1/models` answers identically.
     model: ModelResolver,
-    gen_rate: Mutex<CounterRate>,
-    prompt_rate: Mutex<CounterRate>,
+    rates: Mutex<FinishedRates>,
     warmup: WarmupTracker,
     /// Whether the server runs a drafter, read once from `/server_info` —
     /// the only place an idle SGLang drafter shows: its acceptance gauges
@@ -71,8 +71,7 @@ impl SglangAdapter {
         Self {
             http: EngineHttp::new(client, endpoint, api_key),
             model: ModelResolver::new(served_model),
-            gen_rate: Mutex::default(),
-            prompt_rate: Mutex::default(),
+            rates: Mutex::default(),
             warmup: WarmupTracker::new(warmup_skip_from_env(), WARMUP_TRIGGER_KEY),
             drafter: Mutex::default(),
             metrics_off: AtomicBool::new(false),
@@ -109,6 +108,73 @@ impl SglangAdapter {
         let info = response.json::<serde_json::Value>().await.ok()?;
         lookup.configured = drafter_in_server_info(&info);
         lookup.configured
+    }
+
+    /// The snapshot of a scrape taken at `now`.
+    async fn read(
+        &self,
+        raw: &ParsedMetrics,
+        now: Instant,
+        retained: &RetentionScope,
+    ) -> EngineMetrics {
+        let warmup_out = retained.observe(raw, &self.warmup);
+        if warmup_out.just_transitioned {
+            *self.rates.lock().await = FinishedRates::default();
+            tracing::info!(
+                endpoint = %self.http.endpoint(),
+                "warmup complete — steady-state metrics now reported"
+            );
+        }
+        let running = raw.gauge_sum("sglang_num_running_reqs");
+        let busy = running
+            .map(|running| running + raw.gauge_sum("sglang_num_queue_reqs").unwrap_or(0.0) > 0.0);
+        let rates = self.rates.lock().await.observe(finished(raw), busy, now);
+        // `gen_throughput` is the scheduler's own decode rate, one series per
+        // data-parallel rank (its attention-TP rank 0), so it sums like
+        // `num_running_reqs`. It is no sample for the mean: its window spans
+        // the idle time before a request, so short requests read far too low.
+        // With nothing running it is the last batch's rate, which SGLang
+        // publishes once more as the next request starts.
+        let gauge = raw.gauge_sum("sglang_gen_throughput").map(|rate| {
+            if running == Some(0.0) {
+                0.0
+            } else {
+                rate
+            }
+        });
+        let tokens_per_sec = live_decode_tps(gauge, rates.generation);
+        let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) = retained.mean_rates_over(
+            rates.serving_seconds,
+            rates.mean_generation,
+            rates.mean_prompt,
+        );
+        let drafter = self.drafter_configured().await;
+
+        engine_metrics(
+            &warmup_out.adjusted,
+            RateInputs {
+                tokens_per_sec,
+                prompt_tokens_per_sec: rates.prompt,
+                avg_tokens_per_sec,
+                avg_prompt_tokens_per_sec,
+            },
+            warmup_out.warmup,
+            drafter,
+        )
+    }
+}
+
+/// The finished requests a scrape counts: SGLang adds a request's tokens and
+/// its latency to these when it finishes. The queue time stays in the latency:
+/// SGLang observes it when a request starts, so subtracting it would take off
+/// the wait of requests that have not finished.
+fn finished(raw: &ParsedMetrics) -> Finished {
+    let counter = |name: &str| raw.counters.get(name).copied().unwrap_or(0.0);
+    Finished {
+        generation: counter("sglang_generation_tokens_total"),
+        prompt: counter("sglang_prompt_tokens_total"),
+        service_seconds: counter("sglang_e2e_request_latency_seconds_sum"),
+        requests: counter("sglang_e2e_request_latency_seconds_count"),
     }
 }
 
@@ -260,57 +326,7 @@ impl EngineAdapter for SglangAdapter {
             .then(|| parse_sglang(&body))
             .flatten()
             .filter(has_sglang_series)?;
-        let warmup_out = retained.observe(&raw, &self.warmup);
-        if warmup_out.just_transitioned {
-            self.gen_rate.lock().await.reset();
-            self.prompt_rate.lock().await.reset();
-            tracing::info!(
-                endpoint = %self.http.endpoint(),
-                "warmup complete — steady-state metrics now reported"
-            );
-        }
-        let parsed = &warmup_out.adjusted;
-
-        let live = |name: &str| raw.counters.get(name).copied();
-        let now = Instant::now();
-        // SGLang's `generation_tokens_total` counter only advances at request
-        // completion, so a delta between polls reads 0 for the whole of an
-        // in-flight request and spikes once at the end. `gen_throughput` is the
-        // scheduler's live decode-rate gauge — one series per data-parallel
-        // rank (attention-TP rank 0), summed to the engine, exactly like
-        // `num_running_reqs` — so it is the honest live tokens/sec. The counter
-        // delta stays as the fallback for a release that has no such gauge.
-        let live_decode = raw.gauge_sum("sglang_gen_throughput");
-        let gen_delta_tps = self
-            .gen_rate
-            .lock()
-            .await
-            .observe(live("sglang_generation_tokens_total"), now);
-        let tokens_per_sec = live_decode_tps(live_decode, gen_delta_tps);
-        let prompt_tokens_per_sec = self
-            .prompt_rate
-            .lock()
-            .await
-            .observe(live("sglang_prompt_tokens_total"), now);
-        // The decode mean comes from the live gauge when it is present. The
-        // counter's running mean is the mean of completion-time deltas — a
-        // per-request token count, not a throughput — so it is only the
-        // fallback for a release with no `gen_throughput` gauge.
-        let (avg_tokens_per_sec, avg_prompt_tokens_per_sec) =
-            retained.mean_rates(tokens_per_sec, prompt_tokens_per_sec);
-        let drafter = self.drafter_configured().await;
-
-        Some(engine_metrics(
-            parsed,
-            RateInputs {
-                tokens_per_sec,
-                prompt_tokens_per_sec,
-                avg_tokens_per_sec,
-                avg_prompt_tokens_per_sec,
-            },
-            warmup_out.warmup,
-            drafter,
-        ))
+        Some(self.read(&raw, Instant::now(), retained).await)
     }
 }
 
@@ -325,13 +341,10 @@ struct RateInputs {
     avg_prompt_tokens_per_sec: Option<f64>,
 }
 
-/// The live decode rate. SGLang's `gen_throughput` gauge is the scheduler's
-/// real-time tokens/sec; the `generation_tokens_total` counter only advances at
-/// request completion, so a delta between polls reads 0 for the whole of an
-/// in-flight request and spikes once at the end. Prefer the gauge; fall back to
-/// the counter delta for a release that exposes no such gauge.
-fn live_decode_tps(gauge: Option<f64>, counter_delta: Option<f64>) -> Option<f64> {
-    gauge.or(counter_delta)
+/// The live decode rate: SGLang's `gen_throughput` gauge, or for a release
+/// without it the rate of the requests that last finished.
+fn live_decode_tps(gauge: Option<f64>, finished: Option<f64>) -> Option<f64> {
+    gauge.or(finished)
 }
 
 /// The metrics-off latch decision for one *answered* scrape.
@@ -565,6 +578,32 @@ mod tests {
     /// sums.
     const REAL: &str = include_str!("fixtures/sglang_metrics.txt");
 
+    /// SGLang v1.0.1 (`lmsysorg/sglang:v1.0.1`) on a GB10, ten seconds into
+    /// one request of 2500 tokens; the counters hold the two before it. Whole
+    /// metric blocks, trimmed to the ones the adapter reads.
+    const GENERATING: &str = include_str!("fixtures/sglang_metrics_generating.txt");
+
+    /// The same server polled once a second through six runs.
+    const SERIES: &str = include_str!("fixtures/sglang_series.tsv");
+
+    /// Each run of `SERIES` and the generation and prompt tokens per second
+    /// its client measured: the tokens of the answers over the time at least
+    /// one request was open.
+    const MEASURED: [(&str, f64, f64); 6] = [
+        // One request of 2500 tokens.
+        ("lone", 122.31, 17.47),
+        // Four at once, 1500 tokens each.
+        ("burst", 453.13, 107.54),
+        // Eight at once on a server that runs four, 800 tokens each.
+        ("queued", 493.52, 220.46),
+        // Eight one after another, 150 tokens each.
+        ("serial", 128.82, 308.32),
+        // Three clients, three requests of 600 tokens each.
+        ("mixed", 395.78, 235.05),
+        // Ten of 45 tokens, 2.3 s apart.
+        ("short", 124.28, 986.26),
+    ];
+
     fn parsed_real() -> ParsedMetrics {
         parse_sglang(REAL).expect("fixture parses")
     }
@@ -761,13 +800,110 @@ mod tests {
         assert_eq!(m.spec_decode_mean_acceptance_length, None);
     }
 
+    #[tokio::test]
+    async fn a_running_request_reads_the_gauge_while_the_counters_stand_still() {
+        let server = super::super::test_server::TestServer::start(|r| match r.path.as_str() {
+            "/metrics" => (200, GENERATING.to_string()),
+            _ => (404, String::new()),
+        })
+        .await;
+        let mut adapter =
+            SglangAdapter::new(reqwest::Client::new(), server.url.clone(), None, None);
+        adapter.warmup = WarmupTracker::new(0, WARMUP_TRIGGER_KEY);
+        let retained = RetentionScope::detached();
+        for _ in 0..2 {
+            let m = adapter.get_metrics(&retained).await.expect("metrics");
+            assert_eq!(m.active_requests, Some(1));
+            assert_eq!(m.total_generation_tokens, Some(0));
+            assert_close(m.tokens_per_sec, 120.68146574940636);
+        }
+    }
+
+    /// Poll through the captured `run`; `gauge` keeps or drops
+    /// `gen_throughput`, which a release may lack.
+    async fn replay(run: &str, gauge: bool) -> Vec<EngineMetrics> {
+        let mut adapter = SglangAdapter::new(
+            reqwest::Client::new(),
+            "http://127.0.0.1:1".to_string(),
+            None,
+            None,
+        );
+        adapter.warmup = WarmupTracker::new(0, WARMUP_TRIGGER_KEY);
+        let (retained, t0) = (RetentionScope::detached(), Instant::now());
+        let mut lines = SERIES.lines().map(|line| line.split('\t'));
+        let header: Vec<&str> = lines.next().unwrap().skip(2).collect();
+        let mut reads = Vec::new();
+        for mut poll in lines {
+            if poll.next() != Some(run) {
+                continue;
+            }
+            let at = poll.next().unwrap().parse().unwrap();
+            let mut raw = ParsedMetrics::default();
+            for (name, value) in header.iter().zip(poll) {
+                let value = value.parse().unwrap();
+                match *name {
+                    "sglang_gen_throughput" if !gauge => {}
+                    "sglang_num_running_reqs"
+                    | "sglang_num_queue_reqs"
+                    | "sglang_gen_throughput" => {
+                        let labels = Default::default();
+                        let series = vec![GaugeSeries { labels, value }];
+                        raw.gauges.insert(name.to_string(), series);
+                    }
+                    _ => {
+                        raw.counters.insert(name.to_string(), value);
+                    }
+                }
+            }
+            let now = t0 + Duration::from_secs_f64(at);
+            reads.push(adapter.read(&raw, now, &retained).await);
+        }
+        reads
+    }
+
+    fn assert_within(got: Option<f64>, want: f64, share: f64, what: &str) {
+        let got = got.expect(what);
+        assert!(
+            (got - want).abs() <= share * want,
+            "{what}: {got} vs {want}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_average_rates_are_the_ones_the_client_measured() {
+        for (run, generation, prompt) in MEASURED {
+            let last = replay(run, true).await.pop().unwrap();
+            assert_within(last.avg_tokens_per_sec, generation, 0.05, run);
+            assert_within(last.avg_prompt_tokens_per_sec, prompt, 0.05, run);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_live_rates_do_not_spike_as_requests_finish() {
+        for (run, generation, prompt) in MEASURED {
+            for gauge in [true, false] {
+                for m in replay(run, gauge).await {
+                    let (live, read) = (
+                        m.tokens_per_sec.unwrap_or(0.0),
+                        m.prompt_tokens_per_sec.unwrap_or(0.0),
+                    );
+                    assert!(live <= 1.5 * generation, "{run}: {live} vs {generation}");
+                    if gauge && m.active_requests == Some(0) {
+                        assert_eq!(live, 0.0, "{run}: nothing runs");
+                    }
+                    assert!(read <= 1.5 * prompt, "{run}: {read} vs {prompt}");
+                }
+            }
+        }
+    }
+
     #[test]
-    fn live_decode_prefers_the_gauge_over_the_completion_ticked_delta() {
-        // Mid-request the counter delta is 0 while the gauge is live: the gauge
+    fn live_decode_prefers_the_gauge_over_the_finished_rate() {
+        // Mid-request nothing has finished while the gauge is live: the gauge
         // wins, so the panel ticks during generation instead of reading 0.
         assert_eq!(live_decode_tps(Some(30.0), Some(0.0)), Some(30.0));
         assert_eq!(live_decode_tps(Some(30.0), None), Some(30.0));
-        // A release with no `gen_throughput` gauge falls back to the delta.
+        // A release with no `gen_throughput` gauge falls back to it.
         assert_eq!(live_decode_tps(None, Some(12.0)), Some(12.0));
         // Neither present: nothing to report.
         assert_eq!(live_decode_tps(None, None), None);
@@ -1056,6 +1192,9 @@ sglang:time_to_first_token_seconds_bucket{le=\"+Inf\",role=\"decode\"} 4
              sglang:time_to_first_token_seconds_bucket{{le=\"+Inf\",is_streaming=\"true\"}} {requests}\n\
              sglang:time_to_first_token_seconds_sum{{is_streaming=\"true\"}} {sum}\n\
              sglang:time_to_first_token_seconds_count{{is_streaming=\"true\"}} {requests}\n\
+             # TYPE sglang:e2e_request_latency_seconds histogram\n\
+             sglang:e2e_request_latency_seconds_sum{{is_streaming=\"true\"}} {requests}\n\
+             sglang:e2e_request_latency_seconds_count{{is_streaming=\"true\"}} {requests}\n\
              # TYPE sglang:generation_tokens_total counter\n\
              sglang:generation_tokens_total{{is_streaming=\"true\"}} {tokens}\n\
              # TYPE sglang:num_running_reqs gauge\n\
