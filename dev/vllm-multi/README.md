@@ -23,10 +23,8 @@ Sum of GPU memory reservations = 0.75 of the GPU-visible pool, leaving
 ~30 GB for the host OS, CPU workloads, and the dashboard itself on the
 Spark's ~120 GB GPU-addressable slice.
 
-The small and medium models are open-weight and pullable without auth.
-The large slot (`google/gemma-4-E2B-it`) is **gated** — accept the model
-license on Hugging Face and put `HF_TOKEN=<your-token>` in a sibling
-`.env` before `docker compose up`. The same `.env` also avoids
+All three models are open-weight and pullable without auth. Putting
+`HF_TOKEN=<your-token>` in a sibling `.env` before `docker compose up` avoids
 rate-limit pushback from `huggingface.co`.
 
 ## Prereqs
@@ -162,7 +160,7 @@ forever (Ctrl+C to stop).
 # All three models behind the proxy, 2 conversations per model:
 dev/demo-load.sh localhost:8000
 
-# Hit each container directly so per-engine tabs each see distinct load:
+# Hit each container directly so each engine sees distinct load:
 dev/demo-load.sh localhost:8001 localhost:8002 localhost:8003 -c 3 -t 5
 
 # Remote DGX Spark deployment:
@@ -178,12 +176,14 @@ override).
 With `spark-dashboard` running (via `systemctl start spark-dashboard` or
 the dev loop in `dev/dev.sh`), open the dashboard and:
 
-1. The **Global** tab should be selected by default and show
-   `3 of 3 running`.
-2. Each of the three per-engine tabs should show its distinct model name
-   (`llama-3.2-1b`, `qwen2.5-3b`, `gemma-4-e2b`).
-3. Sending a request to one port lights up that engine's tab (active
-   requests, throughput) while the Global tab aggregates across all three.
+1. Add the **All Engines** panel (*Edit layout*, *Add panel*). It should show
+   `3/3 running`.
+2. **Page config** should list each of the three engines by its distinct model
+   name (`llama-3.2-1b`, `qwen2.5-3b`, `gemma-4-e2b`), beside *Automatic* and
+   *All models*.
+3. Sending a request to one port moves the panels showing that engine (active
+   requests, throughput), while the All Engines panel aggregates across all
+   three. Pin a panel to an engine, or choose it in Page config, to watch it.
 
 ## Tear down
 
@@ -209,7 +209,7 @@ times (expect 5–10 minutes the first time). If you still see the error,
 reduce `--max-model-len` (each doubling of context roughly doubles the
 required KV cache) or drop `--gpu-memory-utilization` a notch.
 
-### Dashboard says "No inference engines detected" even though containers are healthy
+### Dashboard says "No inference engine running." even though containers are healthy
 
 Two likely causes:
 
@@ -220,12 +220,12 @@ Two likely causes:
    ```bash
    sudo usermod -aG docker spark-dashboard
    sudo systemctl restart spark-dashboard
-   journalctl -u spark-dashboard -n 50 | grep -i docker
+   journalctl -u spark-dashboard -n 50 | grep -iE 'docker|detected engine'
    ```
 
-   You should see `Detected engine: vLLM at http://localhost:8000` within
-   ~5 seconds. If you instead see `Docker detection unavailable …` the
-   group change didn't take effect — confirm with
+   You should see `Detected engine: vLLM at http://localhost:8001` (and `:8002`,
+   `:8003`) within ~5 seconds. If you instead see `Docker detection
+   unavailable …` the group change didn't take effect — confirm with
    `sudo -u spark-dashboard id` and check for `docker`.
 
 2. **Rootless Docker.** `/var/run/docker.sock` doesn't exist; the socket
@@ -233,8 +233,8 @@ Two likely causes:
    Either switch to rootful Docker (simplest on a single-user box like the
    Spark) or symlink the socket to `/var/run/docker.sock`.
 
-Once detection works, a fresh `docker compose up` will populate the Global
-tab within one poll cycle (1–2 s).
+Once detection works, the engines of a fresh `docker compose up` appear within
+one detection round (every 5 s) of becoming healthy.
 
 ## Swapping models
 
@@ -258,6 +258,6 @@ Spark's ~120 GB pool, that gives you roughly:
 Keep the running sum across the three services ≤ 0.80 so the host OS and
 dashboard stay responsive.
 
-Gated models (Llama family, Gemma, Mistral Nemo, …) require setting
+Gated models (Meta's Llama repos, Gemma 3, …) require setting
 `HF_TOKEN` in the environment or `dev/vllm-multi/.env` after accepting
 the model's license on Hugging Face.
