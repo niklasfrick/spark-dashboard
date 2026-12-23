@@ -276,7 +276,7 @@ async function waitForAvatars(page) {
   }
 }
 
-/** Waits until the server has been up for WARMUP_S, so the charts are full. */
+/** Waits until the server has been up for WARMUP_S, so the charts have history to show. */
 async function waitForWarmup() {
   const startedAt = Number(process.env.SPARK_DEMO_SERVER_START)
   if (!Number.isFinite(startedAt) || startedAt <= 0) {

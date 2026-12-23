@@ -107,7 +107,7 @@ info "healthy"
 # ── Record ───────────────────────────────────────────────────────────────────
 # The recorder only starts capturing once the page has loaded, the avatars and
 # fonts are in and the server has been up for 100 s — the clip opens on scene 1.
-step "Recording (about two minutes)"
+step "Recording (about two and a half minutes)"
 SPARK_DEMO_SERVER_START="$server_started" node "$ROOT/frontend/scripts/record-demo.mjs" "${URL}/" "$work_dir/out" ||
   { tail -n 40 "$work_dir/server.log" >&2; die "the recorder failed."; }
 

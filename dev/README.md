@@ -88,7 +88,8 @@ It builds the frontend and the release backend, starts a demo server on
 from the Standard layout, a layout edit (remove three panels to make room, add
 one, drag it and resize it flush with its neighbour), a panel's time window, and
 back. Capture starts 100 s after the server does, so the charts open on
-well-developed waveforms; a run takes about two minutes. ffmpeg turns the capture into
+well-developed waveforms; with the 44 s clip, recording takes about two and a
+half minutes on top of the builds. ffmpeg turns the capture into
 `docs/spark-dashboard-demo-X-Y-Z.gif` and `.mp4` (1280×800, 15 fps); the older
 demo files in `docs/` are deleted and the README's image link is rewritten. A
 GIF over 10 MB fails the run and leaves `docs/` untouched.
