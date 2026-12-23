@@ -977,33 +977,44 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 ```
 ├── src/
 │   ├── main.rs                 CLI args, task spawning, server startup
-│   ├── server.rs               Axum router, static file serving
+│   ├── server.rs               Axum router, API, static file serving
 │   ├── ws.rs                   WebSocket handler
+│   ├── feed.rs                 Snapshot broadcast + 15 min history
+│   ├── config_store.rs         Saved dashboard document
+│   ├── logs.rs                 Container log streaming (opt-in)
+│   ├── cli/                    `service` and `healthcheck` subcommands
 │   ├── metrics/
 │   │   ├── mod.rs              MetricsSnapshot, collector loop
 │   │   ├── gpu.rs              NVML GPU metrics + event detection
 │   │   ├── cpu.rs              CPU aggregate + per-core
 │   │   ├── memory.rs           System RAM + GPU VRAM + unified-memory detection
 │   │   ├── disk.rs             Disk I/O rates
-│   │   └── network.rs          Network I/O rates
+│   │   ├── network.rs          Network I/O rates
+│   │   ├── gpu_sim.rs          Simulated GPUs (`--simulate-gpus`)
+│   │   └── demo.rs             Simulated host metrics (`--demo`)
 │   └── engines/
 │       ├── mod.rs              Engine trait, state machine, collector
 │       ├── detector.rs         Process scan + Docker discovery
 │       ├── vllm.rs             vLLM adapter (Prometheus parsing)
+│       ├── sglang.rs           SGLang adapter (Prometheus parsing)
+│       ├── llamacpp.rs         llama.cpp adapter (Prometheus parsing)
 │       ├── infernix.rs         infernix adapter (Prometheus parsing)
 │       ├── hibana.rs           Hibana adapter (Prometheus parsing)
 │       ├── basalt.rs           Basalt adapter (Prometheus + stats document)
 │       ├── trtllm.rs           TensorRT-LLM adapter (Prometheus parsing)
 │       ├── tensorfold.rs       TensorFold adapter (Prometheus parsing)
 │       ├── dgpp.rs             DGPP adapter (Prometheus parsing)
+│       ├── ollama.rs           Ollama adapter (status + loaded models)
+│       ├── demo.rs             Simulated engines (`--demo`)
+│       ├── retention.rs        Per-model retention
 │       └── prometheus.rs       Prometheus text-format parser
 ├── frontend/
 │   └── src/
 │       ├── hooks/              useMetrics, metrics store, configuration
 │       ├── components/
-│       │   ├── grid/           GridPage, palette, panel settings
+│       │   ├── grid/           GridPage, edit bar, palette, page and panel settings
 │       │   │   └── panels/     One component per panel type
-│       │   ├── pages/          Header page tabs and page settings
+│       │   ├── pages/          Header page tabs, New page dialog
 │       │   ├── engines/        Engine tiles, gauges and per-panel controls
 │       │   ├── charts/         TimeSeriesChart, CoreHeatmap
 │       │   └── gauges/         ArcGauge, HBar
@@ -1024,10 +1035,14 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 ├── dev/
 │   ├── dev.sh                  Dev loop (local frontend + remote backend)
 │   ├── docker-dev.sh           Containerized build/deploy harness
+│   ├── record-demo.sh          Records the README demo GIF
+│   ├── demo-load.sh            Chat load against running engines
+│   ├── vllm-multi/             Three-instance vLLM test rig
 │   ├── .env.example            Dev configuration template
 │   └── README.md               Operator docs
 ├── docs/
 │   ├── adr/                    Architecture decision records
+│   ├── engines/                Notes on engines' routes and metrics
 │   └── agents/                 Agent-facing workflow docs
 ├── CONTEXT.md                  Domain glossary, and what is out of scope
 ├── LICENSE                     MIT
