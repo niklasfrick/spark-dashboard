@@ -754,6 +754,12 @@ pub struct EngineState {
     /// Host-namespace PIDs from the most recent detection tick. Empty for
     /// manual overrides until process/Docker detection also finds the engine.
     pub pids: Vec<u32>,
+    /// The server processes this engine was detected as
+    /// (`DetectedEngine::server_pids`), kept through rounds that miss it.
+    server_pids: Vec<u32>,
+    /// The last poll found the engine back after a failed probe, or restarted:
+    /// another launch may be answering, which only detection can tell.
+    may_be_replaced: bool,
     /// Docker container id captured at detection time (Linux Docker scan only).
     /// Forwarded into each `EngineSnapshot` for the log viewer to consume.
     pub container_id: Option<String>,
@@ -783,6 +789,8 @@ impl EngineState {
             model_fetched_at: None,
             model_attempted_at: None,
             pids: Vec::new(),
+            server_pids: Vec::new(),
+            may_be_replaced: false,
             container_id: None,
             avatars: Arc::clone(&model_info::HF_AVATARS),
             retention: Retention::in_memory(),
@@ -795,6 +803,19 @@ impl EngineState {
     pub fn retained_in(mut self, retention: Arc<Retention>) -> Self {
         self.retention = retention;
         self
+    }
+
+    /// Whether `detected` is another launch than this engine: none of the
+    /// server processes it was detected as is among `detected`'s. The launch's
+    /// model name says less: one server's can differ between the Docker scan
+    /// and the host scan. PIDs missing on either side show nothing.
+    fn replaced_by(&self, detected: &detector::DetectedEngine) -> bool {
+        !self.server_pids.is_empty()
+            && !detected.server_pids.is_empty()
+            && !self
+                .server_pids
+                .iter()
+                .any(|pid| detected.server_pids.contains(pid))
     }
 
     /// Whether `/v1/models` should be hit on this poll tick. Returns `true`
@@ -937,6 +958,7 @@ impl EngineState {
             EngineStatus::Error(reason) => Some(format!("health check: {reason}")),
             _ => None,
         };
+        self.may_be_replaced = success && self.consecutive_failures > 0;
         self.record_probe_result(success);
 
         // Use the health-check returned status for the snapshot
@@ -966,6 +988,7 @@ impl EngineState {
             None
         };
         if retained.engine_restarted() {
+            self.may_be_replaced = true;
             self.invalidate_model_cache();
         }
         let failure = failed_probe.or_else(|| retained.take_failed_scrape());
@@ -1296,7 +1319,9 @@ fn engine_key(
 }
 
 /// Fold one detection round into the engine map: an engine not yet tracked
-/// is added (`new_state` builds it), each detected engine's PIDs are
+/// is added (`new_state` builds it), one relaunched since (`replaced_by`) is
+/// built anew, as its adapter holds the model its launch named, unless it is
+/// a manual override (`pinned`), each detected engine's PIDs are
 /// refreshed — engines restart and fork workers over their lifetime — and
 /// its container adopted where it had none (`adopt_container`), an engine
 /// of another type on a detected engine's endpoint is dropped, and the
@@ -1310,13 +1335,23 @@ fn apply_detections(
 ) {
     let mut detected_keys = std::collections::HashSet::new();
     for d in detected {
-        let key = engine_key(engine_map, d);
+        let mut key = engine_key(engine_map, d);
+        if !pinned.contains(&key)
+            && !detected_keys.contains(&key)
+            && engine_map.get(&key).is_some_and(|s| s.replaced_by(d))
+        {
+            engine_map.remove(&key);
+            key = engine_key(engine_map, d);
+        }
         let state = engine_map.entry(key.clone()).or_insert_with(|| {
             let mut state = new_state(d);
             state.container_id = d.container_id.clone();
             state
         });
         state.pids = d.pids.clone();
+        if state.server_pids.is_empty() {
+            state.server_pids = d.server_pids.clone();
+        }
 
         if adopt_container(state, d.container_id.as_deref()) {
             tracing::info!(
@@ -1512,6 +1547,12 @@ pub async fn engine_collector_loop(
                     .unwrap_or_default()
                     .as_millis() as u64;
                 let snapshots = poll_engines(&mut engine_map, sampled_at_ms).await;
+
+                // Detect before the next poll, which would count a new
+                // launch's requests under the old one's model.
+                if engine_map.values().any(|state| state.may_be_replaced) {
+                    detection_interval.reset_immediately();
+                }
 
                 // Remove engines that have exceeded the 30-second grace period
                 remove_expired_engines(&mut engine_map, &pinned);
@@ -2526,6 +2567,7 @@ mod tests {
             served_model: None,
             hf_repo: None,
             pids: vec![42],
+            server_pids: vec![42],
             container_id: container_id.map(str::to_string),
             fallback_endpoints: others.iter().map(|e| e.to_string()).collect(),
             container: None,
@@ -2556,6 +2598,142 @@ mod tests {
         assert_eq!(map[&key].pids, vec![42], "refreshed under its first key");
         assert_eq!(map[&key].container_id.as_deref(), Some("c0ffee"));
         assert_eq!(created, 1);
+    }
+
+    /// An engine relaunched with another model before its entry was dropped is
+    /// shown under the new launch's name, whether `/v1/models` refuses the
+    /// dashboard or answers a bare slug, and each model keeps its own count.
+    /// Its container's first process (`sleep infinity`) outlives the relaunch.
+    #[tokio::test]
+    async fn a_relaunch_with_another_model_on_the_same_endpoint_shows_the_new_model() {
+        for key in [None, Some("k")] {
+            // (model, requests)
+            let serving = Arc::new(std::sync::Mutex::new(("a", 5)));
+            let served = serving.clone();
+            let server = test_server::TestServer::start(move |request| {
+                let (model, requests) = *served.lock().unwrap();
+                match request.path.as_str() {
+                    "/v1/models" if request.authorization.is_none() => (401, String::new()),
+                    "/v1/models" => (200, format!(r#"{{"data":[{{"id":"{model}"}}]}}"#)),
+                    "/metrics" => (
+                        200,
+                        format!(
+                            "# TYPE vllm:time_to_first_token_seconds histogram\n\
+                             vllm:time_to_first_token_seconds_bucket{{le=\"+Inf\"}} {requests}\n\
+                             vllm:time_to_first_token_seconds_sum {requests}\n\
+                             vllm:time_to_first_token_seconds_count {requests}\n"
+                        ),
+                    ),
+                    _ => (200, String::new()),
+                }
+            })
+            .await;
+            let retention = Retention::in_memory();
+            let mut map: EngineMap = HashMap::new();
+            let detect = |map: &mut EngineMap, launched: &str, server_pid| {
+                let d = detector::DetectedEngine {
+                    served_model: Some(launched.to_string()),
+                    pids: vec![1, server_pid],
+                    server_pids: vec![server_pid],
+                    ..detected(&server.url, &[], Some("c0ffee"))
+                };
+                apply_detections(map, &[d], &HashSet::new(), |d| {
+                    let adapter = create_adapter(
+                        d.engine_type.clone(),
+                        d.endpoint.clone(),
+                        reqwest::Client::new(),
+                        d.served_model.clone(),
+                        d.hf_repo.clone(),
+                        key.map(str::to_string),
+                    );
+                    EngineState::new(adapter, DeploymentMode::Docker).retained_in(retention.clone())
+                });
+            };
+            async fn poll(map: &mut EngineMap) -> (String, Option<u64>) {
+                let [snapshot] = &poll_engines(map, 0).await[..] else {
+                    panic!("one engine");
+                };
+                (
+                    snapshot.model.clone().expect("a model").name,
+                    snapshot.metrics.as_ref().expect("metrics").total_requests,
+                )
+            }
+
+            detect(&mut map, "launch-a", 100);
+            poll(&mut map).await;
+            for requests in [6, 16] {
+                *serving.lock().unwrap() = ("a", requests);
+                poll(&mut map).await;
+            }
+            assert_eq!(poll(&mut map).await, ("launch-a".into(), Some(10)));
+            assert!(!map.values().any(|state| state.may_be_replaced));
+
+            *serving.lock().unwrap() = ("b", 0);
+            assert_eq!(poll(&mut map).await, ("launch-a".into(), Some(10)));
+            assert!(
+                map.values().any(|state| state.may_be_replaced),
+                "the restart asks for a detection round"
+            );
+            detect(&mut map, "launch-b", 200);
+            for requests in [0, 1, 4] {
+                *serving.lock().unwrap() = ("b", requests);
+                poll(&mut map).await;
+            }
+            assert_eq!(
+                poll(&mut map).await,
+                ("launch-b".into(), Some(3)),
+                "key {key:?}"
+            );
+
+            *serving.lock().unwrap() = ("a", 0);
+            poll(&mut map).await;
+            detect(&mut map, "launch-a", 300);
+            assert_eq!(
+                poll(&mut map).await,
+                ("launch-a".into(), Some(10)),
+                "b's requests were not counted as a's"
+            );
+        }
+    }
+
+    /// One server is one engine through every round, whatever the scan that
+    /// found it calls its model, and also after a round that missed it or
+    /// could not list its processes. A manual override is never built anew.
+    #[test]
+    fn a_server_that_did_not_restart_is_never_built_anew() {
+        let at = "http://localhost:8000";
+        let round = |model: &str, server_pids: &[u32]| {
+            vec![detector::DetectedEngine {
+                served_model: Some(model.to_string()),
+                server_pids: server_pids.to_vec(),
+                ..detected(at, &[], Some("c0ffee"))
+            }]
+        };
+        let builds = |rounds: &[Vec<detector::DetectedEngine>], pinned: &HashSet<EngineKey>| {
+            let mut map: EngineMap = HashMap::new();
+            let mut built = 0;
+            for round in rounds {
+                apply_detections(&mut map, round, pinned, |_| {
+                    built += 1;
+                    state()
+                });
+            }
+            built
+        };
+        let rounds = [
+            round("docker-alias", &[100, 101]),
+            round("/models/host.gguf", &[101]),
+            round("docker-alias", &[]),
+            Vec::new(),
+            round("/models/host.gguf", &[101]),
+            round("docker-alias", &[100, 101]),
+        ];
+        assert_eq!(builds(&rounds, &HashSet::new()), 1);
+
+        let relaunched = [round("a", &[100]), Vec::new(), round("b", &[200])];
+        assert_eq!(builds(&relaunched, &HashSet::new()), 2);
+        let pinned = HashSet::from([(EngineType::Vllm, at.to_string())]);
+        assert_eq!(builds(&relaunched, &pinned), 1);
     }
 
     /// Only the same container, as the same engine type, on an endpoint it
