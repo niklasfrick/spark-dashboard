@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.21.1](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.21.0...spark-dashboard-v0.21.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **engines:** average SGLang decode throughput from gen_throughput, not counter spikes (Clément) ([2d52644](https://github.com/niklasfrick/spark-dashboard/commit/2d5264429fb86a4128df57bb85e8c92df09e79c8))
+* **engines:** count every Basalt request and average its decode rate over decode time ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([45c77ed](https://github.com/niklasfrick/spark-dashboard/commit/45c77ed0b030fe548c5b2bbceea7e0e6f11cda75)), refs [#202](https://github.com/niklasfrick/spark-dashboard/issues/202)
+* **engines:** keep the last metrics through one failed poll and log why ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([3da7c45](https://github.com/niklasfrick/spark-dashboard/commit/3da7c458a64b799ccf6c78f8e20519013b1c4e5e)), refs [#203](https://github.com/niklasfrick/spark-dashboard/issues/203)
+* **engines:** report live SGLang decode throughput from gen_throughput (Clément) ([31f89a1](https://github.com/niklasfrick/spark-dashboard/commit/31f89a12e2ce2b82e7dd95f050fa993c3f7490a2))
+* **engines:** show the new model when an engine is relaunched on its endpoint ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([4b0a934](https://github.com/niklasfrick/spark-dashboard/commit/4b0a934c0a1f5aa3fe09fa7498d841aceff55663))
+* **engines:** take SGLang's average and prompt rates as requests finish ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([976cfac](https://github.com/niklasfrick/spark-dashboard/commit/976cfac4a9f14b8b64aa525364a8bfade0264d18)), refs [#201](https://github.com/niklasfrick/spark-dashboard/issues/201)
+
 ## [0.21.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.20.0...spark-dashboard-v0.21.0) (2026-12-18)
 
 
