@@ -62,7 +62,7 @@ impl RateMean {
 
     /// `None` until a poll has seen throughput.
     fn mean(&self) -> Option<f64> {
-        (self.samples > 0.0).then(|| self.sum / self.samples)
+        (self.samples > 0.0).then_some(self.sum / self.samples)
     }
 }
 

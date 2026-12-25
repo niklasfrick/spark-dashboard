@@ -133,7 +133,7 @@ impl CounterRate {
         let rate = match (current, self.prev) {
             (Some(current), Some((prev_val, prev_time))) => {
                 let elapsed = now.duration_since(prev_time).as_secs_f64();
-                (elapsed > 0.0).then(|| (current - prev_val) / elapsed)
+                (elapsed > 0.0).then_some((current - prev_val) / elapsed)
             }
             _ => None,
         };
