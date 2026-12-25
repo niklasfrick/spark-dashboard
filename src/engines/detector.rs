@@ -27,6 +27,11 @@ pub struct DetectedEngine {
     /// for the container. Matched against NVML's per-device compute-process
     /// lists to attribute the engine to the GPU(s) it runs on.
     pub pids: Vec<u32>,
+    /// The `pids` whose own command line runs the engine's server, without
+    /// its workers and whatever else its container runs: all of a container's
+    /// when none is recognized. A round that finds none of the ones found
+    /// before has found another launch (`engines::EngineState::replaced_by`).
+    pub server_pids: Vec<u32>,
     /// Docker container id (full) when discovered via the Docker scan layer;
     /// `None` for natively-detected engines. Used by the log viewer to stream
     /// the same container the dashboard is showing metrics for, rather than
@@ -391,6 +396,11 @@ fn join_on_endpoint(candidates: &mut Vec<DetectedEngine>, candidate: DetectedEng
         }
     }
     existing.pids.sort_unstable();
+    for pid in candidate.server_pids {
+        if !existing.server_pids.contains(&pid) {
+            existing.server_pids.push(pid);
+        }
+    }
     if existing.container_id.is_none() {
         existing.container_id = candidate.container_id;
     }
@@ -443,6 +453,7 @@ fn absorb_container_processes(
             return true;
         }
         c.pids.retain(|pid| !container.pids.contains(pid));
+        c.server_pids.retain(|pid| !container.pids.contains(pid));
         if !c.pids.is_empty() {
             return true;
         }
@@ -2546,6 +2557,7 @@ fn engines_from_processes(
                     served_model,
                     hf_repo,
                     pids: vec![pid],
+                    server_pids: Vec::new(),
                     container_id: None,
                     fallback_endpoints,
                     container: None,
@@ -2561,7 +2573,8 @@ fn engines_from_processes(
     // root PID. Re-read every detection tick, so a newly loaded model's
     // runner joins its engine.
     for d in &mut detected {
-        d.pids = expand_pid_tree(&d.pids, &tree);
+        d.server_pids = std::mem::take(&mut d.pids);
+        d.pids = expand_pid_tree(&d.server_pids, &tree);
     }
     detected
 }
@@ -2983,14 +2996,20 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
         // `container.command` is just the container's *entrypoint* and often
         // omits the child vllm-serve args.
         let mut pids: Vec<u32> = Vec::new();
+        let mut server_pids: Vec<u32> = Vec::new();
         let mut commands: Vec<String> = Vec::new();
         if !container_id.is_empty() {
             let top_opts = TopOptionsBuilder::default().ps_args("-eo pid,args").build();
             match docker.top_processes(container_id, Some(top_opts)).await {
                 Ok(top) => {
                     for row in top.processes.iter().flatten() {
-                        pids.extend(parse_pid_from_top_row(row));
-                        commands.push(top_row_command(row));
+                        let pid = parse_pid_from_top_row(row);
+                        let command = top_row_command(row);
+                        if runs_engine(&command, &engine_type) {
+                            server_pids.extend(pid);
+                        }
+                        pids.extend(pid);
+                        commands.push(command);
                     }
                 }
                 Err(e) => tracing::debug!("docker top failed for {}: {}", container_id, e),
@@ -2998,6 +3017,9 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
         }
         pids.sort_unstable();
         pids.dedup();
+        if server_pids.is_empty() {
+            server_pids.clone_from(&pids);
+        }
 
         // A container that only matched by name has to prove itself. Nothing
         // that merely calls itself an engine becomes an engine.
@@ -3230,6 +3252,7 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             served_model,
             hf_repo,
             pids,
+            server_pids,
             container_id: container.id.clone(),
             fallback_endpoints,
             container: Some(ContainerInfo {
@@ -3739,6 +3762,7 @@ mod tests {
             served_model: None,
             hf_repo: None,
             pids: pids.to_vec(),
+            server_pids: pids.to_vec(),
             container_id: None,
             fallback_endpoints: Vec::new(),
             container: None,
@@ -4551,6 +4575,7 @@ mod tests {
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].deployment_mode, DeploymentMode::Docker);
         assert_eq!(candidates[0].pids, vec![100, 101, 102]);
+        assert_eq!(candidates[0].server_pids, vec![100, 101, 102]);
     }
 
     #[test]
@@ -5611,6 +5636,7 @@ mod tests {
         );
         assert_eq!(detected[0].served_model, None);
         assert_eq!(detected[0].pids, vec![300, 301, 302]);
+        assert_eq!(detected[0].server_pids, vec![300]);
 
         // A bare router names nothing at all — the binary, no argument — so
         // it is probed on the default ports, children and all.
