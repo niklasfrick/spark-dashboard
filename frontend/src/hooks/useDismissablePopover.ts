@@ -15,12 +15,18 @@ export interface DismissablePopover<T extends HTMLElement, P extends HTMLElement
   popoverRef: RefObject<P | null>
 }
 
+/** Every open popover as the elements a pointer is inside of, last opened last. */
+const openPopovers: Array<() => Array<HTMLElement | null>> = []
+
 /**
  * A popover that closes when the pointer goes down outside it, or on Escape.
  *
  * Both are what a reader expects of anything that covers the page, and getting
  * either wrong strands the operator behind a panel they cannot dismiss — so the
  * dashboard has one implementation rather than one per popover.
+ *
+ * One can open from inside another, wherever it renders: a pointer inside the
+ * later one is not outside the earlier, and Escape closes the last one opened.
  *
  * It starts closed unless told otherwise, for a control that mounts because the
  * operator just asked for what it opens.
@@ -39,23 +45,27 @@ export function useDismissablePopover<
   useEffect(() => {
     if (!open) return
 
+    const elements = () => [containerRef.current, popoverRef.current]
+    openPopovers.push(elements)
+
     function onPointerDown(event: MouseEvent | TouchEvent) {
       const target = event.target as Node
-      const inside = [containerRef.current, popoverRef.current].some(
-        (element) => element?.contains(target),
-      )
+      const inside = openPopovers
+        .slice(openPopovers.indexOf(elements))
+        .some((popover) => popover().some((element) => element?.contains(target)))
       if (containerRef.current && !inside) {
         setOpen(false)
       }
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape' && openPopovers.at(-1) === elements) setOpen(false)
     }
 
     document.addEventListener('mousedown', onPointerDown)
     document.addEventListener('touchstart', onPointerDown)
     document.addEventListener('keydown', onKey)
     return () => {
+      openPopovers.splice(openPopovers.indexOf(elements), 1)
       document.removeEventListener('mousedown', onPointerDown)
       document.removeEventListener('touchstart', onPointerDown)
       document.removeEventListener('keydown', onKey)
