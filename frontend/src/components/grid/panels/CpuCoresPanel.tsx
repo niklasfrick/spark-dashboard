@@ -1,6 +1,5 @@
 import { useElementSize } from '@/hooks/useElementSize'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
-import { coreUsageColor } from '@/lib/theme'
 import { usePanelDevice } from '../panelDevice'
 import { coreGridLayout } from './mode'
 import { PanelNotice } from './PanelNotice'
@@ -54,7 +53,7 @@ function CoreCell({ core, labelled }: { core: CoreMetrics; labelled: boolean }) 
       // out too small to label are still identifiable on hover.
       title={`Core ${core.id}: ${percent}%`}
       className="min-w-0 min-h-0 rounded-[2px] overflow-hidden flex items-center justify-between px-1 transition-colors duration-300"
-      style={{ backgroundColor: coreUsageColor(core.usage_percent) }}
+      style={{ backgroundColor: `var(--heat-${Math.min(5, Math.floor(core.usage_percent / 20) + 1)})` }}
     >
       {labelled && (
         <>

@@ -1,5 +1,4 @@
 import React from 'react'
-import { NVIDIA_THEME, thresholdColor } from '@/lib/theme'
 import type { GaugeSegment } from './ArcGauge'
 
 interface HBarProps {
@@ -70,8 +69,12 @@ export const HBar = React.memo(function HBar({
             const v = value ?? 0
             const percent = Math.min(Math.max(v / max, 0), 1) * 100
             const color = thresholds
-              ? thresholdColor(v, thresholds.warning, thresholds.critical)
-              : NVIDIA_THEME.accent
+              ? v >= thresholds.critical
+                ? 'var(--crit)'
+                : v >= thresholds.warning
+                  ? 'var(--warn)'
+                  : 'var(--mark)'
+              : 'var(--mark)'
             return (
               <div
                 className="h-full transition-all duration-500"

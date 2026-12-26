@@ -1,5 +1,4 @@
 import React, { useState, useCallback } from 'react'
-import { coreUsageColor } from '@/lib/theme'
 import type { CoreMetrics } from '@/types/metrics'
 
 interface CoreHeatmapProps {
@@ -33,7 +32,7 @@ export const CoreHeatmap = React.memo(function CoreHeatmap({ cores }: CoreHeatma
           <div
             key={core.id}
             className="h-[6px] lg:h-[10px] 2xl:h-[12px] rounded-[1px] transition-colors duration-300"
-            style={{ backgroundColor: coreUsageColor(core.usage_percent) }}
+            style={{ backgroundColor: `var(--heat-${Math.min(5, Math.floor(core.usage_percent / 20) + 1)})` }}
             onMouseEnter={(e) => handleMouseEnter(core, e)}
             onMouseLeave={handleMouseLeave}
           />

@@ -16,7 +16,6 @@ import { useLiveMotion } from '@/hooks/useLiveMotion'
 import { useChartClock } from '@/hooks/useMetricsStore'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import type { LiveClock } from '@/lib/liveClock'
-import { NVIDIA_THEME } from '@/lib/theme'
 import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 
 interface DataPoint {
@@ -336,7 +335,7 @@ function LiveLayer() {
                 dy="0.71em"
                 textAnchor="middle"
                 fontSize={11}
-                fill={NVIDIA_THEME.chartAxis}
+                fill="var(--ink-2)"
                 className="recharts-text recharts-cartesian-axis-tick-value"
               >
                 {formatTick(t, step)}
@@ -370,7 +369,7 @@ function LiveLayer() {
             <path
               className="recharts-curve recharts-tooltip-cursor"
               d={`M0,${plot.y}L0,${plot.y + plot.height}`}
-              stroke="#ccc"
+              stroke="var(--ink)"
               fill="none"
             />
             {hovered.map(({ line, value }) => (
@@ -443,13 +442,13 @@ const Frame = React.memo(
   function Frame({ left, right }: { left: YScale; right: YScale | null }) {
     return (
       <LineChart>
-        <CartesianGrid stroke={NVIDIA_THEME.chartGrid} strokeDasharray="3 3" vertical={false} />
+        <CartesianGrid stroke="var(--rule)" strokeDasharray="3 3" vertical={false} />
         {/* Holds the room under the plot that the time labels sit in. */}
         <XAxis type="number" domain={[0, 1]} tick={false} tickLine={false} axisLine={false} />
         <YAxis
           yAxisId="left"
           width={Y_AXIS_WIDTH}
-          stroke={NVIDIA_THEME.chartAxis}
+          stroke="var(--ink-2)"
           fontSize={11}
           tickLine={false}
           axisLine={false}
@@ -463,7 +462,7 @@ const Frame = React.memo(
             yAxisId="right"
             width={Y_AXIS_WIDTH}
             orientation="right"
-            stroke={NVIDIA_THEME.chartAxis}
+            stroke="var(--ink-2)"
             fontSize={11}
             tickLine={false}
             axisLine={false}
@@ -501,7 +500,7 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({
     () =>
       series && series.length > 0
         ? series.map((s, i) => ({ key: `s${i}`, label: s.label, color: s.color, axis: s.axis ?? 'left', data: s.data }))
-        : [{ key: 'value', label, color: color ?? NVIDIA_THEME.chartLine, axis: 'left', data: data ?? [] }],
+        : [{ key: 'value', label, color: color ?? 'var(--ink)', axis: 'left', data: data ?? [] }],
     [data, series, color, label],
   )
   const chartConfig = useMemo(

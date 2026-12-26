@@ -5,14 +5,14 @@ import { EditModeBar, type Refusal } from '@/components/grid/EditModeBar'
 import { PageConfig } from '@/components/grid/PageConfig'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import type { DashboardPage } from '@/lib/dashboard/schema'
+import '@/index.css'
 import '@/focus.css'
 
 // The edit bar on a phone, and keyboard focus on its controls.
 //
 // Both are things only a real browser can answer: jsdom measures every box as
-// 0×0, and has no `:focus-visible`. This project runs no Tailwind build, so the
-// bar's row geometry is inline and the focus ring is the plain stylesheet
-// imported above — exactly what the app ships for both.
+// 0×0, and has no `:focus-visible`. The stylesheets imported above are exactly
+// what the app ships.
 
 const PHONE = { width: 390, height: 844 }
 let restoreViewport = { width: 0, height: 0 }
@@ -142,9 +142,9 @@ describe('keyboard focus in the edit bar', () => {
     return style.outlineStyle === 'none' ? null : `${style.outlineStyle} ${style.outlineColor}`
   }
 
-  const GREEN_RING = 'solid rgba(118, 185, 0, 0.6)'
+  const INK_RING = 'solid rgb(23, 28, 31)'
 
-  it('rings every control reached with Tab, in the one shared green', async () => {
+  it('rings every control reached with Tab, in the one shared ink', async () => {
     render(<Bar editing dirty narrow={false} removed="GPU utilisation" />)
 
     const controls = ['Undo', 'Add panel', 'Discard', 'Save layout']
@@ -152,7 +152,7 @@ describe('keyboard focus in the edit bar', () => {
       await userEvent.tab()
       const focused = document.activeElement as Element
       expect(focused.textContent).toBe(name)
-      expect(ring(focused)).toBe(GREEN_RING)
+      expect(ring(focused)).toBe(INK_RING)
     }
   })
 
@@ -162,7 +162,7 @@ describe('keyboard focus in the edit bar', () => {
 
     await userEvent.tab()
     expect(document.activeElement).toBe(trigger)
-    expect(ring(trigger)).toBe(GREEN_RING)
+    expect(ring(trigger)).toBe(INK_RING)
   })
 
   it('leaves no ring on a control clicked with the mouse', async () => {

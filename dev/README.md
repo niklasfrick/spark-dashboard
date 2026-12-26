@@ -97,7 +97,7 @@ GIF over 10 MB fails the run and leaves `docs/` untouched.
 Prerequisites: `ffmpeg` on the `PATH`, Playwright's chromium (`cd frontend &&
 npx playwright install chromium`, the same one the browser tests use), port
 3001 free, and internet access — the model avatars are loaded from Hugging
-Face and the fonts from Google Fonts. Commit the new files and the README change yourself.
+Face. Commit the new files and the README change yourself.
 
 ## Required environment variables
 

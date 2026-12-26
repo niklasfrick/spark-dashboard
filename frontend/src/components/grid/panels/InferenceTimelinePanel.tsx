@@ -8,7 +8,6 @@ import {
   timelineSpan,
   type TimelineAxis,
 } from '@/lib/inferenceTimeline'
-import { NVIDIA_THEME } from '@/lib/theme'
 import { EnginePanelBody } from './EnginePanelBody'
 import { engineIdentity } from './engineLabel'
 import { PanelList } from './PanelList'
@@ -106,7 +105,7 @@ function RequestRow({
           style={{
             left: `${leftPercent}%`,
             width: `${widthPercent}%`,
-            backgroundColor: NVIDIA_THEME.accent,
+            backgroundColor: 'var(--mark)',
           }}
         />
       </span>

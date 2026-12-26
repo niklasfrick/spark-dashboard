@@ -1,139 +1,165 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap');
 @import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-@custom-variant dark (&:is(.dark *));
+@import "@fontsource/b612/latin-400.css";
+@import "@fontsource/b612/latin-700.css";
 
-@theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Inter', sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
-}
-
+/* DESIGN.md, "Colors". Every colour in the app is one of these names, chosen
+   once per theme. `data-theme` is set before the first paint by the script in
+   index.html, and by hooks/useTheme from then on. */
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+  color-scheme: light;
+  --page: #BABFC2;
+  --panel: #DADDDF;
+  --plot: #C3C8CB;
+  --band: #EDEFF0;
+  --hover: #C8CDD0;
+  --press: #B6BCC0;
+  --rule: #ACB6BB;
+  --edge: #737D83;
+  --ink: #171C1F;
+  --ink-2: #414A4F;
+  --mark: #56626A;
+  --series-2: #4C585F;
+  --series-3: #646F76;
+  --part-1: #4F595F;
+  --part-2: #6B767D;
+  --part-3: #828C94;
+  --on-part-1: #FFFFFF;
+  --on-part-2: #FFFFFF;
+  --on-part-3: #171C1F;
+  --heat-1: #E3E7E9;
+  --heat-2: #BCC4C9;
+  --heat-3: #929DA3;
+  --heat-4: #68747B;
+  --heat-5: #38434A;
+  --on-heat-1: #171C1F;
+  --on-heat-2: #171C1F;
+  --on-heat-3: #171C1F;
+  --on-heat-4: #FFFFFF;
+  --on-heat-5: #FFFFFF;
+  --warn: #EFA000;
+  --on-warn: #171C1F;
+  --crit: #C0142C;
+  --on-crit: #FFFFFF;
+  --select: #171C1F;
+  --on-select: #EDEFF0;
 }
 
-.dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+[data-theme='night'] {
+  color-scheme: dark;
+  --page: #0F1214;
+  --panel: #1D2226;
+  --plot: #15191C;
+  --band: #2E363B;
+  --hover: #2A3136;
+  --press: #373F45;
+  --rule: #3C454B;
+  --edge: #78838A;
+  --ink: #D3D9DB;
+  --ink-2: #A3ACB1;
+  --mark: #87929A;
+  --series-2: #99A4AA;
+  --series-3: #6F7A81;
+  --part-1: #7D888F;
+  --part-2: #626D74;
+  --part-3: #4B565C;
+  --on-part-1: #0F1214;
+  --on-part-2: #FFFFFF;
+  --on-part-3: #FFFFFF;
+  --heat-1: #23292D;
+  --heat-2: #3B454B;
+  --heat-3: #59656C;
+  --heat-4: #7F8B92;
+  --heat-5: #B4BEC3;
+  --on-heat-1: #D3D9DB;
+  --on-heat-2: #D3D9DB;
+  --on-heat-3: #FFFFFF;
+  --on-heat-4: #0F1214;
+  --on-heat-5: #0F1214;
+  --warn: #CE910E;
+  --on-warn: #15191C;
+  --crit: #D42C3C;
+  --on-crit: #FFFFFF;
+  --select: #D3D9DB;
+  --on-select: #15191C;
+}
+
+/* `initial` first: Tailwind's own palette, radii, shadows and mono face do not
+   exist here, so a class outside the design language draws nothing. */
+@theme inline {
+  --color-*: initial;
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-plot: var(--plot);
+  --color-band: var(--band);
+  --color-hover: var(--hover);
+  --color-press: var(--press);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-mark: var(--mark);
+  --color-series-2: var(--series-2);
+  --color-series-3: var(--series-3);
+  --color-part-1: var(--part-1);
+  --color-part-2: var(--part-2);
+  --color-part-3: var(--part-3);
+  --color-on-part-1: var(--on-part-1);
+  --color-on-part-2: var(--on-part-2);
+  --color-on-part-3: var(--on-part-3);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+  --color-heat-5: var(--heat-5);
+  --color-on-heat-1: var(--on-heat-1);
+  --color-on-heat-2: var(--on-heat-2);
+  --color-on-heat-3: var(--on-heat-3);
+  --color-on-heat-4: var(--on-heat-4);
+  --color-on-heat-5: var(--on-heat-5);
+  --color-warn: var(--warn);
+  --color-on-warn: var(--on-warn);
+  --color-crit: var(--crit);
+  --color-on-crit: var(--on-crit);
+  --color-select: var(--select);
+  --color-on-select: var(--on-select);
+  --font-*: initial;
+  --font-sans: 'B612', sans-serif;
+  --shadow-*: initial;
+  --radius-*: initial;
+  --radius-sm: 3px;
+  /* Label 12/16, body 14/18, heading 18/24. */
+  --text-sm--line-height: 18px;
+  --text-lg--line-height: 24px;
 }
 
 @layer base {
-  /* The app is dark-only (`.dark` is never applied), and its own surface is
-     #08080a. iOS paints the status bar, toolbar and overscroll from the
-     document canvas and theme-color, so the canvas must be that same near-black
-     instead of the unused light theme's white. */
   * {
-    @apply border-border;
-    }
+    border-color: var(--edge);
+    scrollbar-width: thin;
+  }
+  /* The canvas too: iOS paints the status bar, toolbar and overscroll from it. */
+  html, body {
+    background-color: var(--page);
+  }
   body {
-    @apply text-foreground;
-    background-color: #08080a;
-    }
-  html {
-    @apply font-sans;
-    color-scheme: dark;
-    background-color: #08080a;
-    }
+    @apply text-sm text-ink;
+    accent-color: var(--ink);
+    caret-color: var(--ink);
+    scrollbar-color: var(--edge) transparent;
+  }
+  ::selection {
+    background-color: var(--select);
+    color: var(--on-select);
+  }
+  .lucide {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    stroke-width: 1.5;
+  }
+  code {
+    @apply font-sans font-bold text-ink;
+  }
 }
 
 @keyframes pulse-dot {
@@ -271,12 +297,3 @@ li.mobile-menu-item:nth-last-child(3) { --leave: 2; }
 @media (pointer: coarse) {
   input, select, textarea { font-size: 16px; line-height: normal; }
 }
-
-/* Subtle scrollbar for dark theme */
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #252529; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
-
-/* Gauge glow filter — reused by ArcGauge */
-.gauge-glow { filter: drop-shadow(0 0 4px var(--glow-color, #76B900)); }
