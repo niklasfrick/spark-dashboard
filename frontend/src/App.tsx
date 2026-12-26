@@ -70,7 +70,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
       <AppHeader
         status={connectionStatus}
         isStale={isStale}
-        pages={
+        pages={(closeMenu) =>
           document && (
             <PageBar
               document={document}
@@ -81,6 +81,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
               readOnly={readOnly}
               editing={editing}
               actions={actions}
+              closeMenu={closeMenu}
             />
           )
         }

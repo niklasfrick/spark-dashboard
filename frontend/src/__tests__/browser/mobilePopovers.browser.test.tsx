@@ -61,6 +61,11 @@ async function openApp(viewport: { width: number; height: number }): Promise<voi
 const click = (name: string | RegExp) =>
   userEvent.click(screen.getAllByRole('button', { name })[0])
 
+async function addPage(): Promise<void> {
+  await click(/^Open menu/)
+  await click('Add page')
+}
+
 const runningEngine = (endpoint: string): EngineSnapshot => ({
   engine_type: 'Vllm',
   endpoint,
@@ -79,7 +84,7 @@ const fontSizes = () =>
 
 describe('a field on a touch screen', () => {
   it.each<[string, () => Promise<void>]>([
-    ['in the new page dialog', () => click('Add page')],
+    ['in the new page dialog', addPage],
     ['in the page config', () => click('Page config')],
     [
       'in a panel’s settings',
@@ -153,7 +158,7 @@ describe('a popover on a phone', () => {
       }
     }
     document.addEventListener('focusin', record)
-    await click('Add page')
+    await addPage()
     document.removeEventListener('focusin', record)
 
     expect(focusedAt).toHaveLength(1)
