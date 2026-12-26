@@ -11,6 +11,8 @@ import {
   requestedCells,
   restorePanel,
   sessionIsDirty,
+  setPanelForm,
+  setPanelSeries,
   setPanelWindow,
   withPagePanels,
 } from './editing'
@@ -285,17 +287,23 @@ describe('putting a removed panel back', () => {
     expect(sessionIsDirty(panels, back)).toBe(false)
   })
 
-  it('keeps its title, binding and window', () => {
+  it('keeps its title, binding, window, form and series', () => {
     const pinned: DashboardPanel = {
       ...panel('a', at(0, 0, 6, 4)),
       title: 'Node 3 RAM',
       binding: { kind: 'gpu', index: 1 },
       window: '15m',
+      form: 'stacked',
+      series: ['gpu', 'cpu'],
     }
 
     const [back] = restored(restorePanel([], { panel: pinned, index: 0 }))
-
     expect(back).toBe(pinned)
+
+    // Its cells and its id both taken since: a new place and name, the rest its own.
+    const taken = panel('a', at(0, 0, 6, 4))
+    const [moved] = restored(restorePanel([taken], { panel: pinned, index: 0 }))
+    expect(moved).toEqual({ ...pinned, id: moved.id, geometry: at(6, 0, 6, 4) })
   })
 
   it('goes to the first free slot of its size when its own cells are taken', () => {
@@ -369,6 +377,36 @@ describe('a panel’s own time window', () => {
   })
 })
 
+describe('a panel’s chart type and series', () => {
+  const panels = [panel('a', at(0, 0, 6, 4)), panel('b', at(6, 0, 6, 4))]
+
+  it('changes that panel and no other', () => {
+    const drawn = setPanelForm(panels, 'a', 'gauge')
+    const narrowed = setPanelSeries(drawn, 'a', ['used'])
+
+    expect(narrowed[0]).toEqual({ ...panels[0], form: 'gauge', series: ['used'] })
+    expect(narrowed[1]).toBe(panels[1])
+  })
+
+  it('keeps the series and the window when the form changes', () => {
+    const [chosen] = setPanelSeries(setPanelWindow(panels, 'a', '15m'), 'a', ['gpu'])
+    expect(setPanelForm([chosen], 'a', 'figure')[0]).toEqual({ ...chosen, form: 'figure' })
+  })
+
+  it('goes back to automatic by dropping the form', () => {
+    const back = setPanelForm(setPanelForm(panels, 'a', 'gauge'), 'a', undefined)
+    expect(back[0]).not.toHaveProperty('form')
+  })
+
+  it('keeps the series in the panel type’s order, and none at all when every one is chosen', () => {
+    expect(setPanelSeries(panels, 'a', ['free', 'used'])[0].series).toEqual(['used', 'free'])
+
+    const every = ['used', 'gpu', 'cpu', 'cache', 'free']
+    expect(setPanelSeries(panels, 'a', every)[0]).not.toHaveProperty('series')
+    expect(setPanelSeries(setPanelSeries(panels, 'a', ['gpu']), 'a', undefined)[0]).toEqual(panels[0])
+  })
+})
+
 describe('pointing a panel at a target', () => {
   it('pins it to the target the operator chose', () => {
     const [pinned] = repointPanel([panel('a', at(0, 0, 6, 4))], 'a', { kind: 'gpu', index: 2 })
@@ -435,5 +473,17 @@ describe('whether a session holds unsaved changes', () => {
     expect(sessionIsDirty(pinned, repointPanel(pinned, 'a', { kind: 'gpu', index: 2 }))).toBe(true)
     expect(sessionIsDirty(stored, repointPanel(pinned, 'a', FOLLOW))).toBe(false)
     expect(sessionIsDirty(stored, setPanelWindow(stored, 'a', '15m'))).toBe(true)
+  })
+
+  it('is dirty after a new form or selection, and clean once put back', () => {
+    const drawn = setPanelForm(stored, 'a', 'table')
+    expect(sessionIsDirty(stored, drawn)).toBe(true)
+    expect(sessionIsDirty(drawn, setPanelForm(drawn, 'a', 'gauge'))).toBe(true)
+    expect(sessionIsDirty(stored, setPanelForm(drawn, 'a', undefined))).toBe(false)
+
+    const narrowed = setPanelSeries(stored, 'a', ['cpu', 'gpu'])
+    expect(sessionIsDirty(stored, narrowed)).toBe(true)
+    expect(sessionIsDirty(narrowed, setPanelSeries(narrowed, 'a', ['gpu', 'cpu']))).toBe(false)
+    expect(sessionIsDirty(stored, setPanelSeries(narrowed, 'a', undefined))).toBe(false)
   })
 })

@@ -52,22 +52,7 @@ import {
 // themselves render.
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => ({
-  TimeSeriesChart: (props: {
-    data?: Array<{ value: number }>
-    series?: Array<{ label: string; data: Array<{ value: number }> }>
-  }) => (
-    <div data-testid="chart" data-values={props.data?.map((p) => p.value).join(',')}>
-      {props.series?.map((s) => (
-        <div
-          key={s.label}
-          data-testid={`chart-series-${s.label}`}
-          data-values={s.data.map((p) => p.value).join(',')}
-        />
-      ))}
-    </div>
-  ),
-}))
+vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
 
 const ALPHA = 'http://localhost:8000'
 const BETA = 'http://localhost:8001'

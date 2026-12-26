@@ -16,10 +16,12 @@
 
 import type { PanelBinding } from './bindings'
 import { FOLLOW } from './bindings'
+import { readSeriesSelection, type PanelForm } from './forms'
 import { firstFreeSlot, readGeometry, GRID_COLUMNS, type PanelGeometry } from './grid'
 import { defaultPanelSize, type PanelType } from './panels'
 import {
   panelTitle,
+  writePanel,
   DEFAULT_TIME_WINDOW,
   type DashboardDocument,
   type DashboardPanel,
@@ -226,10 +228,9 @@ export function addPanel(panels: readonly DashboardPanel[], type: PanelType): Ad
 }
 
 /**
- * Whether the session holds anything the stored page does not: a panel moved,
- * resized, added, removed, renamed, repointed or given another window.
+ * Whether saving the session would change what is stored of the page's panels.
  *
- * Compared by value rather than by identity, so a panel dragged away and back
+ * Compared as written rather than by identity, so a panel dragged away and back
  * again leaves the session clean, and discarding it needs no second thought.
  */
 export function sessionIsDirty(
@@ -237,19 +238,13 @@ export function sessionIsDirty(
   working: readonly DashboardPanel[],
 ): boolean {
   if (saved.length !== working.length) return true
-  const stored = new Map(saved.map((panel) => [panel.id, panel]))
+  const stored = new Map(saved.map((panel) => [panel.id, asWritten(panel)]))
 
-  return working.some((panel) => {
-    const was = stored.get(panel.id)
-    return (
-      !was ||
-      was.type !== panel.type ||
-      was.title !== panel.title ||
-      was.window !== panel.window ||
-      !samePlacement(was.geometry, panel.geometry) ||
-      !sameBinding(was.binding, panel.binding)
-    )
-  })
+  return working.some((panel) => stored.get(panel.id) !== asWritten(panel))
+}
+
+function asWritten(panel: DashboardPanel): string {
+  return JSON.stringify(writePanel(panel))
 }
 
 /**
@@ -279,7 +274,7 @@ export type RestorePanelOutcome =
   | { status: 'out-of-room' }
 
 /**
- * The page with a removed panel put back: its id, title, binding and window,
+ * The page with a removed panel put back as it was, title, form and all,
  * at its own place in the list and on its own cells.
  *
  * Its cells may have been taken since, by a drag, a resize or an addition into
@@ -346,6 +341,38 @@ export function setPanelWindow(
   return mapPanel(panels, panelId, (panel) => ({ ...panel, window }))
 }
 
+/** The page with one panel drawn in another form, or put back to automatic. */
+export function setPanelForm(
+  panels: readonly DashboardPanel[],
+  panelId: string,
+  form: PanelForm | undefined,
+): DashboardPanel[] {
+  return mapPanel(panels, panelId, (panel) => {
+    const next = { ...panel }
+    delete next.form
+    return form === undefined ? next : { ...next, form }
+  })
+}
+
+/**
+ * The page with one panel showing only the series named, or all of them.
+ *
+ * Read the way a stored selection is, so naming every series is the same as
+ * naming none and ticking one off and on again leaves the panel as it was.
+ */
+export function setPanelSeries(
+  panels: readonly DashboardPanel[],
+  panelId: string,
+  series: readonly string[] | undefined,
+): DashboardPanel[] {
+  return mapPanel(panels, panelId, (panel) => {
+    const chosen = readSeriesSelection(series, panel.type)
+    const next = { ...panel }
+    delete next.series
+    return chosen === undefined ? next : { ...next, series: chosen }
+  })
+}
+
 /**
  * The page with one panel pointed somewhere else — pinned to a concrete GPU or
  * engine, or put back to following the page's selection.
@@ -393,10 +420,4 @@ function overlaps(a: PanelGeometry, b: PanelGeometry): boolean {
 
 function samePlacement(a: PanelGeometry, b: PanelGeometry): boolean {
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
-}
-
-function sameBinding(a: PanelBinding, b: PanelBinding): boolean {
-  if (a.kind === 'gpu' && b.kind === 'gpu') return a.index === b.index
-  if (a.kind === 'engine' && b.kind === 'engine') return a.endpoint === b.endpoint
-  return a.kind === b.kind && a.kind !== 'gpu' && a.kind !== 'engine'
 }

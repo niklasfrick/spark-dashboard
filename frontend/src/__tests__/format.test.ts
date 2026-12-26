@@ -12,6 +12,7 @@ import {
   engineIconPath,
   engineModelLabel,
   formatLoadedModelSize,
+  formatReading,
   formatMibAsGb,
   formatRetainedSince,
   formatRetainedSinceFull,
@@ -591,5 +592,29 @@ describe('coverageNote', () => {
         ],
       }),
     ).toBe('TTFT mean 2 of 2, TPOT mean 1 of 2 engines')
+  })
+})
+
+describe('formatReading', () => {
+  it('writes a value the way its unit is read, the number apart from the unit', () => {
+    expect(formatReading(41.6, 'percent')).toEqual({ value: '42', unit: '%' })
+    expect(formatReading(61.4, 'celsius')).toEqual({ value: '61', unit: '°C' })
+    expect(formatReading(219.7, 'watts')).toEqual({ value: '220', unit: 'W' })
+    expect(formatReading(2100, 'mhz')).toEqual({ value: '2100', unit: 'MHz' })
+    expect(formatReading(24 * 1024 ** 3, 'bytes')).toEqual({ value: '24.0', unit: 'GB' })
+    expect(formatReading(4 * 1024 ** 2, 'bytes-per-sec')).toEqual({ value: '4.0', unit: 'MB/s' })
+    expect(formatReading(17_282, 'mib')).toEqual({ value: '16.9', unit: 'GB' })
+    expect(formatReading(812.34, 'tokens-per-sec')).toEqual({ value: '812.3', unit: 'tok/s' })
+    expect(formatReading(1_234_000, 'tokens')).toEqual({ value: '1.2M', unit: 'tok' })
+    expect(formatReading(210.4, 'ms')).toEqual({ value: '210', unit: 'ms' })
+    expect(formatReading(4_200, 'ms')).toEqual({ value: '4.20', unit: 's' })
+    expect(formatReading(3, 'count')).toEqual({ value: '3', unit: '' })
+    expect(formatReading(6.52, 'per-step')).toEqual({ value: '6.5', unit: '/step' })
+    expect(formatReading(3.417, 'tokens-per-draft')).toEqual({ value: '3.42', unit: 'tok/draft' })
+  })
+
+  it('keeps the tenths of a goodput figure, short of a round hundred', () => {
+    expect(formatReading(99.94, 'percent-tenths')).toEqual({ value: '99.9', unit: '%' })
+    expect(formatReading(100, 'percent-tenths')).toEqual({ value: '100', unit: '%' })
   })
 })

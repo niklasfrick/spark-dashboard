@@ -66,6 +66,44 @@ const MIGRATION_FIXTURES: MigrationFixture[] = [
       expect(document.pages[0].panels[1].binding).toEqual({ kind: 'gpu', index: 1 })
     },
   },
+  {
+    name: 'a v2 document, from before a panel’s chart type and series',
+    stored: {
+      version: 2,
+      pages: [
+        {
+          id: 'overview',
+          name: 'Overview',
+          source: { kind: 'all' },
+          panels: [
+            {
+              id: 'latency',
+              type: 'engine-latency',
+              title: 'Tail',
+              geometry: { x: 0, y: 0, w: 6, h: 3 },
+              binding: { kind: 'engine', endpoint: 'http://localhost:8000' },
+              window: '10m',
+            },
+          ],
+        },
+      ],
+    },
+    from: 2,
+    expect: (document) => {
+      // Neither key: automatic, with every series, which is what it was.
+      expect(document.pages[0].source).toEqual({ kind: 'all' })
+      expect(document.pages[0].panels).toEqual([
+        {
+          id: 'latency',
+          type: 'engine-latency',
+          title: 'Tail',
+          geometry: { x: 0, y: 0, w: 6, h: 3 },
+          binding: { kind: 'engine', endpoint: 'http://localhost:8000' },
+          window: '10m',
+        },
+      ])
+    },
+  },
 ]
 
 /** A stand-in migration, so the runner's chaining is covered before there is a real one. */

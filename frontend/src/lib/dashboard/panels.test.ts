@@ -7,10 +7,10 @@ import {
   defaultPanelSize,
   defaultPanelTitle,
   isKnownPanelType,
+  isWindowedType,
   panelBindingKind,
   panelMetricGroups,
   panelTypesByGroup,
-  panelUsesWindow,
 } from './panels'
 
 describe('the panel type vocabulary', () => {
@@ -122,20 +122,20 @@ describe('defaultPanelSize', () => {
   })
 })
 
-describe('panelUsesWindow', () => {
+describe('isWindowedType', () => {
   it('reports a charting panel as covering a time window', () => {
-    expect(panelUsesWindow('gpu-power')).toBe(true)
-    expect(panelUsesWindow('engine-latency')).toBe(true)
+    expect(isWindowedType('gpu-power')).toBe(true)
+    expect(isWindowedType('engine-latency')).toBe(true)
   })
 
   it('reports the log panel as not covering one', () => {
     // Logs are a live tail of whatever the engine last printed, so offering a
     // window to choose would be a control that changes nothing.
-    expect(panelUsesWindow('logs')).toBe(false)
+    expect(isWindowedType('logs')).toBe(false)
   })
 
   it('reports an unimplemented panel as not covering one', () => {
-    expect(panelUsesWindow('gpu-voltage')).toBe(false)
+    expect(isWindowedType('gpu-voltage')).toBe(false)
   })
 })
 

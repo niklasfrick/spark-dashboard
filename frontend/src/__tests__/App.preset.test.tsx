@@ -16,9 +16,7 @@ import type { EngineSnapshot, GpuMetrics, MetricsSnapshot } from '../types/metri
 // which is exactly the state a fresh install is in.
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => ({
-  TimeSeriesChart: () => <div data-testid="chart" />,
-}))
+vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
 
 const GIB = 1_073_741_824
 const MIB = 1_048_576

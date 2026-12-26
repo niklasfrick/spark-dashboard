@@ -6,7 +6,7 @@ import {
   type BindingChoice,
 } from '@/lib/dashboard/bindingChoices'
 import type { PanelBinding } from '@/lib/dashboard/bindings'
-import { defaultPanelTitle, panelBindingKind, panelUsesWindow } from '@/lib/dashboard/panels'
+import { defaultPanelTitle, isWindowedType, panelBindingKind } from '@/lib/dashboard/panels'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
 import { snapshotGpus } from '@/lib/identity'
 import { TIME_WINDOWS, type TimeWindow } from '@/types/events'
@@ -87,7 +87,7 @@ export function PanelSettings({
         />
       </Field>
 
-      {panelUsesWindow(panel.type) && (
+      {isWindowedType(panel.type) && (
         <Field label="Time window">
           <Select
             value={panel.window}

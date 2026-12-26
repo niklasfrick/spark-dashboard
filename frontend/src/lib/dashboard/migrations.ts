@@ -52,13 +52,22 @@ const addPageSource: DashboardMigration = {
 }
 
 /**
+ * v2 → v3: the per-panel `form` and `series` arrived. Additive — a panel with
+ * neither is automatic and shows every series, which is what every v2 panel did.
+ */
+const addPanelForm: DashboardMigration = {
+  from: 2,
+  migrate: (document) => ({ ...document }),
+}
+
+/**
  * The real path, targeting the current version.
  *
  * Adding a migration means appending it here, bumping
  * `DASHBOARD_SCHEMA_VERSION`, and adding a fixture to `migrations.test.ts`.
  */
 export const DASHBOARD_MIGRATION_PATH: MigrationPath = {
-  migrations: [addPageSource],
+  migrations: [addPageSource, addPanelForm],
   target: DASHBOARD_SCHEMA_VERSION,
 }
 

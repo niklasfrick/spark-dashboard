@@ -16,11 +16,7 @@ import type { EngineMetrics, EngineSnapshot, GpuMetrics, MetricsSnapshot } from 
 // affordance that changes the selection is local to this spec, because the UI
 // for changing it ships later (#84/#85) and the machinery has to be right
 // first.
-vi.mock('@/components/charts/TimeSeriesChart', () => ({
-  TimeSeriesChart: (props: { data?: Array<{ value: number }> }) => (
-    <div data-testid="chart" data-values={props.data?.map((p) => p.value).join(',')} />
-  ),
-}))
+vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
 
 const ALPHA = 'http://localhost:8000'
 const BETA = 'http://localhost:8001'

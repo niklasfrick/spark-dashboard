@@ -19,24 +19,7 @@ import type { GpuEventData, GpuMetrics, MetricsSnapshot } from '../types/metrics
 // values, rates, legends, placeholders) is asserted as the operator sees it.
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => ({
-  TimeSeriesChart: (props: {
-    data?: Array<{ value: number }>
-    series?: Array<{ label: string; data: Array<{ value: number }> }>
-  }) => (
-    // Values live in attributes, not text, so text assertions only ever match
-    // what the panels themselves render.
-    <div data-testid="chart" data-values={props.data?.map((p) => p.value).join(',')}>
-      {props.series?.map((s) => (
-        <div
-          key={s.label}
-          data-testid={`chart-series-${s.label}`}
-          data-values={s.data.map((p) => p.value).join(',')}
-        />
-      ))}
-    </div>
-  ),
-}))
+vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
 
 const GIB = 1_073_741_824
 const MIB = 1_048_576

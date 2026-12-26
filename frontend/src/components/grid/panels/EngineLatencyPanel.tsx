@@ -5,13 +5,12 @@ import { useLatencyMode } from '@/hooks/useLatencyMode'
 import { computeTrend } from '@/lib/engineStats'
 import { formatDurationMs, formatTtft, fmtVal } from '@/lib/format'
 import {
+  LATENCY_SERIES,
   pickLatencyValue,
   reportedLatencyStatistics,
   shownLatencyStatistic,
   type LatencyDimension,
-  type LatencyMode,
 } from '@/lib/latencyMode'
-import type { EngineSeriesName } from '@/lib/metricsHistoryStore'
 import type { LatencyPercentiles } from '@/types/metrics'
 import { reportedLines } from './reportedLines'
 import { EnginePanelBody } from './EnginePanelBody'
@@ -161,15 +160,3 @@ export function EngineLatencyPanel({ panel }: PanelContentProps) {
     />
   )
 }
-
-/**
- * Which series carries each latency dimension under each statistic. The
- * percentile series are ingested alongside the averages, so switching the mode
- * re-reads history rather than starting a new one.
- */
-const LATENCY_SERIES = {
-  ttft: { avg: 'ttft', p50: 'ttftP50', p95: 'ttftP95', p99: 'ttftP99' },
-  itl: { avg: 'interTokenLatency', p50: 'itlP50', p95: 'itlP95', p99: 'itlP99' },
-  e2e: { avg: 'e2eLatency', p50: 'e2eP50', p95: 'e2eP95', p99: 'e2eP99' },
-  tpot: { avg: 'tpot', p50: 'tpotP50', p95: 'tpotP95', p99: 'tpotP99' },
-} as const satisfies Record<LatencyDimension, Record<LatencyMode, EngineSeriesName>>
