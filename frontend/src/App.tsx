@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { ConnectionLostContext } from './hooks/useConnectionLost'
 import { useDashboardConfiguration } from './hooks/useDashboardConfiguration'
 import { useMetrics } from './hooks/useMetrics'
 import { useMetricsStore } from './hooks/useMetricsStore'
@@ -9,9 +10,11 @@ import { useTheme } from './hooks/useTheme'
 import { LogStreamProvider } from './hooks/LogStreamProvider'
 import { MetricsStoreProvider } from './hooks/MetricsStoreProvider'
 import { AppHeader } from './components/AppHeader'
+import { ConnectionBadge } from './components/ConnectionBadge'
 import { ConfigurationNotices } from './components/ConfigurationNotices'
 import { GridPageEditor } from './components/grid/GridPageEditor'
 import { PageConfig } from './components/grid/PageConfig'
+import { ThemeSwitch } from './components/ThemeSwitch'
 import { PageBar } from './components/pages/PageBar'
 import { withPagePanels } from './lib/dashboard/editing'
 import { canRemovePage } from './lib/dashboard/pages'
@@ -19,7 +22,7 @@ import type { SaveOutcome } from './lib/dashboard/client'
 import type { DashboardDocument, DashboardPage, DashboardPanel } from './lib/dashboard/schema'
 
 /**
- * One dashboard page: the masthead, the configuration banners, and the panels.
+ * One dashboard page: the header, the configuration notices, and the panels.
  *
  * Snapshots are ingested here and nowhere else — each panel subscribes to its
  * own series through the store, so this shell does not re-render per snapshot
@@ -29,10 +32,11 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   const { connectionStatus, isStale } = useMetrics(useMetricsStore())
   const { document, notices: configurationNotices, readOnly, save, reset } =
     useDashboardConfiguration()
-  // The edit session lives in the editor below, but the header has to know about
-  // it: switching pages unmounts the session, so the page list holds still for
-  // as long as there is unsaved work in it.
+  // The edit session lives in the page below, and while it is open the header is
+  // its edit bar. The page draws its controls into the header itself, so they
+  // stay part of the session.
   const [editing, setEditing] = useState(false)
+  const [controls, setControls] = useState<HTMLDivElement | null>(null)
 
   // Null document means the load has not resolved; rendering nothing beats
   // flashing the preset past an operator whose real page is milliseconds away.
@@ -66,11 +70,16 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   // pages, and the page's own Page config renames, moves, repoints and deletes it.
   const actions = usePageActions(document, page?.id, save, reset)
 
+  const status = <ConnectionBadge status={connectionStatus} isStale={isStale} />
+
   return (
-    <div className="h-dvh flex flex-col overflow-hidden">
+    // On a phone this is what scrolls, under a header that stays.
+    <div className="flex h-dvh flex-col overflow-hidden phone:scroll-pt-28 phone:overflow-x-hidden phone:overflow-y-auto">
       <AppHeader
-        status={connectionStatus}
-        isStale={isStale}
+        pageName={page?.name}
+        status={status}
+        editing={editing}
+        controlsRef={setControls}
         pages={(closeMenu) =>
           document && (
             <PageBar
@@ -80,7 +89,6 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
               // rather than none of them.
               activePageId={page?.id ?? pageId ?? ''}
               readOnly={readOnly}
-              editing={editing}
               actions={actions}
               closeMenu={closeMenu}
             />
@@ -90,26 +98,35 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
 
       <ConfigurationNotices notices={configurationNotices} />
 
-      <main className="flex-1 min-h-0 p-3 lg:p-4 2xl:p-5 min-[1920px]:p-6">
-        {page && (
-          <GridPageEditor
-            key={page.id}
-            page={page}
-            readOnly={readOnly}
-            onSave={savePanels}
-            pageConfig={
-              <PageConfig
-                page={page}
-                position={document.pages.indexOf(page)}
-                pageCount={document.pages.length}
-                canDelete={canRemovePage(document)}
-                readOnly={readOnly}
-                actions={actions}
-              />
-            }
-            onEditingChange={setEditing}
-          />
-        )}
+      {/* Three pixels short of the page margin: the grid keeps that much round
+          every panel. */}
+      <main className="min-h-0 flex-1 px-[5px] pb-[5px] phone:flex-[1_0_auto]">
+        <ConnectionLostContext.Provider value={connectionStatus !== 'connected' || isStale}>
+          {page && (
+            <GridPageEditor
+              key={page.id}
+              page={page}
+              readOnly={readOnly}
+              controls={controls}
+              status={status}
+              onSave={savePanels}
+              tools={
+                <>
+                  <ThemeSwitch />
+                  <PageConfig
+                    page={page}
+                    position={document.pages.indexOf(page)}
+                    pageCount={document.pages.length}
+                    canDelete={canRemovePage(document)}
+                    readOnly={readOnly}
+                    actions={actions}
+                  />
+                </>
+              }
+              onEditingChange={setEditing}
+            />
+          )}
+        </ConnectionLostContext.Provider>
         {document && !page && pageId !== null && <MissingPage pageId={pageId} />}
       </main>
     </div>
@@ -123,16 +140,16 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
  */
 function MissingPage({ pageId }: { pageId: string }) {
   return (
-    <div className="h-full flex items-center justify-center">
-      <div className="text-center">
-        <h2 className="text-xl font-bold text-zinc-50 mb-2">No page at this address</h2>
-        <p className="text-zinc-400 mb-4">
-          The dashboard configuration has no page “{pageId}”. It may have been deleted.
-        </p>
-        <a href="/" className="underline">
+    <div className="grid h-full place-content-center gap-2 p-4 text-center">
+      <h2 className="text-lg font-bold">No page at this address</h2>
+      <p className="text-ink-2">
+        The dashboard configuration has no page “{pageId}”. It may have been deleted.
+      </p>
+      <p>
+        <a href="/" className="underline underline-offset-2">
           Back to the dashboard
         </a>
-      </div>
+      </p>
     </div>
   )
 }

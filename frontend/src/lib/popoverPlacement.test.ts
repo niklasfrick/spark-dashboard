@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { placePopover, POPOVER_GAP, VIEWPORT_MARGIN, type AnchorBox } from './popoverPlacement'
+import { placeBeside, placePopover, POPOVER_GAP, VIEWPORT_MARGIN, type AnchorBox } from './popoverPlacement'
 
 // The SLO settings dialog is 14rem wide and about 200px tall; the cog is 24px.
 const DIALOG = { width: 224, height: 200 }
@@ -93,5 +93,25 @@ describe('placePopover', () => {
         )
       }
     }
+  })
+})
+
+describe('placeBeside', () => {
+  const settings = { width: 344, height: 400 }
+  const viewport = { width: 1280, height: 800 }
+
+  it('goes to the right of the panel, level with its top', () => {
+    const panel = { left: 8, right: 400, top: 60, bottom: 300 }
+    expect(placeBeside(panel, settings, viewport)).toEqual({ left: 406, top: 60 })
+  })
+
+  it('goes to the left of a panel with no room to its right, and stays on screen', () => {
+    const panel = { left: 900, right: 1272, top: 600, bottom: 792 }
+    expect(placeBeside(panel, settings, viewport)).toEqual({ left: 900 - 6 - 344, top: 392 })
+  })
+
+  it('goes below a panel as wide as the page', () => {
+    const panel = { left: 8, right: 1272, top: 60, bottom: 300 }
+    expect(placeBeside(panel, settings, viewport).top).toBeGreaterThan(300)
   })
 })

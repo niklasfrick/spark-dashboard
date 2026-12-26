@@ -87,12 +87,11 @@ export function formatAge(timestampMs: number, nowMs: number): string {
   return `${Math.floor(minutes / 60)}h`
 }
 
-/** Get temperature color class: green <70, yellow 70-85, red >85 */
-export function tempColor(celsius: number | null): string {
-  if (celsius === null) return 'text-zinc-500'
-  if (celsius >= 85) return 'text-red-500'
-  if (celsius >= 70) return 'text-yellow-500'
-  return 'text-green-500'
+const CLOCK = new Intl.DateTimeFormat([], { timeStyle: 'medium', hourCycle: 'h23' })
+
+/** A moment as the clock in the header reads it: "12:11:52". */
+export function formatClock(timestampMs: number): string {
+  return CLOCK.format(timestampMs)
 }
 
 // --- LLM Engine Formatting Functions (Phase 2) ---
@@ -448,16 +447,15 @@ export function formatLoadedModelSize(model: Pick<LoadedModel, 'size_bytes' | 'v
 }
 
 /**
- * A loaded model's context window as the chip beside its size: tokens in
- * binary thousands, the way context windows are named (2048 -> "2K ctx",
- * 131072 -> "128K ctx"), one decimal when not a whole number. Null -> null, so
- * the caller omits the chip.
+ * A loaded model's context window: tokens in binary thousands, the way context
+ * windows are named (2048 -> "2K", 131072 -> "128K"), one decimal when not a
+ * whole number. Null where the engine reports none.
  */
 export function formatContextLength(tokens: number | null): string | null {
   if (tokens === null || !Number.isFinite(tokens) || tokens <= 0) return null
-  if (tokens < 1024) return `${Math.round(tokens)} ctx`
+  if (tokens < 1024) return `${Math.round(tokens)}`
   const thousands = (tokens / 1024).toFixed(1).replace(/\.0$/, '')
-  return `${thousands}K ctx`
+  return `${thousands}K`
 }
 
 /**
@@ -551,18 +549,23 @@ export function formatReading(value: number, unit: Unit): { value: string; unit:
     case 'mib':
       return { value: formatMibAsGb(value), unit: 'GB' }
     case 'tokens-per-sec':
-      return { value: formatTps(value), unit: 'tok/s' }
+      return { value: value >= 1000 ? withThousands(value) : formatTps(value), unit: 'tok/s' }
     case 'tokens':
       return { value: formatCompactTokens(value), unit: 'tok' }
     case 'ms':
       return formatDurationMs(value)
     case 'count':
-      return { value: fmtInt(value), unit: '' }
+      return { value: withThousands(value), unit: '' }
     case 'per-step':
       return { value: value.toFixed(1), unit: '/step' }
     case 'tokens-per-draft':
       return { value: formatAcceptanceLength(value), unit: 'tok/draft' }
   }
+}
+
+/** 1102.4 as "1,102": past a thousand a tenth says nothing. */
+function withThousands(value: number): string {
+  return Math.round(value).toLocaleString('en-US')
 }
 
 /** "24.0 GB" as its number and its unit. */

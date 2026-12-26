@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App'
@@ -10,6 +10,7 @@ import {
 } from '../test/configurationServer'
 import { gridSubstitute } from '../test/gridSubstitute'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
+import { stubWindowWidth } from '../test/windowWidth'
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 
 // Editing a page on a phone, through the application seam: real routing, real
@@ -26,50 +27,7 @@ substituteWebSocket()
 const PHONE = 390
 const DESKTOP = 1280
 
-/**
- * Every element measured `width` px wide. jsdom measures nothing, so the
- * dashboard only knows the width it is told; `resize` tells it the window
- * changed, as turning a phone or dragging a window's edge does.
- */
-function measureAt(initial: number) {
-  const original = globalThis.ResizeObserver
-  const observers = new Set<Observer>()
-  let width = initial
-
-  class Observer {
-    private readonly callback: ResizeObserverCallback
-    constructor(callback: ResizeObserverCallback) {
-      this.callback = callback
-    }
-    report() {
-      this.callback(
-        [{ contentRect: { width, height: 600 } } as ResizeObserverEntry],
-        this as unknown as ResizeObserver,
-      )
-    }
-    observe() {
-      observers.add(this)
-      this.report()
-    }
-    unobserve() {}
-    disconnect() {
-      observers.delete(this)
-    }
-  }
-  globalThis.ResizeObserver = Observer as unknown as typeof ResizeObserver
-
-  return {
-    resize(next: number) {
-      width = next
-      act(() => observers.forEach((observer) => observer.report()))
-    },
-    restore() {
-      globalThis.ResizeObserver = original
-    },
-  }
-}
-
-let viewport: ReturnType<typeof measureAt>
+let viewport: ReturnType<typeof stubWindowWidth>
 
 function storedDocument(panels: unknown[]): string {
   return JSON.stringify({
@@ -100,12 +58,19 @@ async function openPage(fetchMock: FetchMock) {
 }
 
 const button = (name: string) => screen.getByRole('button', { name })
-const palette = () => screen.getByRole('region', { name: 'Panel palette' })
+const palette = () => screen.getByRole('dialog', { name: 'Panel palette' })
 const settings = () => screen.getByRole('dialog', { name: / settings$/ })
 
 async function addPanelOfType(title: string) {
   await userEvent.click(button('Add panel'))
   await userEvent.click(within(palette()).getByRole('button', { name: title }))
+}
+
+/** On a phone the button is in the menu. */
+async function editLayout() {
+  const burger = screen.queryByRole('button', { name: 'Open menu' })
+  if (burger) await userEvent.click(burger)
+  await userEvent.click(button('Edit layout'))
 }
 
 /** The panels of the one page in the single write the spec expects. */
@@ -118,11 +83,11 @@ async function saved(fetchMock: FetchMock): Promise<Array<Record<string, unknown
 beforeEach(() => {
   MockWebSocket.instances = []
   gridSubstitute.reset()
-  viewport = measureAt(PHONE)
+  viewport = stubWindowWidth(PHONE)
 })
 
 afterEach(() => {
-  viewport.restore()
+  vi.unstubAllGlobals()
 })
 
 describe('a page stacked on a phone', () => {
@@ -130,7 +95,7 @@ describe('a page stacked on a phone', () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await openPage(fetchMock)
 
-    await userEvent.click(button('Edit layout'))
+    await editLayout()
 
     expect(button('Save layout')).toBeEnabled()
     expect(screen.getByText('Move and resize on a wider screen.')).toBeInTheDocument()
@@ -152,7 +117,7 @@ describe('a page stacked on a phone', () => {
   it('adds a panel in the first free slot of the desktop arrangement', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await openPage(fetchMock)
-    await userEvent.click(button('Edit layout'))
+    await editLayout()
 
     await addPanelOfType('GPU Power')
 
@@ -167,7 +132,7 @@ describe('a page stacked on a phone', () => {
   it('says so, and adds nothing, when the page has no room', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(fullPage()) })
     await openPage(fetchMock)
-    await userEvent.click(button('Edit layout'))
+    await editLayout()
 
     await addPanelOfType('GPU Power')
 
@@ -178,11 +143,11 @@ describe('a page stacked on a phone', () => {
   it('removes a panel in one click, and Undo puts it back where it was', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await openPage(fetchMock)
-    await userEvent.click(button('Edit layout'))
+    await editLayout()
 
     await userEvent.click(button('Remove Memory'))
     expect(screen.queryByRole('region', { name: 'Memory' })).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Removed “Memory”. Undo')
+    expect(screen.getByRole('status')).toHaveTextContent('Removed “Memory”.')
 
     await userEvent.click(button('Undo'))
     screen.getByRole('region', { name: 'Memory' })
@@ -192,7 +157,7 @@ describe('a page stacked on a phone', () => {
   it('retitles a panel from its gear', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await openPage(fetchMock)
-    await userEvent.click(button('Edit layout'))
+    await editLayout()
 
     await userEvent.click(button('Configure CPU'))
     await userEvent.type(within(settings()).getByLabelText('Title'), 'Grace load')
@@ -205,14 +170,14 @@ describe('a page stacked on a phone', () => {
   it('asks before discarding changes, and discarding puts the stored page back', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await openPage(fetchMock)
-    await userEvent.click(button('Edit layout'))
+    await editLayout()
     await userEvent.click(button('Remove Memory'))
 
     await userEvent.click(button('Discard'))
     await userEvent.click(button('Discard changes'))
 
     screen.getByRole('region', { name: 'Memory' })
-    expect(button('Edit layout')).toBeInTheDocument()
+    expect(button('Open menu')).toBeInTheDocument()
     expect(configurationWrites(fetchMock)).toEqual([])
   })
 
@@ -222,7 +187,7 @@ describe('a page stacked on a phone', () => {
       viewport.resize(width)
       const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
       await openPage(fetchMock)
-      await userEvent.click(button('Edit layout'))
+      await editLayout()
 
       await addPanelOfType('GPU Power')
       await userEvent.click(button('Configure CPU'))
@@ -249,7 +214,7 @@ describe('a session that crosses the breakpoint', () => {
     viewport.resize(DESKTOP)
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await openPage(fetchMock)
-    await userEvent.click(button('Edit layout'))
+    await editLayout()
 
     // On the desktop: a move, and a retitle.
     act(() => gridSubstitute.moved([{ id: 'mem', x: 0, y: 3, w: 3, h: 3 }]))

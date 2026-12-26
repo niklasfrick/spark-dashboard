@@ -6,20 +6,51 @@ import {
   notReportedByAnyMessage,
   notReportedMessage,
 } from '@/lib/format'
+import { usePanelSize } from '../panelFrame'
+import { FRAME, panelDensity } from './mode'
 import type { EnginePanelNoticeState } from './useEnginePanel'
 import type { GpuPanelResolution } from './useGpuPanel'
 
 /**
- * A panel's stand-in content when there is nothing to render yet — the same
- * quiet styling as the frame's own placeholders, so every empty state on the
- * grid reads the same way.
+ * What a panel says where its data would be: the state's name, then the reason
+ * and the remedy. A small panel has room for the name alone, and a screen
+ * reader gets the rest.
  */
-export function PanelNotice({ children }: { children: ReactNode }) {
+export function PanelNotice({ state, children }: { state: string; children?: ReactNode }) {
+  const density = panelDensity(usePanelSize())
   return (
-    <div className="h-full flex items-center justify-center text-center">
-      <p className="text-xs text-zinc-500">{children}</p>
+    <div className="flex h-full min-h-0 flex-col gap-1 overflow-y-auto pt-1">
+      <b
+        className="leading-tight"
+        style={{ fontSize: Math.max(15, FRAME[density].figure / 2) }}
+      >
+        {state}
+      </b>
+      {children && (
+        <p
+          className={
+            density === 'small' ? 'sr-only' : 'max-w-[44ch] text-[13px] leading-[18px] text-ink-2'
+          }
+        >
+          {children}
+        </p>
+      )}
     </div>
   )
+}
+
+/** Nothing on this host serves a model. */
+export function NoEngineNotice() {
+  return (
+    <PanelNotice state="No engine">
+      No inference engine is running on this host. This panel fills when one starts.
+    </PanelNotice>
+  )
+}
+
+/** Before the first snapshot. */
+export function WaitingNotice() {
+  return <PanelNotice state="Waiting for metrics" />
 }
 
 /**
@@ -31,43 +62,63 @@ export function PanelNotice({ children }: { children: ReactNode }) {
 export function EnginePanelNotice({ resolution }: { resolution: EnginePanelNoticeState }) {
   switch (resolution.status) {
     case 'waiting':
-      return <PanelNotice>Waiting for metrics</PanelNotice>
+      return <WaitingNotice />
     // Not a moment that passes, unlike every other notice here: the engine
     // never reports this, and saying "not yet" — or showing a zero — would
     // promise data that is not coming.
     case 'not-reported':
       return (
-        <PanelNotice>{notReportedMessage(resolution.engine, resolution.groups)}</PanelNotice>
+        <PanelNotice state="Not reported">
+          {notReportedMessage(resolution.engine, resolution.groups)}
+        </PanelNotice>
       )
     // The same, for all models: no running engine reports the panel's groups,
     // so a combined zero would be a figure nobody measured.
     case 'not-reported-by-any':
-      return <PanelNotice>{notReportedByAnyMessage(resolution.groups)}</PanelNotice>
+      return (
+        <PanelNotice state="Not reported">{notReportedByAnyMessage(resolution.groups)}</PanelNotice>
+      )
     // The engine serves and could report these metrics — it was launched
     // without the flag that publishes them. "Does not report" would blame
     // the engine; this names the fix (ADR-0004's distinct wire state).
     case 'metrics-off':
       return (
-        <PanelNotice>{metricsOffMessage(resolution.engine, resolution.flag)}</PanelNotice>
+        <PanelNotice state="Metrics off">
+          {metricsOffMessage(resolution.engine, resolution.flag)}
+        </PanelNotice>
       )
     // The metrics are on, and the engine refused the dashboard its key — the
     // fix the Engine panel names for a refused model name, said of the metrics.
     case 'metrics-refused':
-      return <PanelNotice>{metricsRefusedMessage(resolution.engine)}</PanelNotice>
+      return (
+        <PanelNotice state="Key needed">{metricsRefusedMessage(resolution.engine)}</PanelNotice>
+      )
     case 'starting':
-      return <PanelNotice>{engineDescription(resolution.engine)} has no metrics yet.</PanelNotice>
+      return (
+        <PanelNotice state="Warming up">
+          {engineDescription(resolution.engine)} has no metrics yet.
+        </PanelNotice>
+      )
     case 'offline':
       return (
-        <PanelNotice>
+        <PanelNotice state="Engine offline">
           {engineDescription(resolution.engine)} {resolution.detail}
         </PanelNotice>
       )
     case 'missing':
-      return <PanelNotice>No engine at {resolution.requested} — repoint this panel.</PanelNotice>
+      return (
+        <PanelNotice state="Engine not found">
+          No engine at {resolution.requested}. Pick another source in the panel settings.
+        </PanelNotice>
+      )
     case 'unselected':
-      return <PanelNotice>No inference engine running.</PanelNotice>
+      return <NoEngineNotice />
     case 'unreadable':
-      return <PanelNotice>This panel’s pinned engine could not be read — repoint it.</PanelNotice>
+      return (
+        <PanelNotice state="Engine not found">
+          This panel’s pinned engine could not be read. Pick another source in the panel settings.
+        </PanelNotice>
+      )
   }
 }
 
@@ -82,12 +133,20 @@ export function GpuPanelNotice({
 }) {
   switch (resolution.status) {
     case 'waiting':
-      return <PanelNotice>Waiting for metrics</PanelNotice>
+      return <WaitingNotice />
     case 'missing':
-      return <PanelNotice>{resolution.requested} is not on this host.</PanelNotice>
+      return (
+        <PanelNotice state="GPU not found">
+          {resolution.requested} is not on this host. Pick another source in the panel settings.
+        </PanelNotice>
+      )
     case 'unselected':
-      return <PanelNotice>No GPU on this host.</PanelNotice>
+      return <PanelNotice state="No GPU">There is no GPU on this host.</PanelNotice>
     case 'unreadable':
-      return <PanelNotice>This panel’s pinned GPU could not be read — repoint it.</PanelNotice>
+      return (
+        <PanelNotice state="GPU not found">
+          This panel’s pinned GPU could not be read. Pick another source in the panel settings.
+        </PanelNotice>
+      )
   }
 }

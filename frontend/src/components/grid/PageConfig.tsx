@@ -1,16 +1,15 @@
+import { ArrowLeft, ArrowRight, Settings } from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
-import { ANCHORED_POPOVER, useAnchoredPosition } from '@/hooks/useAnchoredPosition'
-import { useDismissablePopover } from '@/hooks/useDismissablePopover'
+import { Button, Chosen, Field, IconOrRow, MENU_ROW, TextInput } from '@/components/ui/controls'
+import { Popover } from '@/components/ui/Popover'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import type { PageActions } from '@/hooks/usePageActions'
 import {
   pageSourceChoices,
   pageSourceFromChoice,
-  type PageSourceChoice,
 } from '@/lib/dashboard/pageSource'
 import type { DashboardPage } from '@/lib/dashboard/schema'
-import { BarButton } from './BarButton'
 
 interface PageConfigProps {
   page: DashboardPage
@@ -43,139 +42,142 @@ interface PageConfigProps {
  * is written to the one document every browser on the instance shares, and
  * neither can be taken back.
  */
-export function PageConfig({
+export function PageConfig(props: PageConfigProps) {
+  return (
+    <Popover
+      label="Page configuration"
+      width={320}
+      trigger={(trigger) => (
+        <IconOrRow {...trigger} label="Page config">
+          <Settings aria-hidden />
+        </IconOrRow>
+      )}
+    >
+      {(close) => <PageConfigForm {...props} close={close} />}
+    </Popover>
+  )
+}
+
+function PageConfigForm({
   page,
   position,
   pageCount,
   canDelete,
   readOnly,
   actions,
-}: PageConfigProps) {
-  const { open, setOpen, toggle, containerRef, popoverRef } = useDismissablePopover<
-    HTMLDivElement,
-    HTMLElement
-  >()
-  useAnchoredPosition(open, containerRef, popoverRef)
-
+  close,
+}: PageConfigProps & { close: () => void }) {
   const snapshot = useLatestSnapshot()
   const { value, choices } = pageSourceChoices(page.source, snapshot?.engines ?? [])
 
   const disabled = readOnly || actions.busy
   const closeIfWritten = async (write: Promise<boolean>) => {
-    if (await write) setOpen(false)
+    if (await write) close()
   }
 
   return (
-    <div ref={containerRef} className="shrink-0">
-      <BarButton onClick={toggle} expanded={open}>
-        Page config
-      </BarButton>
+    <div className="flex flex-col gap-3">
+      {readOnly && <p>This dashboard is read-only, so the page cannot be reconfigured.</p>}
 
-      {open && (
-        <section
-          ref={popoverRef}
-          aria-label="Page configuration"
-          style={{ ...ANCHORED_POPOVER, width: '18rem' }}
-          className="z-20 rounded-md border border-white/[0.08] bg-[#0d0d10] p-2 shadow-xl flex flex-col gap-2"
-        >
-          {readOnly && (
-            <p className="text-[11px] text-amber-300/90 leading-snug">
-              This dashboard is read-only, so the page cannot be reconfigured.
-            </p>
-          )}
+      <RenameField
+        page={page}
+        disabled={disabled}
+        onRename={(name) => void closeIfWritten(actions.rename(name))}
+      />
 
-          <RenameField
-            page={page}
-            disabled={disabled}
-            onRename={(name) => void closeIfWritten(actions.rename(name))}
-          />
+      <Rule />
 
-          <Divider />
+      <div className="flex flex-col gap-2" role="group" aria-label="Tab position">
+        <p className="text-xs text-ink-2">
+          <span role="status">
+            Tab {position + 1} of {pageCount}.
+          </span>{' '}
+          The first tab is what the dashboard opens on in a browser that has not picked a page yet.
+        </p>
+        <div className="flex gap-2">
+          <MoveButton
+            readOnly={readOnly}
+            unavailable={actions.busy || position === 0}
+            onMove={() => void actions.move('left')}
+          >
+            <ArrowLeft aria-hidden />
+            Move left
+          </MoveButton>
+          <MoveButton
+            readOnly={readOnly}
+            unavailable={actions.busy || position >= pageCount - 1}
+            onMove={() => void actions.move('right')}
+          >
+            Move right
+            <ArrowRight aria-hidden />
+          </MoveButton>
+        </div>
+      </div>
 
-          <div className="flex flex-col gap-1" role="group" aria-label="Tab position">
-            <p className="text-[11px] text-zinc-500 leading-snug">
-              <span role="status">
-                Tab {position + 1} of {pageCount}.
-              </span>{' '}
-              The first tab is what the dashboard opens on in a browser that has not picked a
-              page yet.
-            </p>
-            <div className="flex gap-1">
-              <MoveButton
-                label="Move left"
-                readOnly={readOnly}
-                unavailable={actions.busy || position === 0}
-                onMove={() => void actions.move('left')}
-              />
-              <MoveButton
-                label="Move right"
-                readOnly={readOnly}
-                unavailable={actions.busy || position >= pageCount - 1}
-                onMove={() => void actions.move('right')}
-              />
-            </div>
-          </div>
+      <Rule />
 
-          <Divider />
+      <div role="group" aria-label="Model shown">
+        <p className="mb-1 text-xs text-ink-2">
+          What panels on this page show, unless they are pinned to an engine of their own.
+        </p>
+        <div className="-mx-2">
+          {choices.map((choice) => (
+            <button
+              key={choice.value}
+              type="button"
+              disabled={disabled}
+              aria-pressed={choice.value === value}
+              onClick={() => {
+                if (choice.value === value) return
+                void closeIfWritten(actions.setSource(pageSourceFromChoice(choice.value)))
+              }}
+              className={MENU_ROW}
+            >
+              <span className="truncate" title={choice.label}>
+                {choice.label}
+              </span>
+              {choice.value === value && <Chosen />}
+            </button>
+          ))}
+        </div>
+      </div>
 
-          <div className="flex flex-col gap-1" role="group" aria-label="Model shown">
-            <p className="text-[11px] text-zinc-500 leading-snug">
-              What panels on this page show, unless they are pinned to an engine of their own.
-            </p>
-            {choices.map((choice) => (
-              <SourceOption
-                key={choice.value}
-                choice={choice}
-                selected={choice.value === value}
-                disabled={disabled}
-                onChoose={() => {
-                  if (choice.value === value) return
-                  void closeIfWritten(actions.setSource(pageSourceFromChoice(choice.value)))
-                }}
-              />
-            ))}
-          </div>
+      <Rule />
 
-          <Divider />
+      <div>
+        <ConfirmAction
+          action={`Delete “${page.name}”`}
+          confirm="Delete page"
+          question={`${deleteQuestion(page)} This cannot be undone.`}
+          label="Confirm delete"
+          disabled={disabled || !canDelete}
+          onConfirm={() => closeIfWritten(actions.remove())}
+        />
+        {!canDelete && (
+          <p className="text-xs text-ink-2">The dashboard always has at least one page.</p>
+        )}
+      </div>
 
-          <div className="flex flex-col gap-1">
-            <ConfirmAction
-              action={`Delete “${page.name}”`}
-              confirm="Delete page"
-              question={`${deleteQuestion(page)} This cannot be undone.`}
-              label="Confirm delete"
-              disabled={disabled || !canDelete}
-              onConfirm={() => closeIfWritten(actions.remove())}
-            />
-            {!canDelete && (
-              <p className="px-2 text-[10px] text-zinc-600">
-                The dashboard always has at least one page.
-              </p>
-            )}
-          </div>
+      <Rule />
 
-          <Divider />
-
-          {/* The reset that takes everything: the stored document is removed,
-              and the default preset, which *is* the absence of the document,
-              comes back. It takes every arrangement on the instance, including
-              colleagues' work, which is why it sits apart from this page's own
-              controls. */}
-          <ConfirmAction
-            action="Reset dashboard"
-            question="Delete every page on this dashboard and go back to the default? This cannot be undone."
-            label="Confirm reset"
-            disabled={disabled}
-            onConfirm={() => closeIfWritten(actions.resetEverything())}
-          />
-        </section>
-      )}
+      {/* The reset that takes everything: the stored document is removed, and
+          the default preset, which *is* the absence of the document, comes
+          back. It takes every arrangement on the instance, including
+          colleagues' work, which is why it sits apart from this page's own
+          controls. */}
+      <ConfirmAction
+        action="Reset dashboard"
+        question="Delete every page on this dashboard and go back to the default? This cannot be undone."
+        label="Confirm reset"
+        disabled={disabled}
+        onConfirm={() => closeIfWritten(actions.resetEverything())}
+      />
     </div>
   )
 }
 
-function Divider() {
-  return <div className="shrink-0 h-px bg-white/[0.06]" />
+function Rule() {
+  return <hr className="border-rule" />
 }
 
 /**
@@ -204,29 +206,20 @@ function RenameField({
         event.preventDefault()
         if (!off) onRename(draft)
       }}
-      className="flex flex-col gap-1"
+      className="flex items-end gap-2"
     >
-      <label className="flex flex-col gap-1 text-[11px] text-zinc-500">
-        <span>Page name</span>
-        <input
-          type="text"
-          value={draft}
-          disabled={disabled}
-          onChange={(event) => setDraft(event.target.value)}
-          className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 disabled:opacity-50"
-        />
-      </label>
-      <button
-        type="submit"
-        disabled={off}
-        className={`w-full text-left px-2 py-1.5 rounded text-[11px] border transition-colors ${
-          off
-            ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
-            : 'border-white/[0.08] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100'
-        }`}
-      >
+      <div className="flex-1">
+        <Field label="Page name">
+          <TextInput
+            value={draft}
+            disabled={disabled}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </Field>
+      </div>
+      <Button type="submit" disabled={off}>
         Rename
-      </button>
+      </Button>
     </form>
   )
 }
@@ -238,73 +231,28 @@ function RenameField({
  * read-only instance, where no move can ever be written, disables it outright.
  */
 function MoveButton({
-  label,
   readOnly,
   unavailable,
   onMove,
+  children,
 }: {
-  label: string
   readOnly: boolean
   unavailable: boolean
   onMove: () => void
+  children: React.ReactNode
 }) {
   const off = readOnly || unavailable
   return (
-    <button
-      type="button"
+    <Button
       disabled={readOnly}
       aria-disabled={off}
       onClick={() => {
         if (!off) onMove()
       }}
-      className={`flex-1 px-2 py-1.5 rounded text-[11px] border transition-colors ${
-        off
-          ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
-          : 'border-white/[0.08] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100'
-      }`}
+      className="flex-1"
     >
-      {label}
-    </button>
-  )
-}
-
-function SourceOption({
-  choice,
-  selected,
-  disabled,
-  onChoose,
-}: {
-  choice: PageSourceChoice
-  selected: boolean
-  disabled: boolean
-  onChoose: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onChoose}
-      disabled={disabled}
-      aria-pressed={selected}
-      className={`w-full text-left px-2 py-1.5 rounded text-[11px] border transition-colors ${
-        selected
-          ? 'border-[#76B900]/50 bg-[#76B900]/10'
-          : disabled
-            ? 'border-white/[0.04] cursor-not-allowed'
-            : 'border-white/[0.08] hover:bg-white/[0.06]'
-      } ${
-        // An absent target stays offered — hiding it is how a page silently
-        // ends up showing something else — but it is marked as what it is.
-        choice.absent
-          ? 'text-amber-300'
-          : disabled && !selected
-            ? 'text-zinc-600'
-            : selected
-              ? 'text-zinc-100'
-              : 'text-zinc-300 hover:text-zinc-100'
-      }`}
-    >
-      {choice.label}
-    </button>
+      {children}
+    </Button>
   )
 }
 

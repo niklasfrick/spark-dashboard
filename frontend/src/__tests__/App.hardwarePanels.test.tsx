@@ -278,7 +278,7 @@ describe('the hardware panels on a grid page', () => {
     // The missing target is named, never silently substituted — and the
     // neighbor still renders, so the page did not break.
     expect(
-      within(region('GPU Temp')).getByText('GPU 3 is not on this host.'),
+      within(region('GPU Temp')).getByText('GPU 3 is not on this host. Pick another source in the panel settings.'),
     ).toBeInTheDocument()
     expect(within(region('Memory')).getByText('50')).toBeInTheDocument()
   })
@@ -324,8 +324,8 @@ describe('the hardware panels the palette offered before anything rendered them'
     // Events: what the driver reported, how serious, and how long ago.
     const events = region('GPU Events')
     expect(within(events).getByText('Thermal throttling active')).toBeInTheDocument()
-    expect(within(events).getByText('thermal')).toBeInTheDocument()
-    expect(within(events).getByText('0s ago')).toBeInTheDocument()
+    expect(within(events).getByText('Thermal')).toBeInTheDocument()
+    expect(within(events).getByRole('cell', { name: '0s' })).toBeInTheDocument()
 
     // Cores: every core's own load, not just the aggregate.
     const cores = region('CPU Cores')
@@ -461,7 +461,7 @@ describe('the hardware panels the palette offered before anything rendered them'
 
     // The pinned-but-absent GPU keeps its slot and names what it lost.
     expect(
-      within(region('Absent GPU events')).getByText('GPU 3 is not on this host.'),
+      within(region('Absent GPU events')).getByText('GPU 3 is not on this host. Pick another source in the panel settings.'),
     ).toBeInTheDocument()
   })
 
@@ -479,7 +479,7 @@ describe('the hardware panels the palette offered before anything rendered them'
     // A healthy GPU reports nothing, which is the common case and has to read
     // as good news rather than as a panel that failed to load.
     expect(
-      within(region('GPU Events')).getByText('Nothing reported in the last 5m.'),
+      within(region('GPU Events')).getByText('Nothing reported in the last 5 minutes.'),
     ).toBeInTheDocument()
   })
 

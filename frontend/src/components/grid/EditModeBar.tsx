@@ -1,8 +1,12 @@
+import { Pencil, Undo2 } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Clock } from '@/components/Clock'
+import { Button } from '@/components/ui/controls'
+import { useEngineRotation } from '@/hooks/useEngineRotation'
 import { GRID_MAX_ROWS, type PanelSize } from '@/lib/dashboard/grid'
 import type { PanelType } from '@/lib/dashboard/panels'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
-import { BarButton } from './BarButton'
+import { EngineRotationControl } from './EngineRotationControl'
 import { PanelPalette } from './PanelPalette'
 
 /**
@@ -23,6 +27,8 @@ export type Refusal =
   | { kind: 'add' | 'restore'; title: string; size: PanelSize }
 
 interface EditModeBarProps {
+  /** The page being edited. */
+  pageName: string
   editing: boolean
   /** The session differs from the stored page, so discarding it loses work. */
   dirty: boolean
@@ -45,14 +51,10 @@ interface EditModeBarProps {
    * while a session is open: everything in it writes the document immediately,
    * and mid-session the document under the unsaved panels must hold still.
    */
-  pageConfig?: ReactNode
-  /**
-   * This browser's engine rotation control, shown beside the page config.
-   * Mounted in both modes, unlike the page config: it owns the rotation clock,
-   * which has to outlive an edit session to hold the page where it was, so it
-   * withholds itself while one is open rather than being withheld here.
-   */
-  rotation?: ReactNode
+  tools?: ReactNode
+  /** The alarms or the lost connection. The header shows them itself while the
+   *  page is only being read. */
+  status?: ReactNode
   /** The session was begun to add panels, so the palette opens with it. */
   paletteOpen: boolean
   onBegin: () => void
@@ -74,6 +76,7 @@ interface EditModeBarProps {
  * loads.
  */
 export function EditModeBar({
+  pageName,
   editing,
   dirty,
   readOnly,
@@ -81,8 +84,8 @@ export function EditModeBar({
   narrow,
   refused,
   removed,
-  pageConfig,
-  rotation,
+  tools,
+  status,
   paletteOpen,
   onBegin,
   onAdd,
@@ -90,120 +93,126 @@ export function EditModeBar({
   onSave,
   onDiscard,
 }: EditModeBarProps) {
-  return (
-    <div style={BAR} className="shrink-0 pb-2 min-h-7">
-      <div style={STATUS}>
-        <Status
-          editing={editing}
-          narrow={narrow}
-          readOnly={readOnly}
-          refused={refused}
-          removed={removed}
-          onUndoRemove={onUndoRemove}
-        />
-      </div>
+  // Called in both modes: it owns the rotation clock, which holds the page on
+  // its target while an edit freezes it.
+  const rotation = useEngineRotation()
 
-      <div style={CONTROLS}>
-        {rotation}
-        {editing ? (
-          <>
-            {/* Offered at any width: the palette chooses the slot by the same
-                rule wherever it is opened, in the desktop arrangement being
-                edited, so adding on the stacked column places nothing by hand. */}
-            <PanelPalette onAdd={onAdd} initiallyOpen={paletteOpen} />
-            {/* A session with nothing in it ends in one click. One that would
-                lose work asks first, in place, because the bar is where the
-                operator is already looking. */}
-            {dirty ? (
-              <ConfirmAction
-                variant="bar"
-                action="Discard"
-                confirm="Discard changes"
-                cancel="Keep editing"
-                question="Discard your unsaved changes to this page?"
-                label="Confirm discard"
-                disabled={saving}
-                onConfirm={onDiscard}
-              />
-            ) : (
-              <BarButton onClick={onDiscard} disabled={saving}>
-                Discard
-              </BarButton>
-            )}
-            {/* Saving is safe on the stacked column too: the session holds the
-                desktop arrangement, and nothing the column does is recorded
-                into it. */}
-            <BarButton primary onClick={onSave} disabled={readOnly || saving}>
-              {saving ? 'Saving…' : 'Save layout'}
-            </BarButton>
-          </>
+  if (!editing) {
+    return (
+      <>
+        <EngineRotationControl rotation={rotation} />
+        {tools}
+        <Button onClick={onBegin} className={MENU_ROW_ON_PHONE}>
+          <Pencil aria-hidden />
+          Edit layout
+        </Button>
+      </>
+    )
+  }
+
+  return (
+    // On a phone the controls wrap under the sentence rather than running off
+    // the row.
+    <div className="flex min-w-0 items-center gap-3 phone:flex-wrap phone:gap-x-2 phone:gap-y-1.5 phone:py-1.5 phone:pl-2">
+      <h1 className="max-w-[24ch] shrink-0 truncate text-[15px] font-bold">Editing {pageName}</h1>
+      <Said
+        narrow={narrow}
+        readOnly={readOnly}
+        refused={refused}
+        removed={removed}
+        onUndoRemove={onUndoRemove}
+      />
+      {status}
+
+      <div className="ml-auto flex shrink-0 items-center gap-2 phone:w-full phone:shrink phone:flex-wrap phone:justify-end">
+        {/* Offered at any width: the palette chooses the slot by the same rule
+            wherever it is opened, in the desktop arrangement being edited, so
+            adding on the stacked column places nothing by hand. */}
+        <PanelPalette onAdd={onAdd} initiallyOpen={paletteOpen} />
+        {/* A session with nothing in it ends in one click. One that would lose
+            work asks first, in place, because the bar is where the operator is
+            already looking. */}
+        {dirty ? (
+          <ConfirmAction
+            variant="bar"
+            action="Discard"
+            confirm="Discard changes"
+            cancel="Keep editing"
+            question="Discard your changes?"
+            label="Confirm discard"
+            disabled={saving}
+            onConfirm={onDiscard}
+          />
         ) : (
-          <>
-            {pageConfig}
-            <BarButton onClick={onBegin}>Edit layout</BarButton>
-          </>
+          <Button onClick={onDiscard} disabled={saving}>
+            Discard
+          </Button>
         )}
+        {/* Saving is safe on the stacked column too: the session holds the
+            desktop arrangement, and nothing the column does is recorded into
+            it. */}
+        <Button kind="primary" onClick={onSave} disabled={readOnly || saving}>
+          {saving ? 'Saving…' : 'Save layout'}
+        </Button>
       </div>
     </div>
   )
 }
 
-function Status({
-  editing,
+/** Edit layout sits in the menu there, among rows. */
+const MENU_ROW_ON_PHONE =
+  'phone:w-full phone:justify-start phone:gap-2 phone:border-transparent phone:px-2'
+
+/**
+ * The one sentence the bar has room for: the answer to what the operator just
+ * did, and otherwise that nothing on the page is moving.
+ */
+function Said({
   narrow,
   readOnly,
   refused,
   removed,
   onUndoRemove,
-}: Pick<
-  EditModeBarProps,
-  'editing' | 'narrow' | 'readOnly' | 'refused' | 'removed' | 'onUndoRemove'
->) {
+}: Pick<EditModeBarProps, 'narrow' | 'readOnly' | 'refused' | 'removed' | 'onUndoRemove'>) {
   // The refusal outranks everything else the bar could be saying: it is the
   // answer to what the operator just tried to do. It is an alert rather than a
-  // quiet status because the alternative — a panel that slides back, or one
-  // that never appears, with no explanation — reads as a broken interaction
-  // rather than as a page with no room. It wraps rather than truncating,
-  // because the advice is the half that matters and it comes last.
+  // quiet status because the alternative, a panel that slides back or one that
+  // never appears with no explanation, reads as a broken interaction rather
+  // than as a page with no room. It wraps rather than truncating, because the
+  // advice is the half that matters and it comes last.
   if (refused) {
     return (
-      <p role="alert" className="text-xs text-amber-300">
-        {/* One sentence of fact, then the advice, which is the only half that
-            differs. What the drop message says is only what is certain: the
-            grid refuses a drop it cannot fit under the row cap *and* one the
-            panels around it cannot make way for, and this side cannot tell
-            which — so the wording covers both. */}
-        {refused.kind === 'drop' ? (
-          <>
-            No room for “{refused.title}” there. The page is {GRID_MAX_ROWS} rows tall and the
-            panels around it cannot make way — try somewhere else, or make one of them smaller.
-          </>
-        ) : (
-          <>
-            No room for “{refused.title}” on this page. It needs an empty area{' '}
-            {cells(refused.size.w, 'column')} wide and {cells(refused.size.h, 'row')} tall, and
-            there is none that size —{' '}
-            {refused.kind === 'add'
-              ? 'remove a panel, or make one smaller, and add it again.'
-              : 'make a panel smaller, and undo again.'}
-          </>
-        )}
+      <div role="alert" className="flex min-w-0 items-center gap-2 text-xs whitespace-normal">
+        <p>
+          {/* What the drop message says is only what is certain: the grid
+              refuses a drop it cannot fit under the row cap *and* one the
+              panels around it cannot make way for, and this side cannot tell
+              which, so the wording covers both. */}
+          <strong>
+            No room for “{refused.title}” {refused.kind === 'drop' ? 'there' : 'on this page'}.
+          </strong>{' '}
+          {refused.kind === 'drop' ? (
+            <>
+              The page is {GRID_MAX_ROWS} rows tall and the panels around it cannot make way. Try
+              somewhere else, or make one of them smaller.
+            </>
+          ) : (
+            <>
+              It needs an empty area {cells(refused.size.w, 'column')} wide and{' '}
+              {cells(refused.size.h, 'row')} tall.{' '}
+              {refused.kind === 'add'
+                ? 'Remove a panel, or make one smaller, and add it again.'
+                : 'Make a panel smaller, and undo again.'}
+            </>
+          )}
+        </p>
         {/* The refusal takes the Undo line's place, so a removal it would
             otherwise hide keeps its way back here. Not beside a refused Undo,
             which is that same removal failing to come back. */}
         {removed && refused.kind !== 'restore' && (
-          <>
-            {' '}
-            <button
-              type="button"
-              onClick={onUndoRemove}
-              className="text-zinc-200 underline underline-offset-2 hover:text-white"
-            >
-              Undo removing “{removed}”
-            </button>
-          </>
+          <UndoButton onClick={onUndoRemove}>Undo removing “{removed}”</UndoButton>
         )}
-      </p>
+      </div>
     )
   }
 
@@ -212,75 +221,38 @@ function Status({
   // the session ends, so a removal noticed late can still be taken back.
   if (removed) {
     return (
-      <p role="status" style={UNDO_LINE} className="text-xs text-zinc-400">
+      <div role="status" className="flex min-w-0 items-center gap-1">
         {/* The title gives way before Undo does: a long one is cut short, and
             the way to take the removal back stays on screen. */}
-        <span className="truncate">Removed “{removed}”.</span>{' '}
-        <button
-          type="button"
-          onClick={onUndoRemove}
-          style={{ flexShrink: 0 }}
-          className="text-zinc-200 underline underline-offset-2 hover:text-white"
-        >
-          Undo
-        </button>
-      </p>
+        <span className="truncate">Removed “{removed}”.</span>
+        <UndoButton onClick={onUndoRemove}>Undo</UndoButton>
+      </div>
     )
   }
 
-  if (!editing) return <span />
-
   return (
-    <p className="text-xs text-zinc-400 truncate">
-      {readOnly
-        ? 'This dashboard is read-only, so a rearranged layout cannot be saved.'
-        : narrow
-          ? // Short enough for a phone's row: the one thing that works
-            // differently here, and where to go for it.
-            'Move and resize on a wider screen.'
-          : 'Drag a panel to move it, or its bottom-right corner to resize it. Nothing is saved until you save.'}
+    <p className="min-w-0 truncate text-ink-2">
+      {readOnly ? (
+        'This dashboard is read-only, so a rearranged layout cannot be saved.'
+      ) : narrow ? (
+        // The one thing that works differently here, and where to go for it.
+        'Move and resize on a wider screen.'
+      ) : (
+        <>
+          Charts are paused at <Clock />
+        </>
+      )}
     </p>
   )
 }
 
-// The bar's geometry is inline rather than Tailwind: whether it fits a phone
-// screen is measured in the browser test project, which runs no Tailwind build.
-
-/**
- * The status and the controls share a row while there is room, and the
- * controls wrap under the status on a narrow screen rather than running off it.
- */
-const BAR: React.CSSProperties = {
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  columnGap: 12,
-  rowGap: 4,
-}
-
-/**
- * The status takes what the controls leave, truncating, until less than this
- * is left — then it takes the row to itself, which is when it says the most.
- */
-const STATUS: React.CSSProperties = { flex: '1 1 192px', minWidth: 0 }
-
-/** Right-aligned, on the status's row or its own, and wrapping when even that is too narrow. */
-const CONTROLS: React.CSSProperties = {
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  justifyContent: 'flex-end',
-  gap: 8,
-  marginLeft: 'auto',
-  minWidth: 0,
-}
-
-const UNDO_LINE: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'baseline',
-  gap: '0.25em',
-  minWidth: 0,
+function UndoButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <Button kind="quiet" onClick={onClick} className="px-2">
+      <Undo2 aria-hidden />
+      {children}
+    </Button>
+  )
 }
 
 /** A count of grid cells in words: “1 row”, “3 columns”. */

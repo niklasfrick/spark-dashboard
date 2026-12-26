@@ -538,6 +538,18 @@ describe('the engine panels on a grid page', () => {
     expect(within(region('Engine')).queryByText(AUTH_WARNING)).not.toBeInTheDocument()
   })
 
+  /** What the overview's rows say, cell by cell. */
+  function overviewRows(panel: HTMLElement): string[][] {
+    const [, ...rows] = within(
+      within(panel).getByRole('group', { name: 'Engines' }),
+    ).getAllByRole('row')
+    return rows.map((row) =>
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent ?? ''),
+    )
+  }
+
   it('sums every engine on the host into one overview', async () => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
@@ -559,16 +571,36 @@ describe('the engine panels on a grid page', () => {
     )
 
     const all = region('All Engines')
-    // Throughput and counts sum: concurrent workers compose additively.
-    expect(within(all).getByText('760.0')).toBeInTheDocument()
-    expect(within(all).getByText('7')).toBeInTheDocument() // active: 3 + 4
-    expect(within(all).getByText('3')).toBeInTheDocument() // queued: 1 + 2
-    // Both engines are running, and each provider is named once with its count.
-    expect(within(all).getByText('2/2 running')).toBeInTheDocument()
-    // Labelled by the model's own organization prefix, which is authoritative
-    // — `custom-org/llama-3b` is not Meta's, whatever the weights are.
-    expect(within(all).getByText('Qwen (1)')).toBeInTheDocument()
-    expect(within(all).getByText('meta-llama (1)')).toBeInTheDocument()
+    expect(within(all).getByText('2 of 2 running')).toBeInTheDocument()
+    // Throughput and counts sum: concurrent workers compose additively. Each
+    // engine then has its own figures under the total.
+    expect(overviewRows(all).map((row) => row.slice(0, 4))).toEqual([
+      ['All engines', '760.0', '7', '3'],
+      ['Qwen3-8BvLLM localhost:8000', '120.0', '3', '1'],
+      ['Llama-3.1-8BvLLM localhost:8001', '640.0', '4', '2'],
+    ])
+  })
+
+  it('shows the last figures of an engine that refuses the dashboard nowhere', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'all', type: 'engines-overview', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(
+      makeSnapshot(1000, [
+        makeEngine(ALPHA, {}, { tokens_per_sec: 120 }),
+        makeEngine(BETA, { metrics_error: 'AuthRequired' }, { tokens_per_sec: 640 }),
+      ]),
+    )
+
+    // Said once for the row, not in every column of it.
+    const rows = overviewRows(region('All Engines'))
+    expect(rows[2]).toEqual(['Qwen3-8BvLLM localhost:8001', 'Not reported'])
+    expect(rows[0][1]).toBe('120.0')
   })
 
   it('charts the total from the engines that report, never a silent one', async () => {
@@ -628,7 +660,7 @@ describe('the engine panels on a grid page', () => {
     receive(makeSnapshot(1000, []))
 
     expect(
-      within(region('All Engines')).getByText('No inference engine running.'),
+      within(region('All Engines')).getByText('No inference engine is running on this host. This panel fills when one starts.'),
     ).toBeInTheDocument()
   })
 
@@ -817,7 +849,7 @@ describe('the engine panels on a grid page', () => {
     // The endpoint the operator pinned is named, never substituted — and the
     // neighbour still renders, so the page did not break or reflow.
     expect(
-      within(region('Latency')).getByText('No engine at http://localhost:9999 — repoint this panel.'),
+      within(region('Latency')).getByText('No engine at http://localhost:9999. Pick another source in the panel settings.'),
     ).toBeInTheDocument()
     expect(within(region('Requests')).getByText('900')).toBeInTheDocument()
   })
@@ -831,7 +863,7 @@ describe('the engine panels on a grid page', () => {
 
     // Every panel keeps its slot and says why it is empty; nothing breaks the
     // page, which is what keeps the dashboard useful for hardware alone.
-    expect(screen.getAllByText('No inference engine running.')).toHaveLength(7)
+    expect(screen.getAllByText('No inference engine is running on this host. This panel fills when one starts.')).toHaveLength(7)
   })
 
   it('tells an engine that is still starting apart from one that is not running', async () => {
@@ -2065,8 +2097,8 @@ describe('the inference-request timeline', () => {
 
   /** The timeline's own rows inside one panel, in the order they are drawn. */
   function requestRows(panelName: string): HTMLElement[] {
-    const list = within(region(panelName)).getByRole('list', { name: 'Inference requests' })
-    return within(list).getAllByRole('listitem')
+    const list = within(region(panelName)).getByRole('group', { name: 'Inference requests' })
+    return within(list).getAllByRole('row').slice(1)
   }
 
   function timelinePanel(extra: Record<string, unknown> = {}): unknown {
@@ -2085,13 +2117,18 @@ describe('the inference-request timeline', () => {
     expect(within(timeline).getByText('4')).toBeInTheDocument()
     // Medians, not means: the cold start at 1 tok/s would drag a mean to 90.
     expect(within(timeline).getByText('110.0')).toBeInTheDocument()
-    expect(within(timeline).getByText('350')).toBeInTheDocument()
+    expect(within(timeline).getByText('350 ms')).toBeInTheDocument()
 
     // One row per request, newest first — the only place in the dashboard the
     // requests themselves are visible rather than an aggregate over them.
     const rows = requestRows('Inference Requests')
     expect(rows).toHaveLength(4)
-    expect(rows.map((row) => row.textContent)).toEqual(['100.0', '120.0', '140.0', '1.0'])
+    expect(rows.map((row) => row.textContent)).toEqual([
+      '100.0200 ms10.00 s0s',
+      '120.0300 ms4.00 s1s',
+      '140.0400 ms10.00 s30s',
+      '1.02.40 s10.00 s3m',
+    ])
 
     expect(screen.queryByText('This panel is not available yet.')).not.toBeInTheDocument()
   })
@@ -2126,7 +2163,8 @@ describe('the inference-request timeline', () => {
     // Never the other engine's requests under this engine's name.
     expect(within(region('Alpha timeline')).getByText('4')).toBeInTheDocument()
     expect(within(region('Beta timeline')).getByText('1')).toBeInTheDocument()
-    expect(requestRows('Beta timeline').map((row) => row.textContent)).toEqual(['7.0'])
+    expect(requestRows('Beta timeline')).toHaveLength(1)
+    expect(within(requestRows('Beta timeline')[0]).getByText('7.0')).toBeInTheDocument()
     expect(within(region('Alpha timeline')).queryByText('7.0')).not.toBeInTheDocument()
   })
 
@@ -2138,10 +2176,10 @@ describe('the inference-request timeline', () => {
     receive(makeSnapshot(600_000, [makeEngine(ALPHA)]))
 
     const timeline = region('Inference Requests')
-    expect(within(timeline).getByText('No requests finished in the last 5m.')).toBeInTheDocument()
-    // The tiles still stand, saying nothing happened rather than nothing loaded.
-    expect(within(timeline).getByText('0')).toBeInTheDocument()
-    expect(within(timeline).getAllByText('N/A')).toHaveLength(2)
+    expect(within(timeline).getByText('No requests')).toBeInTheDocument()
+    expect(
+      within(timeline).getByText('No requests finished in the last 5 minutes.'),
+    ).toBeInTheDocument()
   })
 
   it('keeps the slot of a panel pinned to an engine that is gone, naming it', async () => {
@@ -2159,7 +2197,7 @@ describe('the inference-request timeline', () => {
     // panel's title would be worse than no requests at all.
     expect(
       within(region('Inference Requests')).getByText(
-        'No engine at http://localhost:9999 — repoint this panel.',
+        'No engine at http://localhost:9999. Pick another source in the panel settings.',
       ),
     ).toBeInTheDocument()
   })
@@ -2558,8 +2596,9 @@ describe('an Ollama engine', () => {
     receive(makeSnapshot(1000, [makeEngine(ALPHA), ollamaEngine([HF_QWEN, TINYLLAMA])]))
 
     const panel = region('Ollama requests')
-    expect(within(panel).getByText('Qwen3-8B-GGUF:Q4_K_M +1 more')).toBeInTheDocument()
-    expect(within(panel).getByText('Ollama localhost:11434')).toBeInTheDocument()
+    expect(
+      within(panel).getByText('Qwen3-8B-GGUF:Q4_K_M +1 more, Ollama localhost:11434'),
+    ).toBeInTheDocument()
     // Two providers' models on one engine: one mark would claim one for both.
     expect(within(panel).queryByRole('img')).not.toBeInTheDocument()
   })
@@ -2588,7 +2627,9 @@ describe('an Ollama engine', () => {
     // tinyllama carries "llama" in its name and is still not Meta's.
     receive(makeSnapshot(3000, [makeEngine(ALPHA), ollamaEngine([TINYLLAMA])]))
     const panel = region('Ollama requests')
-    expect(within(panel).getByText('tinyllama:latest')).toBeInTheDocument()
+    expect(
+      within(panel).getByText('tinyllama:latest, Ollama localhost:11434'),
+    ).toBeInTheDocument()
     expect(within(panel).queryByRole('img')).not.toBeInTheDocument()
   })
 
@@ -2605,12 +2646,14 @@ describe('an Ollama engine', () => {
 
     const all = region('All Engines')
     // Idle is running: the engine is up with nothing loaded.
-    expect(within(all).getByText('2/2 running')).toBeInTheDocument()
-    expect(within(all).getByText('Qwen (1)')).toBeInTheDocument()
-    expect(within(all).getByText('No model loaded (1)')).toBeInTheDocument()
+    expect(within(all).getByText('2 of 2 running')).toBeInTheDocument()
+    expect(within(all).getByText('Qwen3-8B')).toBeInTheDocument()
+    expect(within(all).getByText('No model loaded')).toBeInTheDocument()
 
     receive(makeSnapshot(3000, [makeEngine(ALPHA), ollamaEngine([HF_QWEN, TINYLLAMA])]))
-    expect(within(region('All Engines')).getByText('Multi-model (1)')).toBeInTheDocument()
+    expect(
+      within(region('All Engines')).getByText('Qwen3-8B-GGUF:Q4_K_M +1 more'),
+    ).toBeInTheDocument()
   })
 })
 
@@ -2623,8 +2666,8 @@ describe('the Engine panel on an Ollama engine', () => {
 
   /** The panel's rows of loaded models, in the order they are drawn. */
   function loadedRows(panel: HTMLElement): HTMLElement[] {
-    const list = within(panel).getByRole('list', { name: 'Loaded models' })
-    return within(list).getAllByRole('listitem')
+    const list = within(panel).getByRole('group', { name: 'Loaded models' })
+    return within(list).getAllByRole('row').slice(1)
   }
 
   it('lists each loaded model with what Ollama says about it', async () => {
@@ -2685,10 +2728,10 @@ describe('the Engine panel on an Ollama engine', () => {
 
     const [qwen, tinyllama] = loadedRows(region('Engine'))
     // The captured tinyllama: a 2048-token window, unloading at a set time.
-    expect(within(tinyllama).getByText('2K ctx')).toBeInTheDocument()
+    expect(within(tinyllama).getByText('2K')).toBeInTheDocument()
     expect(tinyllama.getAttribute('title')).toMatch(/^Unloads at \S/)
     // A model with no expiry says nothing on hover.
-    expect(within(qwen).getByText('4K ctx')).toBeInTheDocument()
+    expect(within(qwen).getByText('4K')).toBeInTheDocument()
     expect(qwen).not.toHaveAttribute('title')
   })
 
@@ -2702,7 +2745,7 @@ describe('the Engine panel on an Ollama engine', () => {
     )
 
     const [row] = loadedRows(region('Engine'))
-    expect(within(row).queryByText(/ctx$/)).not.toBeInTheDocument()
+    expect(within(row).queryByText('2K')).not.toBeInTheDocument()
     expect(row).not.toHaveAttribute('title')
   })
 
@@ -2716,7 +2759,7 @@ describe('the Engine panel on an Ollama engine', () => {
     const status = region('Engine')
     expect(within(status).getByText('No model loaded')).toBeInTheDocument()
     expect(within(status).getByText('Serving')).toBeInTheDocument()
-    expect(within(status).queryByRole('list', { name: 'Loaded models' })).not.toBeInTheDocument()
+    expect(within(status).queryByRole('group', { name: 'Loaded models' })).not.toBeInTheDocument()
     // Still the engine, with everything else it says about itself.
     expect(within(status).getByText('Ollama')).toBeInTheDocument()
     expect(within(status).getByText('Direct')).toBeInTheDocument()
@@ -2756,11 +2799,9 @@ describe('the Engine panel on an Ollama engine', () => {
 
     /** The names a panel's rows show, in order; none while nothing is loaded. */
     const names = (title: string) => {
-      const list = within(region(title)).queryByRole('list', { name: 'Loaded models' })
-      if (!list) return []
-      return within(list)
-        .getAllByRole('listitem')
-        .map((row) => within(row).getByTitle(/.+/).textContent)
+      const panel = region(title)
+      if (!within(panel).queryByRole('group', { name: 'Loaded models' })) return []
+      return loadedRows(panel).map((row) => within(row).getAllByRole('cell')[0].textContent)
     }
 
     receive(makeSnapshot(1000, [makeEngine(ALPHA), ollamaEngine([])]))

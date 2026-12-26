@@ -190,7 +190,7 @@ describe('the default preset on the hosts it ships to', () => {
     // Live values, not placeholders, on both halves of the page.
     expect(within(screen.getByRole('region', { name: 'GPU Utilization' })).getByText('70')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Decode Throughput' })).getByText('812.0')).toBeInTheDocument()
-    expect(screen.queryByText('No inference engine running.')).not.toBeInTheDocument()
+    expect(screen.queryByText('No inference engine is running on this host. This panel fills when one starts.')).not.toBeInTheDocument()
     expect(screen.queryByText('No GPU on this host.')).not.toBeInTheDocument()
     expect(screen.queryByText('This panel is not available yet.')).not.toBeInTheDocument()
   })
@@ -210,7 +210,7 @@ describe('the default preset on the hosts it ships to', () => {
     // With several GPUs the panel says which one it is showing, so no panel is
     // read as the whole host.
     expect(within(utilization).getByText(/GPU 0/)).toBeInTheDocument()
-    expect(screen.queryByText('is not on this host.')).not.toBeInTheDocument()
+    expect(screen.queryByText(/is not on this host/)).not.toBeInTheDocument()
   })
 
   it('is still worth opening on a host running no engines', async () => {
@@ -225,7 +225,7 @@ describe('the default preset on the hosts it ships to', () => {
     // slots rather than reflowing the arrangement around them.
     for (const name of ['Decode Throughput', 'Latency', 'Requests']) {
       expect(
-        within(screen.getByRole('region', { name })).getByText('No inference engine running.'),
+        within(screen.getByRole('region', { name })).getByText('No inference engine is running on this host. This panel fills when one starts.'),
         name,
       ).toBeInTheDocument()
     }

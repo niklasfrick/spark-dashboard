@@ -121,7 +121,7 @@ async function openPage(fetchMock: FetchMock) {
 }
 
 const pageConfigButton = () => screen.getByRole('button', { name: 'Page config' })
-const configuration = () => screen.getByRole('region', { name: 'Page configuration' })
+const configuration = () => screen.getByRole('dialog', { name: 'Page configuration' })
 const modelShown = () => within(configuration()).getByRole('group', { name: 'Model shown' })
 const followPanel = () => screen.getByRole('region', { name: 'Decode Throughput' })
 const pinnedPanel = () => screen.getByRole('region', { name: 'Pinned to Alpha' })
@@ -185,7 +185,7 @@ describe('the page configuration control', () => {
 
     // The choice landed and the popover's job is done.
     await waitFor(() =>
-      expect(screen.queryByRole('region', { name: 'Page configuration' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('dialog', { name: 'Page configuration' })).not.toBeInTheDocument(),
     )
 
     // The following panel shows the sum under the aggregate's own name — and

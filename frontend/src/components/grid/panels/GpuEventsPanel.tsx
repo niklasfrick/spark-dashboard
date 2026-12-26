@@ -1,10 +1,11 @@
 import { useGpuEvents, useLatestSnapshot } from '@/hooks/useMetricsStore'
 import { formatAge } from '@/lib/format'
 import { gpuIndexOf } from '@/lib/identity'
-import { usePanelDevice } from '../panelDevice'
-import { PanelList } from './PanelList'
+import { usePanelHeader } from '../panelFrame'
 import { GpuPanelNotice, PanelNotice } from './PanelNotice'
+import { PanelTable, type Column } from './PanelTable'
 import { useGpuPanel } from './useGpuPanel'
+import { TIME_WINDOW_SECONDS } from '@/types/events'
 import type { GpuEventData } from '@/types/metrics'
 import type { PanelContentProps } from '../panelRegistry'
 
@@ -23,7 +24,7 @@ export function GpuEventsPanel({ panel }: PanelContentProps) {
   const snapshot = useLatestSnapshot()
   // Above the early return, like every hook here — a panel whose binding has
   // not resolved still has to call it, with nothing to report.
-  usePanelDevice(resolution.status === 'resolved' ? resolution.gpu.name : null)
+  usePanelHeader(resolution.status === 'resolved' ? { source: resolution.gpu.name } : null)
 
   if (resolution.status !== 'resolved') return <GpuPanelNotice resolution={resolution} />
 
@@ -38,7 +39,7 @@ export function GpuEventsPanel({ panel }: PanelContentProps) {
   const now = snapshot?.timestamp_ms ?? 0
 
   if (mine.length === 0) {
-    return <PanelNotice>Nothing reported in the last {panel.window}.</PanelNotice>
+    return <PanelNotice state="No events">Nothing reported in the last {TIME_WINDOW_SECONDS[panel.window] / 60} minutes.</PanelNotice>
   }
 
   // Sorted rather than reversed: a poll that detected three throttle reasons at
@@ -46,27 +47,24 @@ export function GpuEventsPanel({ panel }: PanelContentProps) {
   // the order the collector found them instead of inverting it.
   const newestFirst = [...mine].sort((a, b) => b.timestamp_ms - a.timestamp_ms)
 
+  const columns: Column<GpuEventData>[] = [
+    { head: 'Event', cell: (event) => <b>{eventName(event)}</b> },
+    { head: 'Detail', cell: (event) => event.detail, fill: true, from: 260 },
+    { head: 'Ago', cell: (event) => formatAge(event.timestamp_ms, now), numeric: true },
+  ]
   return (
-    <PanelList label="GPU events">
-      {newestFirst.map((event, i) => (
-        <EventRow key={`${event.timestamp_ms}-${event.event_type}-${i}`} event={event} now={now} />
-      ))}
-    </PanelList>
+    <PanelTable
+      label="GPU events"
+      columns={columns}
+      rows={newestFirst}
+      rowKey={(event, index) => `${event.timestamp_ms}-${event.event_type}-${index}`}
+      rowTitle={(event) => event.detail}
+    />
   )
 }
 
-function EventRow({ event, now }: { event: GpuEventData; now: number }) {
-  return (
-    <li className="flex items-baseline gap-1.5 min-w-0 leading-tight">
-      <span className="shrink-0 text-xs font-bold">
-        {event.event_type.replace(/_/g, ' ')}
-      </span>
-      <span className="flex-1 min-w-0 truncate text-[11px] text-zinc-300" title={event.detail}>
-        {event.detail}
-      </span>
-      <span className="shrink-0 font-mono tabular-nums text-[10px] text-zinc-500">
-        {formatAge(event.timestamp_ms, now)} ago
-      </span>
-    </li>
-  )
+/** "thermal_slowdown" as "Thermal slowdown". */
+function eventName({ event_type }: GpuEventData): string {
+  const words = event_type.replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }

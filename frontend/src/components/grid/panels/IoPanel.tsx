@@ -5,7 +5,7 @@ import { sumSeries } from '@/lib/series'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
 import type { TimeWindow } from '@/types/events'
 import { HardwarePanelBody } from './HardwarePanelBody'
-import { PanelNotice } from './PanelNotice'
+import { WaitingNotice } from './PanelNotice'
 
 /** Chart color of the summed line on both I/O panels. */
 const TOTAL_COLOR = '#A1A1AA'
@@ -48,7 +48,7 @@ export function IoPanel({
   const inRate = inbound.rate
   const outRate = outbound.rate
   if (inRate === null || outRate === null) {
-    return <PanelNotice>Waiting for metrics</PanelNotice>
+    return <WaitingNotice />
   }
 
   const chart = (

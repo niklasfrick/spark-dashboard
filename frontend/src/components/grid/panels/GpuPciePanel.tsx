@@ -35,7 +35,7 @@ export function GpuPciePanel({ panel }: PanelContentProps) {
 
   const { gpu } = resolution
   if (gpu.pcie_rx_bytes_per_sec === null || gpu.pcie_tx_bytes_per_sec === null) {
-    return <PanelNotice>This GPU has no PCIe link to report.</PanelNotice>
+    return <PanelNotice state="Not reported">This GPU has no PCIe link to report.</PanelNotice>
   }
 
   return (

@@ -6,6 +6,7 @@ import {
   modelMetadataWarning,
 } from '@/lib/format'
 import { engineProviderLogo, type ProviderLogo } from '@/lib/providerLogo'
+import type { PanelHeader } from '../panelFrame'
 import type { AggregateEngineTarget, ResolvedEngineTarget } from './useEnginePanel'
 
 /**
@@ -92,5 +93,23 @@ export function engineIdentity(
     logo: engineProviderLogo(engine),
     modelWarning: modelMetadataWarning(engine.model_metadata_error),
     coverage: null,
+  }
+}
+
+/** The identity as the panel's header names it. On a host with one engine,
+ *  the model it serves. */
+export function engineSource(
+  target: ResolvedEngineTarget | AggregateEngineTarget,
+): Pick<PanelHeader, 'source' | 'sourceTitle' | 'logo' | 'warning'> {
+  const { model, label, logo, modelWarning } = engineIdentity(target)
+  const parts = [model, label].filter((part) => part !== null)
+  if (parts.length === 0 && target.status === 'resolved') {
+    return { source: engineModelLabel(target.engine) ?? engineDescription(target.engine) }
+  }
+  return {
+    source: parts.join(', '),
+    sourceTitle: [...parts, modelWarning].filter(Boolean).join('. '),
+    logo,
+    warning: modelWarning,
   }
 }

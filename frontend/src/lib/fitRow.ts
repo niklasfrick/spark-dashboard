@@ -1,15 +1,14 @@
 /**
- * How many page tabs the header shows, and which ones go in the overflow menu.
+ * How many page tabs, or alarms, the header shows, and which ones go in an
+ * overflow menu.
  *
- * The header is a fixed strip that also carries the product title and the
- * connection badge, so a dashboard with a dozen pages cannot simply grow more
- * tabs — past some number they would push the badge off the end, or wrap the
- * masthead onto a second line and cost the grid below the very viewport height
+ * The header is one row that everything on it shares, so a dashboard with a dozen pages cannot simply grow more
+ * tabs — past some number they would push its controls off the end, or wrap it onto a second line and cost the grid below the very viewport height
  * the whole layout is built to fit. Tabs that do not fit move into a menu
  * instead, which is what keeps the header usable at any page count.
  *
  * The decision is a pure function of measured widths so it can be reasoned about
- * and tested without a browser; the measuring itself is `PageTabs`'s job.
+ * and tested without a browser; the measuring is `useNaturalWidths`.
  *
  * **Zero available width means unmeasured, not "no room".** jsdom measures every
  * box as 0×0, and so does the first frame before layout — concluding "nothing
@@ -19,8 +18,8 @@
  * drop.
  */
 
-/** Horizontal gap between tabs, in px. Must match the strip's `gap-*` class. */
-export const TAB_GAP = 4
+/** Between two items, in px. */
+export const ROW_GAP = 4
 
 /**
  * Width reserved for the overflow button, in px. A constant rather than a
@@ -29,14 +28,14 @@ export const TAB_GAP = 4
  * to cover its widest label, and being a little conservative only ever moves one
  * more tab into a menu that is already open for business.
  */
-export const OVERFLOW_BUTTON_WIDTH = 76
+export const OVERFLOW_BUTTON_WIDTH = 108
 
 /**
  * The "+" that adds a page, in px, square. It always follows the strip, so the
  * strip reserves this much plus a gap for it. Fixed rather than measured, so it
  * is paid for from the first frame rather than one frame late.
  */
-export const ADD_PAGE_BUTTON_SIZE = 24
+export const ADD_PAGE_BUTTON_SIZE = 32
 
 /** Which tabs are on the strip and which are behind the menu, as indices. */
 export interface TabLayout {
@@ -55,8 +54,7 @@ export interface TabLayout {
  * document order.
  *
  * When even that page will not fit, the space goes to whatever does, and on a
- * phone — where the masthead and the badge leave the strip almost nothing —
- * that is nothing at all, so the strip comes back **empty**. Either way, saying
+ * crowded header that is nothing at all, so the strip comes back **empty**. Either way, saying
  * where the operator is falls to the menu button, which takes the page's name;
  * a tab forced through the clip edge would claim to say it and fail.
  *
@@ -64,7 +62,7 @@ export interface TabLayout {
  * paid for after the unmeasured check, so a measured strip narrower than the
  * reservation still reads as "no room" rather than as unmeasured.
  */
-export function fitTabs(
+export function fitRow(
   widths: readonly number[],
   activeIndex: number,
   available: number,
@@ -77,7 +75,7 @@ export function fitTabs(
   if (rowWidth(widths, all) <= room) return { visible: all, overflow: [] }
 
   // Something is overflowing, so the menu button is on screen and costs width.
-  const budget = room - OVERFLOW_BUTTON_WIDTH - TAB_GAP
+  const budget = room - OVERFLOW_BUTTON_WIDTH - ROW_GAP
   const active = activeIndex >= 0 && activeIndex < widths.length ? activeIndex : null
 
   const chosen = new Set<number>()
@@ -85,7 +83,7 @@ export function fitTabs(
 
   /** Spends the width one more tab costs, gap included once there is a tab to sit beside. */
   const place = (index: number) => {
-    used += widths[index] + (chosen.size > 0 ? TAB_GAP : 0)
+    used += widths[index] + (chosen.size > 0 ? ROW_GAP : 0)
     chosen.add(index)
   }
 
@@ -96,7 +94,7 @@ export function fitTabs(
 
   for (const index of all) {
     if (chosen.has(index)) continue
-    if (used + widths[index] + (chosen.size > 0 ? TAB_GAP : 0) > budget) break
+    if (used + widths[index] + (chosen.size > 0 ? ROW_GAP : 0) > budget) break
     place(index)
   }
 
@@ -110,5 +108,5 @@ export function fitTabs(
 function rowWidth(widths: readonly number[], indices: readonly number[]): number {
   if (indices.length === 0) return 0
   const tabs = indices.reduce((total, index) => total + widths[index], 0)
-  return tabs + TAB_GAP * (indices.length - 1)
+  return tabs + ROW_GAP * (indices.length - 1)
 }

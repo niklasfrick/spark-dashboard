@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { page as browserPage } from 'vitest/browser'
 import { render, waitFor } from '@testing-library/react'
-import { isNarrow, NARROW_CELL_HEIGHT } from '@/components/grid/breakpoint'
 import { GridPage } from '@/components/grid/GridPage'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { FOLLOW } from '@/lib/dashboard/bindings'
@@ -12,9 +12,9 @@ import { expectReadingOrderStack, panelGeometry } from '@/test/gridEngine'
 
 // The real grid engine, which only a real layout engine can drive: the #79
 // acceptance criteria that depend on measurement. Fit-to-viewport (row height
-// divided out of a measured container) and the responsive collapse both run on
-// ResizeObserver paths that jsdom never fires. Drag, resize and the row cap
-// are edit-mode behavior and belong to the #87 suite.
+// divided out of a measured container) runs on a ResizeObserver path that jsdom
+// never fires, and a phone's column is a stylesheet. Drag, resize and the row
+// cap are edit-mode behavior and belong to the #87 suite.
 //
 // Tailwind classes do not apply here (the browser project runs no Tailwind
 // build), so assertions read the engine's own geometry — element rects and the
@@ -34,10 +34,17 @@ function page(panels: Array<[string, PanelType, PanelGeometry]>): DashboardPage 
   }
 }
 
-function Harness({ width, height, content }: { width: number; height: number; content: DashboardPage }) {
+const VIEWPORT = { width: window.innerWidth, height: window.innerHeight }
+
+/** The page is a column below 640 px of window, not of the page's own box. */
+const windowOf = (width: number, height = 800) => browserPage.viewport(width, height)
+
+afterEach(() => windowOf(VIEWPORT.width, VIEWPORT.height))
+
+function Harness({ height, content }: { height: number; content: DashboardPage }) {
   return (
     <MetricsStoreProvider>
-      <div style={{ width, height }}>
+      <div style={{ width: '100%', height }}>
         {/* Keyed by page, as the application keys the editor around it: a
             different page is a fresh grid. */}
         <GridPage key={content.id} page={content} />
@@ -52,7 +59,7 @@ describe('the grid page in a real layout engine', () => {
       ['top', 'cpu-utilization', { x: 0, y: 0, w: 12, h: 4 }],
       ['bottom', 'memory', { x: 0, y: 4, w: 12, h: 4 }],
     ])
-    const { container } = render(<Harness width={800} height={480} content={content} />)
+    const { container } = render(<Harness height={480} content={content} />)
 
     await waitFor(() => {
       const items = [...container.querySelectorAll('.grid-stack-item')]
@@ -66,44 +73,13 @@ describe('the grid page in a real layout engine', () => {
     })
   })
 
-  it('collapses to one column below the breakpoint — uncapped — and restores the authored layout exactly', async () => {
-    // Stacked single-column: 5 + 5 = 10 rows, deliberately more than the
-    // 8-row cap, proving the phone stack is not clamped into the cap.
-    const content = page([
-      ['left', 'cpu-utilization', { x: 0, y: 0, w: 6, h: 5 }],
-      ['right', 'memory', { x: 6, y: 0, w: 6, h: 5 }],
-    ])
-    const { container, rerender } = render(<Harness width={800} height={480} content={content} />)
-
-    await waitFor(() => {
-      expect(panelGeometry(container).get('right')).toMatchObject({ x: 6, y: 0, w: 6 })
-    })
-
-    // Narrow: both panels full-width in one column, stacked in reading order.
-    rerender(<Harness width={360} height={480} content={content} />)
-    await waitFor(() => {
-      const items = panelGeometry(container)
-      expect(items.get('left')).toMatchObject({ x: 0, w: 1, h: 5 })
-      expect(items.get('right')).toMatchObject({ x: 0, w: 1, h: 5 })
-      const ys = [items.get('left')!.y, items.get('right')!.y].sort((a, b) => a - b)
-      expect(ys).toEqual([0, 5]) // 10 rows deep — nothing squeezed into the cap
-    })
-
-    // Wide again: the authored desktop layout, not a recompacted approximation.
-    rerender(<Harness width={800} height={480} content={content} />)
-    await waitFor(() => {
-      const items = panelGeometry(container)
-      expect(items.get('left')).toMatchObject({ x: 0, y: 0, w: 6, h: 5 })
-      expect(items.get('right')).toMatchObject({ x: 6, y: 0, w: 6, h: 5 })
-    })
-  })
-
-  it('lays the shipped preset out to fill a desktop, and stacks it in reading order on a phone', async () => {
+  it('lays the shipped preset out to fill a desktop, and stacks it on a phone', async () => {
     // The preset's own acceptance criteria (#86), which only a layout engine
     // can answer: a fresh install fits the viewport without scrolling, and the
-    // same document collapses to one readable column on a phone.
+    // same document is one readable column on a phone.
     const [preset] = defaultDashboardDocument().pages
-    const { container, rerender } = render(<Harness width={1440} height={800} content={preset} />)
+    await windowOf(1440)
+    const { container } = render(<Harness height={800} content={preset} />)
 
     await waitFor(() => {
       const items = [...container.querySelectorAll('.grid-stack-item')]
@@ -116,27 +92,14 @@ describe('the grid page in a real layout engine', () => {
       expect(filled).toBeGreaterThan(720)
     })
 
-    rerender(<Harness width={390} height={800} content={preset} />)
-    await waitFor(() => {
-      const items = panelGeometry(container)
-      expect(items.size).toBe(preset.panels.length)
-      for (const [id, geometry] of items) {
-        expect(geometry, id).toMatchObject({ x: 0, w: 1 })
-      }
-      // Desktop reading order — left to right, then down — is the order the
-      // column is in, so the phone reads as the same dashboard.
-      const stacked = [...items.entries()].sort((a, b) => a[1].y - b[1].y).map(([id]) => id)
-      const authored = [...preset.panels]
-        .sort((a, b) => a.geometry.y - b.geometry.y || a.geometry.x - b.geometry.x)
-        .map((panel) => panel.id)
-      expect(stacked).toEqual(authored)
-    })
+    await windowOf(390)
+    await waitFor(() => expectReadingOrderStack(container, preset))
   })
 
   it('keeps every panel subtree mounted through the engine’s DOM manipulation', async () => {
     const content = page([['only', 'memory', { x: 0, y: 0, w: 6, h: 4 }]])
     const { container, getByRole } = render(
-      <Harness width={800} height={480} content={content} />,
+      <Harness height={480} content={content} />,
     )
 
     await waitFor(() => {
@@ -148,80 +111,53 @@ describe('the grid page in a real layout engine', () => {
   })
 })
 
-describe('a page opened at phone width', () => {
-  // Every spec above starts wide and narrows. A phone never does: its page is
-  // one column from the first frame, and every page switch mounts a fresh grid
-  // at that width. Narrowing sorts the panels into reading order; mounting
-  // narrow has to come out the same (#139).
+describe('a page on a phone', () => {
+  it('is stacked in reading order from the first frame, however it is stored', async () => {
+    await windowOf(390)
+    const { container, rerender } = render(<Harness height={800} content={STORED_OUT_OF_ORDER} />)
 
-  it('stacks the shipped preset in reading order from the first frame', async () => {
-    const [preset] = defaultDashboardDocument().pages
-    const { container } = render(<Harness width={390} height={800} content={preset} />)
-
-    // Nothing has been painted yet, so this is the frame a phone shows first:
-    // already the stack, rather than the desktop layout or a stack about to be
-    // shuffled into order.
-    expectReadingOrderStack(container, preset)
-
-    // And still the stack once the container has been measured.
-    await settled(container, 800)
-    expectReadingOrderStack(container, preset)
-  })
-
-  it('stacks a page stored out of reading order in reading order, and the page switched to next', async () => {
-    const { container, rerender } = render(
-      <Harness width={390} height={800} content={STORED_OUT_OF_ORDER} />,
-    )
-    expectReadingOrderStack(container, STORED_OUT_OF_ORDER)
-    await settled(container, 800)
+    // Nothing has been painted yet, so this is the frame a phone shows first.
     expectReadingOrderStack(container, STORED_OUT_OF_ORDER)
 
     const [preset] = defaultDashboardDocument().pages
-    rerender(<Harness width={390} height={800} content={preset} />)
-    expectReadingOrderStack(container, preset)
-    await settled(container, 800)
+    rerender(<Harness height={800} content={preset} />)
     expectReadingOrderStack(container, preset)
   })
 
   it('gives every panel its authored cells back when widened, and stacks them again when narrowed', async () => {
-    const { container, rerender } = render(
-      <Harness width={390} height={800} content={STORED_OUT_OF_ORDER} />,
-    )
-    await settled(container, 800)
+    await windowOf(390)
+    const { container } = render(<Harness height={800} content={STORED_OUT_OF_ORDER} />)
 
-    rerender(<Harness width={1280} height={800} content={STORED_OUT_OF_ORDER} />)
+    await windowOf(1280)
     await waitFor(() => {
+      const grid = container.querySelector('.grid-stack')!.getBoundingClientRect()
       const cells = panelGeometry(container)
-      for (const panel of STORED_OUT_OF_ORDER.panels) {
-        expect(cells.get(panel.id), panel.id).toEqual(panel.geometry)
+      for (const { id, geometry } of STORED_OUT_OF_ORDER.panels) {
+        expect(cells.get(id), id).toEqual(geometry)
+        const box = container.querySelector(`[gs-id="${id}"]`)!.getBoundingClientRect()
+        expect(box.left - grid.left, id).toBeCloseTo((geometry.x * grid.width) / 12, 0)
+        expect(box.width, id).toBeCloseTo((geometry.w * grid.width) / 12, 0)
       }
     })
 
-    rerender(<Harness width={390} height={800} content={STORED_OUT_OF_ORDER} />)
+    await windowOf(390)
     await waitFor(() => expectReadingOrderStack(container, STORED_OUT_OF_ORDER))
   })
 
-  it('keeps a legible row height on a short viewport, scrolling the column rather than clipping it', async () => {
-    // A phone with browser chrome, or in landscape: shorter than the column.
-    // The column scrolls, so the rows must not shrink to fit the viewport.
+  it('gives a panel the height its content reads at, whatever the window has', async () => {
+    await windowOf(390, 400)
     const content = page([
-      ['engine', 'engine-slo-goodput', { x: 0, y: 0, w: 12, h: 2 }],
-      ['hardware', 'cpu-utilization', { x: 0, y: 2, w: 12, h: 2 }],
+      ['strip', 'gpu-clock', { x: 0, y: 0, w: 12, h: 1 }],
+      ['trend', 'cpu-utilization', { x: 0, y: 1, w: 12, h: 3 }],
+      ['rows', 'engine-latency', { x: 0, y: 4, w: 12, h: 4 }],
     ])
-    const { container } = render(<Harness width={390} height={400} content={content} />)
+    const { container } = render(<Harness height={400} content={content} />)
 
-    await waitFor(() => expect(rowHeight(container)).toBe(`${NARROW_CELL_HEIGHT}px`))
-
-    for (const item of container.querySelectorAll('.grid-stack-item')) {
-      // Two rows of the fixed height: the panel keeps the content height that
-      // clears the engine panels' tiles-only threshold.
-      expect(item.getBoundingClientRect().height).toBeGreaterThanOrEqual(2 * NARROW_CELL_HEIGHT)
-    }
-
-    // The column overflows the viewport and scrolls instead of being clipped.
-    const scroller = container.querySelector<HTMLElement>('.grid-stack')!.parentElement!
-    expect(getComputedStyle(scroller).overflowY).toBe('auto')
-    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight)
+    const height = (id: string) =>
+      container.querySelector(`[gs-id="${id}"] section`)!.getBoundingClientRect().height
+    await waitFor(() => expect(height('strip')).toBe(116))
+    expect(height('trend')).toBe(220)
+    expect(height('rows')).toBe(300)
   })
 })
 
@@ -229,41 +165,31 @@ describe('a page as it opens', () => {
   // Until the container has been measured the grid lays rows out at a fallback
   // height, and the first frame is painted that way. The measured height then
   // replaces it. That swap is the page arriving, not the layout changing, so no
-  // panel may be seen growing or sliding into place, at either width. Later
-  // relayouts still animate.
+  // panel may be seen growing or sliding into place. Later relayouts still
+  // animate.
 
-  it.each([
-    ['at phone width', 390],
-    ['at desktop width', 1280],
-  ])('takes the measured row height without animating to it %s', async (_name, width) => {
+  it('takes the measured row height without animating to it', async () => {
     const [preset] = defaultDashboardDocument().pages
-    const { container, rerender } = render(
-      <Harness width={width} height={800} content={preset} />,
-    )
+    await windowOf(1280)
+    const { container, rerender } = render(<Harness height={800} content={preset} />)
 
     // The first check that sees the measured height runs in the task that
-    // applied it, well inside the library's 300ms transition: a panel that is
-    // being animated to it is still running that transition here.
-    await waitFor(() => expect(rowHeight(container)).toBe(rowHeightFor(width, 800)))
+    // applied it, well inside the library's transition: a panel that is being
+    // animated to it is still running that transition here.
+    await waitFor(() => expect(rowHeight(container)).toBe(rowHeightFor(800)))
     expect(animatingPanels(container)).toEqual([])
     const arrived = drawnBoxes(container)
     await nextFrames()
     expect(drawnBoxes(container)).toEqual(arrived)
 
     // Animation is on once the page has arrived: a later change of row height,
-    // such as a shorter window, still moves the panels rather than jumping. On
-    // a phone the row height is fixed, so a shorter window changes nothing to
-    // animate there.
+    // such as a shorter window, still moves the panels rather than jumping.
     await waitFor(() =>
       expect(container.querySelector('.grid-stack')).toHaveClass('grid-stack-animate'),
     )
-    rerender(<Harness width={width} height={600} content={preset} />)
-    await waitFor(() => expect(rowHeight(container)).toBe(rowHeightFor(width, 600)))
-    if (isNarrow(width)) {
-      expect(animatingPanels(container)).toEqual([])
-    } else {
-      expect(animatingPanels(container)).not.toEqual([])
-    }
+    rerender(<Harness height={600} content={preset} />)
+    await waitFor(() => expect(rowHeight(container)).toBe(rowHeightFor(600)))
+    expect(animatingPanels(container)).not.toEqual([])
   })
 })
 
@@ -272,12 +198,9 @@ function rowHeight(container: HTMLElement): string {
   return container.querySelector<HTMLElement>('.grid-stack')!.style.getPropertyValue('--gs-cell-height')
 }
 
-/**
- * The row height the layout gives a container this wide and tall: the fixed
- * legible height in the collapsed column, fit-to-viewport on desktop.
- */
-function rowHeightFor(width: number, height: number): string {
-  return isNarrow(width) ? `${NARROW_CELL_HEIGHT}px` : `${Math.floor(height / GRID_MAX_ROWS)}px`
+/** The row height that fits a page into a container this tall. */
+function rowHeightFor(height: number): string {
+  return `${Math.floor(height / GRID_MAX_ROWS)}px`
 }
 
 /** The panels with a transition running, by id. */
@@ -305,11 +228,6 @@ function nextFrames(): Promise<void> {
 /**
  * A page whose panels are stored in an order that is not its reading order
  * (cpu, slo, memory, disk, net), as an operator's edits leave them.
- *
- * The heights are uneven, so a panel stacked out of turn leaves rows empty.
- * And one panel is a single column wide at the left edge, so it already fits a
- * one-column grid as it is: unless the grid collapsed from the authored layout,
- * nothing has recorded its desktop cells for widening to restore.
  */
 const STORED_OUT_OF_ORDER = page([
   ['memory', 'memory', { x: 0, y: 3, w: 6, h: 2 }],
@@ -318,18 +236,3 @@ const STORED_OUT_OF_ORDER = page([
   ['slo', 'engine-slo-goodput', { x: 6, y: 0, w: 6, h: 4 }],
   ['cpu', 'cpu-utilization', { x: 0, y: 0, w: 6, h: 3 }],
 ])
-
-/**
- * Waits for the grid to have arrived at phone width: the row height the
- * collapsed column gives the measured container, and no panel still moving to
- * where the engine put it.
- */
-async function settled(container: HTMLElement, height: number): Promise<void> {
-  await waitFor(() => {
-    const grid = container.querySelector<HTMLElement>('.grid-stack')!
-    expect(grid.style.getPropertyValue('--gs-cell-height')).toBe(rowHeightFor(390, height))
-    for (const item of container.querySelectorAll('.grid-stack-item')) {
-      expect(item.getAnimations()).toEqual([])
-    }
-  })
-}

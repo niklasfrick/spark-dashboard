@@ -1,30 +1,27 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { page as browserPage, userEvent } from 'vitest/browser'
 import { render, waitFor, within } from '@testing-library/react'
-import { GridPageEditor } from '@/components/grid/GridPageEditor'
-import { NARROW_CELL_HEIGHT } from '@/components/grid/breakpoint'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { FOLLOW } from '@/lib/dashboard/bindings'
 import type { PanelGeometry } from '@/lib/dashboard/grid'
 import type { PanelType } from '@/lib/dashboard/panels'
 import { DEFAULT_TIME_WINDOW, type DashboardPage } from '@/lib/dashboard/schema'
 import { dragPanelBy, expectReadingOrderStack, panelGeometry } from '@/test/gridEngine'
+import { EditorUnderHeader } from '@/test/EditorUnderHeader'
 
 // Editing a page on a phone, in a real layout engine at a real phone's width.
 //
-// The stacked column is the engine's derivation of the desktop arrangement, so
-// where a panel added or removed there ends up, and whether the operator gets
-// to see it, are questions of layout that jsdom cannot answer. This project
-// runs no Tailwind build: every box measured here is laid out by inline styles,
-// which is what the app ships for each of them.
+// Where a panel added or removed in the column ends up, and whether the operator
+// gets to see it, are questions of layout that jsdom cannot answer.
 
 const PHONE = { width: 390, height: 844 }
 let restoreViewport = { width: 0, height: 0 }
 
-beforeAll(async () => {
+beforeAll(() => {
   restoreViewport = { width: window.innerWidth, height: window.innerHeight }
-  await browserPage.viewport(PHONE.width, PHONE.height)
 })
+
+beforeEach(() => browserPage.viewport(PHONE.width, PHONE.height))
 
 afterAll(async () => {
   await browserPage.viewport(restoreViewport.width, restoreViewport.height)
@@ -75,12 +72,12 @@ const WITH_POWER: DashboardPage = {
   ],
 }
 
-/** The app at phone width: the main area under the header, padded 12 px. */
-function Harness({ width = PHONE.width }: { width?: number }) {
+/** The app on a phone, where everything under the header scrolls. */
+function Harness() {
   return (
     <MetricsStoreProvider>
-      <div style={{ width, height: 700, padding: 12, boxSizing: 'border-box' }}>
-        <GridPageEditor page={CONTENT} readOnly={false} onSave={async () => 'saved' as const} />
+      <div data-testid="scroller" style={{ height: 700, overflowY: 'auto' }}>
+        <EditorUnderHeader page={CONTENT} readOnly={false} onSave={async () => 'saved' as const} />
       </div>
     </MetricsStoreProvider>
   )
@@ -99,11 +96,6 @@ async function editStacked() {
   return view
 }
 
-/** The element the stacked column scrolls in. */
-function scroller(container: HTMLElement): HTMLElement {
-  return container.querySelector<HTMLElement>('.grid-stack')!.parentElement!
-}
-
 /** Every box that lies even partly outside the viewport, by its text. */
 function offscreen(elements: Iterable<Element>): string[] {
   return [...elements]
@@ -118,19 +110,17 @@ function offscreen(elements: Iterable<Element>): string[] {
 
 describe('editing a page stacked on a 390 px screen', () => {
   it('keeps the edit bar and the palette on screen', async () => {
-    const { container, getByRole } = await editStacked()
+    const { getByRole } = await editStacked()
     const bar = getByRole('button', { name: 'Save layout' }).closest('div')!.parentElement!
 
     expect(offscreen(bar.querySelectorAll('button, p'))).toEqual([])
 
     await userEvent.click(getByRole('button', { name: 'Add panel' }))
-    const palette = getByRole('region', { name: 'Panel palette' })
+    const palette = getByRole('dialog', { name: 'Panel palette' })
 
     expect(offscreen([palette])).toEqual([])
     expect(offscreen(bar.querySelectorAll('button, p'))).toEqual([])
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
-    // The column under it still scrolls on its own, rather than the page.
-    expect(scroller(container).scrollHeight).toBeGreaterThan(scroller(container).clientHeight)
   })
 
   it('offers nothing to drag or resize', async () => {
@@ -144,21 +134,21 @@ describe('editing a page stacked on a 390 px screen', () => {
 
     // And a drag goes nowhere.
     const item = container.querySelector<HTMLElement>('[gs-id="disk"]')!
-    dragPanelBy(item, 0, -2 * NARROW_CELL_HEIGHT)
+    dragPanelBy(item, 0, -200)
     expectReadingOrderStack(container, CONTENT)
   })
 
   it('stacks an added panel in its reading-order turn, and scrolls it into view', async () => {
-    const { container, getByRole } = await editStacked()
+    const { container, getByRole, getByTestId } = await editStacked()
     // The operator is at the bottom of the column, far from where the panel
     // will land.
-    const column = scroller(container)
+    const column = getByTestId('scroller')
     column.scrollTop = column.scrollHeight
     await waitFor(() => expect(column.scrollTop).toBeGreaterThan(0))
 
     await userEvent.click(getByRole('button', { name: 'Add panel' }))
     await userEvent.click(
-      within(getByRole('region', { name: 'Panel palette' })).getByRole('button', {
+      within(getByRole('dialog', { name: 'Panel palette' })).getByRole('button', {
         name: 'GPU Power',
       }),
     )
@@ -172,7 +162,7 @@ describe('editing a page stacked on a 390 px screen', () => {
     })
   })
 
-  it('closes the rows a removed panel leaves, and Undo puts it back in its turn', async () => {
+  it('closes the gap a removed panel leaves, and Undo puts it back in its turn', async () => {
     const { container, getByRole } = await editStacked()
 
     await userEvent.click(getByRole('button', { name: 'Remove Memory' }))
@@ -182,7 +172,7 @@ describe('editing a page stacked on a 390 px screen', () => {
         panels: CONTENT.panels.filter((panel) => panel.id !== 'mem'),
       }),
     )
-    // The SLO panel has moved up onto the removed panel's rows, and its own
+    // The SLO panel has moved up to where the removed panel was, and its own
     // controls still answer there.
     await userEvent.click(getByRole('button', { name: 'Configure SLO Goodput' }))
     getByRole('dialog', { name: 'SLO Goodput settings' })
@@ -192,16 +182,16 @@ describe('editing a page stacked on a 390 px screen', () => {
   })
 
   it('gives every panel its desktop cells when widened, the added one too', async () => {
-    const { container, getByRole, rerender } = await editStacked()
+    const { container, getByRole } = await editStacked()
     await userEvent.click(getByRole('button', { name: 'Add panel' }))
     await userEvent.click(
-      within(getByRole('region', { name: 'Panel palette' })).getByRole('button', {
+      within(getByRole('dialog', { name: 'Panel palette' })).getByRole('button', {
         name: 'GPU Power',
       }),
     )
     await waitFor(() => expectReadingOrderStack(container, WITH_POWER))
 
-    rerender(<Harness width={1280} />)
+    await browserPage.viewport(1280, 800)
 
     await waitFor(() => {
       const cells = panelGeometry(container)

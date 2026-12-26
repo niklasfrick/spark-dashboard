@@ -62,6 +62,8 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
+            // A desktop. Below 640 px of window the page is a phone's.
+            viewport: { width: 1280, height: 800 },
             provider: playwright(),
             instances: [{ browser: 'chromium' }],
           },

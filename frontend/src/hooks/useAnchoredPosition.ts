@@ -25,11 +25,11 @@ export const ANCHORED_POPOVER: CSSProperties = {
  *
  * For a popover rendered outside the clipping containers it opens from — a
  * portal — which therefore cannot be laid out relative to its trigger by CSS.
- * The placement is `placePopover`'s; this hook supplies the boxes, and places
+ * The placement is `placePopover`'s, or the one given; this hook supplies the boxes, and places
  * again in every frame in which any of them has moved.
  *
  * Every frame, because the trigger can move with no event to say so. The grid
- * animates its panels to a new row height for 300ms after the window has
+ * animates its panels to a new row height for 200ms after the window has
  * finished resizing, and it does the same when a notice above the page takes
  * some of its height, which fires no event at all. No observer reports an
  * element's position either; ResizeObserver only sees its size. So the boxes
@@ -50,6 +50,7 @@ export function useAnchoredPosition(
   active: boolean,
   anchorRef: RefObject<HTMLElement | null>,
   popoverRef: RefObject<HTMLElement | null>,
+  placement = placePopover,
 ): void {
   useLayoutEffect(() => {
     const anchor = anchorRef.current
@@ -70,7 +71,7 @@ export function useAnchoredPosition(
       visible = now
       const box = popover.getBoundingClientRect()
       const from = anchor.getBoundingClientRect()
-      const { top, left } = placePopover(
+      const { top, left } = placement(
         {
           left: from.left,
           right: from.right,
@@ -94,7 +95,7 @@ export function useAnchoredPosition(
     })
 
     return () => cancelAnimationFrame(frame)
-  }, [active, anchorRef, popoverRef])
+  }, [active, anchorRef, popoverRef, placement])
 }
 
 interface VisiblePart {

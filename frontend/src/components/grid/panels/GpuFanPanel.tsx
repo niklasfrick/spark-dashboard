@@ -25,7 +25,7 @@ export function GpuFanPanel({ panel }: PanelContentProps) {
 
   const { gpu } = resolution
   const percent = gpu.fan_speed_percent
-  if (percent === null) return <PanelNotice>This GPU has no fan to report.</PanelNotice>
+  if (percent === null) return <PanelNotice state="Not reported">This GPU has no fan to report.</PanelNotice>
 
   const label = gpuLabel(resolution, 'Fan')
 

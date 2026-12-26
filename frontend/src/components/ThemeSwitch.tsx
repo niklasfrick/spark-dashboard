@@ -1,5 +1,6 @@
 import { Moon, Sun } from 'lucide-react'
 import { useTheme } from '@/hooks/useTheme'
+import { IconOrRow } from './ui/controls'
 
 /** Day or Night. It names the theme it switches to. */
 export function ThemeSwitch() {
@@ -8,14 +9,8 @@ export function ThemeSwitch() {
     theme === 'day' ? (['night', 'Night theme', Moon] as const) : (['day', 'Day theme', Sun] as const)
 
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={() => setTheme(other)}
-      className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-hover active:bg-press"
-    >
+    <IconOrRow label={label} onClick={() => setTheme(other)}>
       <Icon aria-hidden />
-    </button>
+    </IconOrRow>
   )
 }

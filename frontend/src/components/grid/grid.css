@@ -1,0 +1,79 @@
+/* What the grid engine draws, in the dashboard's language. Plain CSS over the
+   engine's own class names, because the engine makes these elements. */
+
+/* Where the panel in flight will land. */
+.grid-stack-placeholder > .placeholder-content {
+  border-radius: 3px;
+  outline: 1px dashed var(--edge);
+  outline-offset: -1px;
+  background-color: var(--press);
+}
+
+/* No shadow and no fade: the panel in flight is above the others. */
+.ui-draggable-dragging > .grid-stack-item-content,
+.ui-resizable-resizing > .grid-stack-item-content {
+  box-shadow: none;
+  opacity: 1;
+}
+
+.grid-stack > .grid-stack-item > .grid-stack-item-content {
+  overflow: hidden;
+}
+
+/* A square on each corner of the panel that is selected or under the pointer.
+   The lower two have the engine's 20 px to hit. The upper two have less, because
+   the panel's own buttons are beside them. */
+.grid-stack-item > .ui-resizable-nw,
+.grid-stack-item > .ui-resizable-ne,
+.grid-stack-item > .ui-resizable-se,
+.grid-stack-item > .ui-resizable-sw {
+  transform: none;
+  background: linear-gradient(var(--ink), var(--ink)) no-repeat;
+  background-size: 11px 11px;
+}
+.grid-stack-item > .ui-resizable-nw,
+.grid-stack-item > .ui-resizable-ne {
+  width: 12px;
+  height: 12px;
+}
+.grid-stack-item > .ui-resizable-nw { background-position: left top; }
+.grid-stack-item > .ui-resizable-ne { background-position: right top; }
+.grid-stack-item > .ui-resizable-se { background-position: right bottom; }
+.grid-stack-item > .ui-resizable-sw { background-position: left bottom; }
+
+.grid-stack-item:not(.ui-resizable-disabled):has([aria-label^='Configure '][aria-expanded='true'])
+  > .ui-resizable-handle {
+  display: block;
+}
+
+.grid-stack-animate,
+.grid-stack-animate .grid-stack-item {
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+}
+
+.grid-panel { height: 100%; }
+
+/* DESIGN.md, "Phone": one column in reading order, which is the order the page
+   holds its panels in. The engine keeps the operator's own cells the whole
+   time, and only the drawing of them is set aside, so there is nothing to
+   restore when the window widens. The width is `PHONE` in `breakpoint.ts`. */
+@media (width <= 640px) {
+  .grid-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    height: auto !important;
+    margin: 3px;
+  }
+  .grid-stack > .grid-stack-item {
+    position: relative;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+  }
+  .grid-stack > .grid-stack-item > .grid-stack-item-content {
+    position: static;
+  }
+  .grid-panel { height: var(--stacked-height); }
+}

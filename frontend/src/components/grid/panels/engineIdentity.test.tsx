@@ -5,12 +5,12 @@ import { ProviderMark } from './engineIdentity'
 describe('ProviderMark', () => {
   const logo = { url: 'https://cdn-avatars.huggingface.co/qwen.png', alt: 'Qwen' }
 
-  it('renders the avatar it is given, filling its tile', () => {
-    render(<ProviderMark logo={logo} size="lg" />)
+  it('shows the avatar it is given in grey, because a brand is not a state', () => {
+    render(<ProviderMark logo={logo} />)
     const img = screen.getByRole('img', { name: 'Qwen' })
     expect(img).toHaveAttribute('src', logo.url)
     expect(img).toHaveAttribute('referrerpolicy', 'no-referrer')
-    expect(img).toHaveClass('h-7', 'w-7', 'rounded', 'object-cover')
+    expect(img).toHaveClass('grayscale')
   })
 
   it('hides itself when the avatar fails to load, leaving no broken image', () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { limitState } from './limits'
+import {
+  excursions,
+  excursionSentence,
+  formatHeld,
+  limitState,
+} from './limits'
+import { makeReading } from '@/test/readings'
 
 const LIMITS = { warning: 80, critical: 95 }
 
@@ -61,5 +67,68 @@ describe('limitState', () => {
 
   it('lets the history speak where there is one', () => {
     expect(limitState(samples([50, 50]), LIMITS, 99)).toBeNull()
+  })
+})
+
+describe('excursions', () => {
+  const limits = { warning: 70, critical: 90 }
+  const held = (value: number) => [0, 1000, 2000].map((timestamp) => ({ timestamp, value }))
+  const reading = (id: string, value: number) =>
+    makeReading({ id, limits, history: id, now: { state: 'value', value } })
+  const history = { calm: held(20), warm: held(75), hot: held(95) }
+  const read = (key: string) => history[key as keyof typeof history]
+
+  it('lists what is outside its limits, worst first', () => {
+    const found = excursions([reading('calm', 20), reading('warm', 75), reading('hot', 95)], read)
+    expect(found.map(({ reading: { id }, state }) => [id, state.level])).toEqual([
+      ['hot', 'critical'],
+      ['warm', 'warning'],
+    ])
+  })
+
+  it('takes a value without a history at its word, and a silent one at none', () => {
+    const now = makeReading({ limits, history: null, now: { state: 'value', value: 75 } })
+    expect(excursions([now], read)).toHaveLength(1)
+
+    const silent = makeReading({ limits, history: 'hot', now: { state: 'pending' } })
+    expect(excursions([silent], read)).toEqual([])
+  })
+})
+
+describe('excursionSentence', () => {
+  const sentence = (
+    over: Parameters<typeof makeReading>[0],
+    level: 'warning' | 'critical',
+    named = false,
+  ) => excursionSentence({ reading: makeReading(over), state: { level, since: null } }, named)
+
+  it.each([
+    ['Above 70 °C', { unit: 'celsius', limits: { warning: 70, critical: 85 } }, 'warning', false],
+    ['Critical, above 85 °C', { unit: 'celsius', limits: { warning: 70, critical: 85 } }, 'critical', false],
+    ['KV Cache above 70 %', { label: 'KV Cache', limits: { warning: 70, critical: 90 } }, 'warning', true],
+    ['KV Cache critical, above 90 %', { label: 'KV Cache', limits: { warning: 70, critical: 90 } }, 'critical', true],
+    // Goodput is out of range when it drops.
+    ['Below 99 %', { unit: 'percent-tenths', limits: { warning: 99, critical: 90, below: true } }, 'warning', false],
+    // A count is its own news.
+    [
+      'Critical, 2 swapped',
+      { label: 'Swapped', unit: 'count', limits: { warning: 1, critical: 1 }, now: { state: 'value', value: 2 } },
+      'critical',
+      true,
+    ],
+  ] as const)('%s', (words, over, level, named) => {
+    expect(sentence(over, level, named)).toBe(words)
+  })
+})
+
+describe('formatHeld', () => {
+  it.each([
+    [4_000, '4 s'],
+    [91_000, '1 min 31 s'],
+    [120_000, '2 min 00 s'],
+    // No sample is kept from before then.
+    [905_000, 'over 15 min'],
+  ])('%i ms is %s', (ms, words) => {
+    expect(formatHeld(ms)).toBe(words)
   })
 })

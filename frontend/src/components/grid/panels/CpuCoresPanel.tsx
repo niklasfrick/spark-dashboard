@@ -1,8 +1,8 @@
 import { useElementSize } from '@/hooks/useElementSize'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
-import { usePanelDevice } from '../panelDevice'
+import { usePanelHeader } from '../panelFrame'
 import { coreGridLayout } from './mode'
-import { PanelNotice } from './PanelNotice'
+import { PanelNotice, WaitingNotice } from './PanelNotice'
 import type { CoreMetrics } from '@/types/metrics'
 
 /**
@@ -22,10 +22,10 @@ export function CpuCoresPanel() {
   const [ref, size] = useElementSize<HTMLUListElement>()
   const cores = snapshot?.cpu.per_core ?? []
   const { columns, labelled } = coreGridLayout(size, cores.length)
-  usePanelDevice(snapshot?.cpu.name)
+  usePanelHeader(snapshot ? { source: snapshot.cpu.name } : null)
 
-  if (!snapshot) return <PanelNotice>Waiting for metrics</PanelNotice>
-  if (cores.length === 0) return <PanelNotice>This host reports no per-core load.</PanelNotice>
+  if (!snapshot) return <WaitingNotice />
+  if (cores.length === 0) return <PanelNotice state="Not reported">This host reports no per-core load.</PanelNotice>
 
   return (
     <ul

@@ -181,13 +181,13 @@ describe('the engine rotation control', () => {
 
     expect(rotation()).toHaveValue('off')
     expect(within(rotation()).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'Off',
-      '3 s',
-      '5 s',
-      '10 s',
-      '20 s',
+      'Rotation off',
+      'Rotate every 3 s',
+      'Rotate every 5 s',
+      'Rotate every 10 s',
+      'Rotate every 20 s',
     ])
-    // It sits in the edit bar beside the page config.
+    // It sits in the header beside the page config.
     expect(screen.getByRole('button', { name: 'Page config' })).toBeInTheDocument()
 
     // Off means off: the page stays on the first running engine.
@@ -224,7 +224,6 @@ describe('a rotating page', () => {
 
     // Running, and saying so.
     expect(rotation()).toHaveValue('5000')
-    expect(screen.getByText('Rotating')).toBeInTheDocument()
     expect(countdown()).toBeInTheDocument()
 
     // Nothing moves until the interval is up.
@@ -323,7 +322,6 @@ describe('a rotating page', () => {
     choose('off')
 
     followingShows('640.0')
-    expect(screen.getByText('Rotate')).toBeInTheDocument()
     expect(countdown()).not.toBeInTheDocument()
     elapse(30_000)
     followingShows('640.0')

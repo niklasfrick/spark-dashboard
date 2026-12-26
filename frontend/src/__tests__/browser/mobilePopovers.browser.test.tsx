@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // For the type of `cdp()`, which the browser provider declares.
 import type {} from '@vitest/browser-playwright'
 import { cdp, page as browserPage } from 'vitest/browser'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '@/App'
 import { serveConfiguration } from '@/test/configurationServer'
@@ -55,15 +55,16 @@ async function touchScreen(enabled: boolean): Promise<void> {
 async function openApp(viewport: { width: number; height: number }): Promise<void> {
   await browserPage.viewport(viewport.width, viewport.height)
   render(<App />)
-  await screen.findByRole('button', { name: 'Page config' })
+  await screen.findByRole('button', { name: viewport.width > 640 ? 'Page config' : 'Open menu' })
 }
 
 const click = (name: string | RegExp) =>
   userEvent.click(screen.getAllByRole('button', { name })[0])
 
-async function addPage(): Promise<void> {
-  await click(/^Open menu/)
-  await click('Add page')
+/** A button that is in the phone's menu. */
+async function clickInMenu(name: string): Promise<void> {
+  await click('Open menu')
+  await click(name)
 }
 
 const runningEngine = (endpoint: string): EngineSnapshot => ({
@@ -90,12 +91,12 @@ const fontSizes = () =>
 
 describe('a field on a touch screen', () => {
   it.each<[string, () => Promise<void>]>([
-    ['in the new page dialog', addPage],
-    ['in the page config', () => click('Page config')],
+    ['in the new page dialog', () => clickInMenu('Add page')],
+    ['in the page config', () => clickInMenu('Page config')],
     [
       'in a panel’s settings',
       async () => {
-        await click('Edit layout')
+        await clickInMenu('Edit layout')
         await click(/^Configure /)
       },
     ],
@@ -110,47 +111,20 @@ describe('a field on a touch screen', () => {
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(16)
   })
 
-  it('leaves the bar above the panels on one line', async () => {
-    await touchScreen(true)
-    await openApp(SMALL)
-    runTwoEngines()
-
-    const rotate = screen.getByRole('combobox', { name: 'Engine rotation' }).getBoundingClientRect()
-    const edit = screen.getByRole('button', { name: 'Edit layout' }).getBoundingClientRect()
-    expect(rotate.bottom).toBeGreaterThan(edit.top)
-  })
-
-  it('opens the rotation choices from anywhere on the button', async () => {
+  it('is as tall as a thumb needs, and so is every row of the menu', async () => {
     await touchScreen(true)
     await openApp(PHONE)
     runTwoEngines()
-    const select = screen.getByRole('combobox', { name: 'Engine rotation' })
+    await click('Open menu')
 
-    const expectSelectEverywhere = (label: string, value: string) => {
-      const button = screen.getByTitle(/following engine panels/i)
-      const box = button.getBoundingClientRect()
-      const middle = (element: Element) => {
-        const at = element.getBoundingClientRect()
-        return [at.left + at.width / 2, at.top + at.height / 2]
-      }
-      const [x, y] = middle(button)
-      const points = {
-        label: middle(within(button).getByText(label)),
-        value: middle(within(button).getByText(value, { selector: 'span' })),
-        left: [box.left + 0.5, y],
-        right: [box.right - 0.5, y],
-        top: [x, box.top + 0.5],
-        bottom: [x, box.bottom - 0.5],
-      }
-      const missed = Object.entries(points)
-        .filter(([, [left, top]]) => document.elementFromPoint(left, top) !== select)
-        .map(([name]) => name)
-      expect(missed).toEqual([])
+    const menu = document.getElementById(
+      screen.getByRole('button', { name: 'Close menu' }).getAttribute('aria-controls')!,
+    )!
+    const controls = [...menu.querySelectorAll('a, button, select')]
+    expect(controls.length).toBeGreaterThan(4)
+    for (const control of controls) {
+      expect(control.getBoundingClientRect().height, control.textContent!).toBeGreaterThanOrEqual(44)
     }
-
-    expectSelectEverywhere('Rotate', 'Off')
-    await userEvent.selectOptions(select, '10 s')
-    expectSelectEverywhere('Rotating', '10 s')
   })
 
   it('keeps its small size where the pointer is a mouse', async () => {
@@ -158,7 +132,7 @@ describe('a field on a touch screen', () => {
     await click('Page config')
 
     expect(getComputedStyle(screen.getByRole('textbox', { name: 'Page name' })).fontSize).toBe(
-      '11px',
+      '14px',
     )
   })
 })
@@ -169,16 +143,16 @@ describe('a popover on a phone', () => {
     ['a small one', SMALL],
   ])('keeps the page config on screen and all of it in reach: %s', async (_, viewport) => {
     await openApp(viewport)
-    await click('Page config')
+    await clickInMenu('Page config')
 
-    const box = screen.getByRole('region', { name: 'Page configuration' }).getBoundingClientRect()
+    const box = screen.getByRole('dialog', { name: 'Page configuration' }).getBoundingClientRect()
     expect(box.left).toBeGreaterThanOrEqual(0)
     expect(box.right).toBeLessThanOrEqual(viewport.width)
     expect(box.top).toBeGreaterThanOrEqual(0)
     expect(box.bottom).toBeLessThanOrEqual(viewport.height)
 
-    // The last control scrolls into view inside the popover. Before, the app
-    // around it scrolled instead, header and all, with no way to scroll back.
+    // The last control scrolls into view inside the popover, and the header
+    // stays where it is.
     const last = screen.getByRole('button', { name: 'Reset dashboard' })
     last.focus()
     const at = last.getBoundingClientRect()
@@ -195,7 +169,7 @@ describe('a popover on a phone', () => {
       }
     }
     document.addEventListener('focusin', record)
-    await addPage()
+    await clickInMenu('Add page')
     document.removeEventListener('focusin', record)
 
     expect(focusedAt).toHaveLength(1)

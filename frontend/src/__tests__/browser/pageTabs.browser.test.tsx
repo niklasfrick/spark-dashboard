@@ -1,3 +1,4 @@
+import '@/index.css'
 import { describe, expect, it } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -10,11 +11,6 @@ import type { DashboardPage } from '@/lib/dashboard/schema'
 // ResizeObserver path, and jsdom measures every box as 0×0 — so in the unit
 // project every tab always fits and the overflow menu never appears at all.
 // Without this spec, a strip that hid every tab, or none, would pass there.
-//
-// Tailwind classes do not apply here (the browser project runs no Tailwind
-// build), so a tab is as wide as its text and nothing else. That is fine and
-// deliberate: the assertions are about which tabs are reachable, never about
-// pixel counts.
 
 function pages(count: number): DashboardPage[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -41,7 +37,6 @@ function Harness({ width, list, activePageId }: {
           <NewPageControl
             pages={list}
             readOnly={false}
-            locked={false}
             busy={false}
             onCreate={async () => false}
           />
@@ -154,7 +149,7 @@ describe('the page tabs in a real layout engine', () => {
     expect(visible.length).toBeLessThan(8)
 
     // The button says it opens something, and whether it is open.
-    expect(overflowButton()!.getAttribute('aria-haspopup')).toBe('true')
+    expect(overflowButton()!.getAttribute('aria-haspopup')).toBe('dialog')
     expect(overflowButton()!.getAttribute('aria-expanded')).toBe('false')
 
     // Nothing is lost: the strip and the menu together are still every page.
@@ -193,8 +188,7 @@ describe('the page tabs in a real layout engine', () => {
   })
 
   it('names the page on the menu button when the header fits no tab at all', async () => {
-    // A phone: the masthead and the connection badge leave the strip almost
-    // nothing. A tab sliced by the clip edge would claim to say where the
+    // A crowded header leaves the strip almost nothing. A tab sliced by the clip edge would claim to say where the
     // operator is and fail, so the button says it instead.
     render(<Harness width={90} list={pages(4)} activePageId="page-2" />)
 

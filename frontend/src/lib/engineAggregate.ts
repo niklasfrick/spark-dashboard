@@ -1,15 +1,12 @@
 import {
   METRIC_GROUPS,
   type EngineMetrics,
-  type ModelInfo,
   type EngineSnapshot,
   type LatencyPercentiles,
   type MetricGroup,
 } from '@/types/metrics'
 import { contributesGroup, metricGroupOf, type NumericEngineMetric } from './engineMetrics'
 import { LATENCY_GROUPS, type LatencyDimension } from './latencyMode'
-import { NO_MODEL_LOADED } from './format'
-import { modelAvatar, type ProviderLogo } from './providerLogo'
 
 /**
  * The metric groups whose combined figures are token-weighted means: the
@@ -325,75 +322,6 @@ function aggregatePercentiles(
     p95_ms: quantile('p95_ms'),
     p99_ms: quantile('p99_ms'),
   }
-}
-
-/**
- * One entry per distinct provider among the running engines — used by the
- * "All Engines" header to show per-provider pill chips in place of a subtitle.
- */
-export interface ProviderGroup {
-  /** The organization's Hugging Face avatar; null when it has none. */
-  logo: ProviderLogo | null
-  /** Display label: the Hugging Face organization as written, or 'Unknown'. */
-  label: string
-  /** Stable React key. */
-  key: string
-  /** Count of running engines whose served model maps to this provider. */
-  count: number
-}
-
-/**
- * Groups running engines by the Hugging Face organization owning the repo each
- * loaded (`hf_org`). An engine whose repo is unknown falls under 'Unknown', so
- * every running engine is still accounted for.
- *
- * An engine holding a list of models (Ollama) counts once too, on the
- * engine-level logo rule: one model is filed under its organization, while an
- * idle engine reads as having no model loaded and one holding several as
- * several models, since no one provider is theirs.
- */
-export function groupRunningByProvider(
-  engines: readonly EngineSnapshot[],
-): ProviderGroup[] {
-  const groups = new Map<string, ProviderGroup>()
-  for (const e of engines) {
-    if (e.status.type !== 'Running') continue
-    const { key, label, logo } = providerOf(e)
-
-    const existing = groups.get(key)
-    if (existing) {
-      existing.count += 1
-    } else {
-      groups.set(key, { logo, label, key, count: 1 })
-    }
-  }
-
-  return [...groups.values()].sort((a, b) => {
-    if (b.count !== a.count) return b.count - a.count
-    return a.label.localeCompare(b.label)
-  })
-}
-
-const UNKNOWN_PROVIDER = { key: 'unknown', label: 'Unknown', logo: null }
-
-/** The provider group one running engine is filed under. */
-function providerOf(engine: EngineSnapshot): Omit<ProviderGroup, 'count'> {
-  const loaded = engine.loaded_models
-  if (loaded != null) {
-    if (loaded.length === 0) return { key: 'no-model', label: NO_MODEL_LOADED, logo: null }
-    if (loaded.length > 1) return { key: 'several-models', label: 'Multi-model', logo: null }
-    return byProvider(loaded[0])
-  }
-  return byProvider(engine.model)
-}
-
-/** A model's organization as written, with its avatar; 'Unknown' without one. */
-function byProvider(
-  model: Pick<ModelInfo, 'hf_org' | 'avatar_url'> | null,
-): Omit<ProviderGroup, 'count'> {
-  const org = model?.hf_org
-  if (!org) return UNKNOWN_PROVIDER
-  return { key: `org:${org}`, label: org, logo: modelAvatar(model) }
 }
 
 /**

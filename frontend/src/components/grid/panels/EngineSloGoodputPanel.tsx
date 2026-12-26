@@ -54,13 +54,13 @@ export function EngineSloGoodputPanel({ panel }: PanelContentProps) {
     resolution.status === 'not-reported' &&
     reportedMetricGroups(resolution.engine).has('TtftPercentiles')
   ) {
-    return <PanelNotice>{goodputNotReportedMessage(resolution.engine)}</PanelNotice>
+    return <PanelNotice state="Not reported">{goodputNotReportedMessage(resolution.engine)}</PanelNotice>
   }
   if (
     resolution.status === 'not-reported-by-any' &&
     snapshot?.engines.some((e) => contributesGroup(e, 'TtftPercentiles'))
   ) {
-    return <PanelNotice>{goodputNotReportedMessage(null)}</PanelNotice>
+    return <PanelNotice state="Not reported">{goodputNotReportedMessage(null)}</PanelNotice>
   }
   if (resolution.status !== 'resolved' && resolution.status !== 'aggregate') {
     return <EnginePanelNotice resolution={resolution} />

@@ -25,7 +25,7 @@ export function GpuMemoryPanel({ panel }: PanelContentProps) {
   const { gpu } = resolution
   const percent = gpuMemoryPercent(gpu)
   if (percent === null) {
-    return <PanelNotice>This GPU does not report its own memory pool.</PanelNotice>
+    return <PanelNotice state="Not reported">This GPU does not report its own memory pool.</PanelNotice>
   }
 
   // `percent` being non-null already means both of these are present, but the

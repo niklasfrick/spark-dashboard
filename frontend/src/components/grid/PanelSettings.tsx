@@ -1,16 +1,13 @@
+import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { Button, Field, Segmented, Select, TextInput } from '@/components/ui/controls'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
-import {
-  bindingChoices,
-  bindingFromChoice,
-  type BindingChoice,
-} from '@/lib/dashboard/bindingChoices'
+import { bindingChoices, bindingFromChoice } from '@/lib/dashboard/bindingChoices'
 import type { PanelBinding } from '@/lib/dashboard/bindings'
 import { defaultPanelTitle, isWindowedType, panelBindingKind } from '@/lib/dashboard/panels'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
 import { snapshotGpus } from '@/lib/identity'
-import { TIME_WINDOWS, type TimeWindow } from '@/types/events'
-import { BarButton } from './BarButton'
+import { TIME_WINDOWS, TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 
 /** What an edit session lets the operator change about one panel. */
 export interface PanelEdits {
@@ -66,14 +63,9 @@ export function PanelSettings({
   )
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-        Panel settings
-      </div>
-
+    <div className="flex flex-col gap-3">
       <Field label="Title">
-        <input
-          type="text"
+        <TextInput
           value={draft}
           autoFocus
           // The type's own default, shown as the placeholder: clearing the
@@ -83,82 +75,39 @@ export function PanelSettings({
             setDraft(event.target.value)
             onRename(event.target.value)
           }}
-          className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-600"
         />
       </Field>
 
       {isWindowedType(panel.type) && (
-        <Field label="Time window">
-          <Select
-            value={panel.window}
-            onChange={(value) => onWindowChange(value as TimeWindow)}
-            options={TIME_WINDOWS.map((window) => ({ value: window, label: window }))}
-          />
-        </Field>
+        <Segmented
+          label="Time window"
+          value={panel.window}
+          onChange={onWindowChange}
+          options={TIME_WINDOWS.map((window) => ({
+            value: window,
+            label: `${TIME_WINDOW_SECONDS[window] / 60} min`,
+          }))}
+        />
       )}
 
       {source.choices.length > 0 && (
         <Field label="Source">
           <Select
+            className="w-full"
             value={source.value}
-            onChange={(value) => onRepoint(bindingFromChoice(value))}
+            onChange={(event) => onRepoint(bindingFromChoice(event.target.value))}
             options={source.choices}
           />
         </Field>
       )}
 
-      <div className="mt-1 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onRemove}
-          className="text-[10px] uppercase tracking-wider px-2 py-1 rounded border border-red-500/30 text-red-300 hover:bg-red-500/10 transition-colors"
-        >
+      <div className="flex items-center justify-between border-t border-rule pt-3">
+        <Button kind="quiet" onClick={onRemove} className="-ml-3">
+          <Trash2 aria-hidden />
           Remove panel
-        </button>
-        <BarButton onClick={onClose}>Done</BarButton>
+        </Button>
+        <Button onClick={onClose}>Done</Button>
       </div>
     </div>
-  )
-}
-
-/** A labelled control. The label wraps its input, so it names it without an id
- *  that would have to be unique across however many panels a page holds. */
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 text-[11px] text-zinc-500">
-      <span className="leading-none">{label}</span>
-      {children}
-    </label>
-  )
-}
-
-function Select({
-  value,
-  options,
-  onChange,
-}: {
-  value: string
-  options: readonly BindingChoice[]
-  onChange: (value: string) => void
-}) {
-  return (
-    <select
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-[11px] text-zinc-200 cursor-pointer"
-    >
-      {options.map((option) => (
-        <option
-          key={option.value}
-          value={option.value}
-          // Kept selectable: a target that is not on this host is still what
-          // the panel is pinned to, and hiding it is how a panel silently ends
-          // up showing something else.
-          className={option.absent ? 'bg-[#0d0d10] text-amber-300' : 'bg-[#0d0d10] text-zinc-200'}
-        >
-          {option.label}
-        </option>
-      ))}
-    </select>
   )
 }
