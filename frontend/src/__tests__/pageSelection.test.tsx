@@ -17,6 +17,7 @@ import type { EngineMetrics, EngineSnapshot, GpuMetrics, MetricsSnapshot } from 
 // for changing it ships later (#84/#85) and the machinery has to be right
 // first.
 vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
+vi.mock('@/components/charts/TrendPlot', () => import('@/test/trendPlot'))
 
 const ALPHA = 'http://localhost:8000'
 const BETA = 'http://localhost:8001'
@@ -191,7 +192,10 @@ describe('the page-level GPU selection', () => {
     // chart series, so no panel is showing another GPU's numbers.
     const util = region('GPU Utilization')
     expect(within(util).getByText('77')).toBeInTheDocument()
-    expect(within(util).getByTestId('chart')).toHaveAttribute('data-values', '77')
+    expect(within(util).getByTestId('chart-series-GPU Util')).toHaveAttribute(
+      'data-values',
+      '77',
+    )
     expect(within(region('GPU Temp')).getByText('41')).toBeInTheDocument()
 
     // The pinned panel stayed where it was pinned.

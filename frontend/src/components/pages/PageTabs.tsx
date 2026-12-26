@@ -59,10 +59,11 @@ export function PageTabs({ pages, activePageId, locked, onSelect, addPage }: Pag
     // to which tabs are shown. The gap is the constant the fit is computed from,
     // so the strip and the arithmetic cannot drift apart. The strip asks for
     // the room every tab needs and gives way from there, so what it is given
-    // does not depend on what it shows.
+    // does not depend on what it shows. It gives way before anything beside it
+    // does: a page folds into the menu, and the text of an alarm cannot.
     <nav
       aria-label="Pages"
-      style={{ flex: natural > 0 ? `0 1 ${natural + reserved}px` : '0 1 auto', minWidth: 0 }}
+      style={{ flex: natural > 0 ? `0 1000000 ${natural + reserved}px` : '0 1 auto', minWidth: 0 }}
     >
       <div ref={stripRef} style={ROW}>
         {/* Only the tabs are clipped. The menu button and the "+" sit outside

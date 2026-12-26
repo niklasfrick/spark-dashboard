@@ -128,7 +128,8 @@ export function ReadingHandle({
   label,
 }: ReadingProps & { label: string }) {
   const line = useReadingLine(domain[0])
-  const own = line?.chart === chart ? line : null
+  // The row it is on goes when the panel shows fewer series.
+  const own = line?.chart === chart && line.row < readers.length ? line : null
 
   const readNear = (t: number, row: number) => {
     const near = nearest(readers[row].data, t)

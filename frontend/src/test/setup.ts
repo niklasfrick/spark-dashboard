@@ -48,6 +48,9 @@ if (
   })
 }
 
+// jsdom lays nothing out, so it has nowhere to scroll to and no such method.
+Element.prototype.scrollIntoView ??= () => {}
+
 // Browser storage belongs to the browser, not to one spec. Without this, a page
 // one spec opened would be the page the next spec's root returns to.
 afterEach(() => {

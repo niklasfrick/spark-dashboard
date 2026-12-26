@@ -47,6 +47,16 @@ describe('the peak’s note', () => {
     expect(at!.x + 100 < 200 || at!.x > 200).toBe(true)
   })
 
+  it('goes below a wide peak near the plot’s side, as far in as it must', () => {
+    const wide = Array.from({ length: 41 }, (_, i) => {
+      const at = 5 + (i * 10 - 360) ** 2 / 200
+      return { x: i * 10, top: at, bottom: at }
+    })
+    const at = placeNote({ x: 360, y: 5 }, 100, plot, wide, false)
+    expect(at!.y).toBeGreaterThan(5)
+    expect(at!.x + 100).toBeLessThanOrEqual(398)
+  })
+
   it('is left out when the line leaves no room for it', () => {
     const wall = Array.from({ length: 41 }, (_, i) => ({ x: i * 10, top: 0, bottom: 200 }))
     expect(placeNote({ x: 200, y: 0 }, 100, plot, wall, false)).toBeNull()

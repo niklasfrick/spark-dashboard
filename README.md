@@ -1028,11 +1028,11 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │       ├── hooks/              useMetrics, metrics store, configuration
 │       ├── components/
 │       │   ├── grid/           GridPage, edit bar, palette, page and panel settings
-│       │   │   └── panels/     One component per panel type
+│       │   │   ├── forms/      Forms of current values: figure, gauge, level, cells, table
+│       │   │   └── panels/     What each panel type is read from, and how it is laid out
 │       │   ├── pages/          Header page tabs, mobile page list, New page dialog
-│       │   ├── engines/        Engine tiles, gauges and per-panel controls
-│       │   ├── charts/         TimeSeriesChart, CoreHeatmap
-│       │   └── gauges/         ArcGauge, HBar
+│       │   ├── engines/        Engine tiles and per-panel controls
+│       │   └── charts/         Every form with a time axis
 │       ├── types/              TypeScript type definitions
 │       └── lib/
 │           ├── dashboard/      Schema, migrations, preset, starting layouts, grid, routes

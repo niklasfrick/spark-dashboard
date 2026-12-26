@@ -357,12 +357,7 @@ describe('a page being edited holds still', () => {
     vi.useRealTimers()
   })
 
-  function cpuReads(): string {
-    return within(screen.getByRole('region', { name: 'CPU' }))
-      .getByTestId('arc-value')
-      .closest('svg')!
-      .querySelector('text')!.textContent!
-  }
+  const cpuReads = () => screen.getByRole('region', { name: 'CPU' }).querySelector('b')!.textContent
 
   it('keeps rendering the snapshot it had, then catches up when the session ends', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })

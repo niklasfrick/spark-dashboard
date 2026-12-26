@@ -9,9 +9,10 @@ import type { Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
 
 const STEP = ['fill-heat-1', 'fill-heat-2', 'fill-heat-3', 'fill-heat-4', 'fill-heat-5']
-/** The narrowest cell, and how much narrower than high one may be. */
-const CELL_MIN_PX = 6
+/** A cell is not much narrower than high, within these widths. */
 const CELL_SHAPE = 0.8
+const CELL_MIN_PX = 6
+const CELL_MAX_PX = 24
 const WORDS = 'fill-ink-2 text-xs tabular-nums'
 
 /** Many alike things: a row each, and a cell per slice of time. */
@@ -28,7 +29,7 @@ export function HeatPlot({
   const across = acrossOf(domain, plot.right - plot.left)
   const length = cellLength(
     Math.max(
-      Math.max(CELL_MIN_PX, rowHeight * CELL_SHAPE) / across.pxPerMs,
+      Math.min(CELL_MAX_PX, Math.max(CELL_MIN_PX, rowHeight * CELL_SHAPE)) / across.pxPerMs,
       sampleInterval(rows[0]?.data ?? []),
     ),
   )

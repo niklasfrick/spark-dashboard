@@ -76,4 +76,8 @@
     position: static;
   }
   .grid-panel { height: var(--stacked-height); }
+  /* Room for the settings of the last panel too, which open below their own. */
+  .grid-stack:has([aria-label^='Configure '][aria-expanded='true']) {
+    padding-bottom: 70dvh;
+  }
 }

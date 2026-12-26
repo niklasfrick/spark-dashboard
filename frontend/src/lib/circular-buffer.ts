@@ -47,6 +47,11 @@ export class CircularBuffer<T> {
     this.count = 0
   }
 
+  /** One of its own with the same items, which later pushes to this one miss. */
+  copy(): CircularBuffer<T> {
+    return Object.assign(new CircularBuffer<T>(this.capacity), this, { buffer: [...this.buffer] })
+  }
+
   last(n: number): T[] {
     const arr = this.toArray()
     return arr.slice(Math.max(0, arr.length - n))

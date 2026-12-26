@@ -5,40 +5,12 @@ import type { SeriesReading } from '@/lib/dashboard/readings'
 import {
   bodyBox,
   cellGrid,
-  coreGridLayout,
   drawnForm,
   engineTileScale,
   enginePanelMode,
-  gaugeSizePx,
-  hardwarePanelMode,
   levelGrid,
   panelDensity,
 } from './mode'
-
-describe('hardwarePanelMode', () => {
-  it('renders the richest layout while the box is unmeasured', () => {
-    // jsdom, and the first frame before ResizeObserver fires, both report 0.
-    expect(hardwarePanelMode({ width: 0, height: 0 })).toBe('full')
-  })
-
-  it('drops to the compact value when the box is too short for a chart', () => {
-    // A 1×1 cell on a laptop: ~100px wide, ~55px of content height.
-    expect(hardwarePanelMode({ width: 100, height: 55 })).toBe('compact')
-  })
-
-  it('drops the gauge column when the box is tall but narrow', () => {
-    expect(hardwarePanelMode({ width: 120, height: 300 })).toBe('chart')
-  })
-
-  it('shows gauge and chart when there is room for both', () => {
-    // A 3×2 preset cell on a desktop viewport.
-    expect(hardwarePanelMode({ width: 300, height: 140 })).toBe('full')
-  })
-
-  it('prefers compact over chart-only when the box is both short and narrow', () => {
-    expect(hardwarePanelMode({ width: 100, height: 40 })).toBe('compact')
-  })
-})
 
 describe('enginePanelMode', () => {
   it('renders the richest layout while the box is unmeasured', () => {
@@ -105,57 +77,6 @@ describe('engineTileScale', () => {
   it('leaves the chart its room when the panel has one', () => {
     const box = { width: 900, height: 250 }
     expect(engineTileScale(box, 3, 'full')).toBeLessThan(engineTileScale(box, 3, 'tiles'))
-  })
-})
-
-describe('coreGridLayout', () => {
-  it('renders the richest layout while the box is unmeasured', () => {
-    // jsdom reports 0×0, and so does the first frame before ResizeObserver
-    // fires — the same fallback the panel modes take.
-    expect(coreGridLayout({ width: 0, height: 0 }, 8)).toEqual({ columns: 4, labelled: true })
-  })
-
-  it('tiles a wide box in more columns than a square one', () => {
-    // Square cells are the goal: a row of slivers says nothing about which
-    // cores are busy.
-    expect(coreGridLayout({ width: 400, height: 100 }, 8).columns).toBe(6)
-    expect(coreGridLayout({ width: 200, height: 200 }, 8).columns).toBe(3)
-  })
-
-  it('never asks for more columns than there are cores', () => {
-    expect(coreGridLayout({ width: 400, height: 100 }, 2).columns).toBe(2)
-  })
-
-  it('labels the cells once they are big enough to read', () => {
-    // A 6×3 panel on a desktop viewport, on a 16-core host.
-    expect(coreGridLayout({ width: 480, height: 200 }, 16).labelled).toBe(true)
-  })
-
-  it('drops the labels when the cells come out as texture', () => {
-    // 96 cores in a 1×1 cell: a block of colour is all that fits, and it is
-    // still worth showing — the load is legible as a pattern.
-    const layout = coreGridLayout({ width: 100, height: 55 }, 96)
-    expect(layout.labelled).toBe(false)
-    expect(layout.columns).toBeGreaterThan(1)
-  })
-
-  it('survives a host that reports no cores at all', () => {
-    expect(coreGridLayout({ width: 400, height: 100 }, 0)).toEqual({ columns: 1, labelled: true })
-  })
-})
-
-describe('gaugeSizePx', () => {
-  it('caps at the size the pre-grid dashboard used', () => {
-    expect(gaugeSizePx(400)).toBe(96)
-  })
-
-  it('fills the row height when the box is smaller than the cap', () => {
-    expect(gaugeSizePx(80)).toBe(72)
-  })
-
-  it('never shrinks below legibility, and treats unmeasured as the cap', () => {
-    expect(gaugeSizePx(30)).toBe(40)
-    expect(gaugeSizePx(0)).toBe(96)
   })
 })
 
@@ -284,6 +205,7 @@ describe('drawnForm', () => {
     expect(drawn(type, chosen, width, height)).toMatchObject({
       form,
       insteadOf: form === chosen ? null : chosen,
+      lacks: form === chosen ? null : 'room',
     })
   })
 
@@ -298,6 +220,7 @@ describe('drawnForm', () => {
     expect(drawn('memory', 'stacked', 600, 400, ['used', 'cache'])).toMatchObject({
       form: 'area',
       insteadOf: 'stacked',
+      lacks: 'data',
     })
   })
 
@@ -305,10 +228,12 @@ describe('drawnForm', () => {
     expect(drawn('engine-cache', 'line', 600, 400, ['prefix-queries'])).toMatchObject({
       form: 'figure',
       insteadOf: 'line',
+      lacks: 'data',
     })
     expect(drawn('memory', 'gauge', 600, 400, ['gpu', 'cpu'])).toMatchObject({
       form: 'table',
       insteadOf: 'gauge',
+      lacks: 'data',
     })
   })
 })

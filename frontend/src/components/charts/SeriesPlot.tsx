@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { TrendForm } from '@/lib/dashboard/forms'
+import { beyondLimit } from '@/lib/dashboard/limits'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
 import { binned, columnLength, type Bin } from './bins'
@@ -128,13 +129,14 @@ function Columns({
     boxesPath(some, length, COLUMN_GAP_PX, across, top, bottom)
   const height = ({ mean }: Bin) => y(mean)
   const beyond = (limit: number) =>
-    closed.filter(({ mean }) => (limits?.below ? mean < limit : mean > limit))
+    closed.filter(({ mean }) => beyondLimit(mean, limit, limits?.below))
   const running = ({ start }: Bin) => since !== null && start + length > since
-  /** From a limit to the end of the column beyond it, above or below. */
+  /** What stands above the limit. A column under a lower limit has nothing
+   *  there, so that is all of it. */
   const excess = (some: Bin[], limit: number, split = 0) =>
-    limits?.below
-      ? boxes(some, () => y(limit), height)
-      : boxes(some, height, () => y(limit) - split)
+    boxes(some, height, ({ mean }) =>
+      limits?.below ? plot.height : Math.max(y(mean), y(limit) - split),
+    )
 
   const beyondWarning = limits ? beyond(limits.warning) : []
   return (

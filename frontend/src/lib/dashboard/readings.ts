@@ -151,7 +151,10 @@ export function readingsFor(
  *  of one unit, none judged by limits, so one scale and one ground serve them
  *  all. Otherwise each has a row of its own, and so has each of several columns,
  *  which side by side would be too thin to read. */
-export function overlaid(form: PanelForm, plotted: readonly SeriesReading[]): boolean {
+export function overlaid(
+  form: PanelForm,
+  plotted: readonly { unit: Unit; limits?: unknown }[],
+): boolean {
   if (plotted.length <= 1) return true
   return (
     form !== 'columns' &&

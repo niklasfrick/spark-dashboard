@@ -161,8 +161,7 @@ export function useEngineTarget(panel: DashboardPanel): EngineTargetResolution {
  * binding names, and the finished requests over the panel's own window — one
  * engine's, or, following a page configured for all models, every engine's
  * together. Every hook lives in here, above the caller's unresolved early
- * return — the same shape as `useGpuPanelSeries`; while unresolved, the
- * all-engines key keeps the subscription alive until a binding names one.
+ * return; while unresolved, the all-engines key keeps the subscription alive until a binding names one.
  *
  * Deliberately the raw target rather than `useEnginePanel`: requests are the
  * engine's own record of what it served, and they stay worth reading when it

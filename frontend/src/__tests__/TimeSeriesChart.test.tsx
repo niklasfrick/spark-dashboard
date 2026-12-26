@@ -388,7 +388,7 @@ describe('TimeSeriesChart scrolling', () => {
   }
 
   it('moves every drawn vertex left with time and never changes one', () => {
-    const live = liveStore(330)
+    const live = liveStore(380)
     const container = renderChart(live.store)
     const plot = plotBox(container)
     const right = plot.x + plot.width
@@ -439,7 +439,7 @@ describe('TimeSeriesChart scrolling', () => {
     for (let i = 1; i < last.length; i++) {
       expect(last[i].x - last[i - 1].x).toBeCloseTo(1000 * pxPerMs, 6)
     }
-    expect(last.at(-1)!.value).toBeCloseTo(valueOf(330 + 14), 1)
+    expect(last.at(-1)!.value).toBeCloseTo(valueOf(380 + 14), 1)
   })
 
   it('widens the axis as history builds up, keeping every vertex at its time and value', () => {

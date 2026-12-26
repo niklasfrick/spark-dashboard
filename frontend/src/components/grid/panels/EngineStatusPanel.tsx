@@ -64,9 +64,14 @@ export function EngineStatusPanel({ panel }: PanelContentProps) {
 }
 
 function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
+  const { model, loaded_models: loaded } = engine
   const size = usePanelSize()
   const small = panelDensity(size) === 'small'
-  const { model, loaded_models: loaded } = engine
+  const listed = small ? [] : (loaded ?? [])
+  // What does not fit beside the headline goes below it, unless that would
+  // leave a list of models no room.
+  const roomy =
+    size.width >= FACTS_FROM_PX || (!small && (listed.length === 0 || !isShort(size.height)))
   const logo = engineProviderLogo(engine)
   const warning = modelMetadataWarning(engine.model_metadata_error)
   // The model is the headline; the endpoint is already on the frame's title
@@ -96,7 +101,7 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
             <p className="truncate text-xs text-ink-2">{engineStatusLabel(engine)}</p>
           </div>
         </div>
-        {(!small || size.width >= FACTS_FROM_PX) && <PanelFacts facts={engineFacts(engine)} />}
+        {roomy && <PanelFacts facts={engineFacts(engine)} />}
       </div>
 
       {/* The warning accompanies whatever name resolved rather than replacing
@@ -113,12 +118,12 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
       {/* An engine holding a list of models (Ollama) itemizes it. With none
           loaded there is nothing to list: the headline already says so, and
           the engine is still running. A small panel has the headline alone. */}
-      {!small && loaded && loaded.length > 0 && (
+      {listed.length > 0 && (
         <div className="min-h-20 flex-1">
           <PanelTable
             label="Loaded models"
             columns={LOADED_MODEL}
-            rows={loaded}
+            rows={listed}
             rowKey={({ name }) => name}
             // Hovering a row says when the engine will unload it.
             rowTitle={({ expires_at }) => formatUnloadTime(expires_at) ?? undefined}
@@ -129,8 +134,11 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
   )
 }
 
-/** From this width a small panel has room for the facts beside the headline. */
+/** From this width the facts stand beside the headline. */
 const FACTS_FROM_PX = 560
+
+/** A panel two rows of the grid high, at 1280 x 800 or on a phone. */
+const isShort = (height: number) => height > 0 && height < 240
 
 /** Everything the backend could tell about the deployment and the weights. Each
  *  is left out when unknown rather than shown as a dash. */

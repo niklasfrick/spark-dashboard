@@ -28,11 +28,6 @@ export function memoryParts(memory: MemoryMetrics): MemoryParts {
   }
 }
 
-/** Used share of the host's memory pool, 0–100. Null for a pool of no size. */
-export function memoryUsedPercent(memory: MemoryMetrics): number | null {
-  return memory.total_bytes > 0 ? (memory.used_bytes / memory.total_bytes) * 100 : null
-}
-
 /**
  * A GPU's used share of its own memory, 0–100. Null when the device reports
  * no pool — NVML answers `NotSupported` for the unified-memory SoCs, where the

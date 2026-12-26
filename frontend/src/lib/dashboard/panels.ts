@@ -112,7 +112,13 @@ export const PANEL_TYPES = {
   // The only engine panel that binds to nothing: it is about the host, not
   // about one target.
   'engines-overview': { group: 'engine', binds: 'none', title: 'All Engines', bespoke: true },
-  'engine-status': { group: 'engine', binds: 'engine', title: 'Engine', bespoke: true },
+  'engine-status': {
+    group: 'engine',
+    binds: 'engine',
+    title: 'Engine',
+    windowed: false,
+    bespoke: true,
+  },
   'engine-prefill-throughput': {
     group: 'engine',
     binds: 'engine',

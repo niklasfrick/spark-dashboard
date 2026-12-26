@@ -137,7 +137,8 @@ export function Segmented<T extends string>({
   )
 }
 
-const FIELD_LABEL = 'mb-[5px] block text-[13px] text-ink-2'
+/** The name over a control. */
+export const FIELD_LABEL = 'mb-[5px] block text-[13px] text-ink-2'
 
 /** A control under its name. The label wraps it, so it needs no id. */
 export function Field({ label, children }: { label: string; children: ReactNode }) {

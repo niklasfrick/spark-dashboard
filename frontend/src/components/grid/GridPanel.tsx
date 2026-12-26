@@ -1,14 +1,16 @@
 import { Settings2, Trash2 } from 'lucide-react'
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ANCHORED_POPOVER, useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { POPOVER } from '@/components/ui/Popover'
 import { useElementSize } from '@/hooks/useElementSize'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { isKnownPanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
 import { placeBeside } from '@/lib/popoverPlacement'
 import { cn } from '@/lib/utils'
+import { PHONE } from './breakpoint'
 import { PanelFrameContext, type PanelHeader as Header } from './panelFrame'
 import { PanelHeader } from './PanelHeader'
 import { PanelSettings, type PanelEdits } from './PanelSettings'
@@ -35,7 +37,9 @@ import { FRAME, panelDensity } from './panels/mode'
  * body and placed against the viewport like every popover here: the panel, its
  * frame and the grid all clip, and a row above the grid would take height from
  * the grid and resize every panel on the page. Like any popover it closes on
- * Escape or a pointer anywhere else, which includes the start of a drag.
+ * Escape or a pointer anywhere else, which includes the start of a drag. A
+ * double click anywhere on the panel opens them too, for a hand that is already
+ * on it.
  */
 export function GridPanel({
   panel,
@@ -77,6 +81,16 @@ export function GridPanel({
   if (configuring && !editing) setOpen(false)
   useAnchoredPosition(configuring, frameRef, popoverRef, placeBeside)
 
+  // On a phone the settings are below the panel, which makes room for them.
+  const phone = useMediaQuery(PHONE)
+  useEffect(() => {
+    if (configuring && phone) frameRef.current?.scrollIntoView({ block: 'start' })
+  }, [configuring, phone, frameRef])
+
+  const openOnDoubleClick = (event: MouseEvent) => {
+    if (!(event.target as Element).closest('button')) setOpen(true)
+  }
+
   /** Done: the operator goes on from the gear they opened the settings with. */
   const close = () => {
     setOpen(false)
@@ -87,6 +101,7 @@ export function GridPanel({
     <section
       ref={frameRef}
       aria-label={title}
+      onDoubleClick={editing && edits ? openOnDoubleClick : undefined}
       // Inline: the box decides what a panel shows, so it must hold in the
       // browser test project too, which runs no Tailwind build.
       style={{ height: '100%' }}
@@ -116,6 +131,7 @@ export function GridPanel({
                   ref={gearRef}
                   type="button"
                   aria-label={`Configure ${title}`}
+                  title="Chart type and settings"
                   aria-haspopup="dialog"
                   aria-expanded={configuring}
                   onClick={toggle}
@@ -127,6 +143,7 @@ export function GridPanel({
                 <button
                   type="button"
                   aria-label={`Remove ${title}`}
+                  title="Remove panel"
                   onClick={edits.onRemove}
                   style={FRAME_BUTTON}
                   className="rounded-sm transition-colors hover:bg-hover active:bg-press"
@@ -155,10 +172,10 @@ export function GridPanel({
             onKeyDown={(event) => {
               if (event.key === 'Escape') gearRef.current?.focus()
             }}
-            style={{ ...ANCHORED_POPOVER, width: 'min(344px, 100vw - 16px)' }}
+            style={{ ...ANCHORED_POPOVER, width: phone ? 'calc(100vw - 16px)' : 344 }}
             className={cn(POPOVER, 'p-3.5')}
           >
-            <PanelSettings panel={panel} {...edits} onClose={close} />
+            <PanelSettings panel={panel} drawn={header} {...edits} onClose={close} />
           </div>,
           document.body,
         )}

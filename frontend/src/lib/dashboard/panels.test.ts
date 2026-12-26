@@ -134,6 +134,10 @@ describe('isWindowedType', () => {
     expect(isWindowedType('logs')).toBe(false)
   })
 
+  it('reports an engine’s identity as not covering one', () => {
+    expect(isWindowedType('engine-status')).toBe(false)
+  })
+
   it('reports an unimplemented panel as not covering one', () => {
     expect(isWindowedType('gpu-voltage')).toBe(false)
   })

@@ -3,7 +3,7 @@ import { DEFAULT_TIME_WINDOW } from './dashboard/schema'
 import { aggregateEngineMetrics } from './engineAggregate'
 import { engineKey, gpuIndexOf, snapshotGpus } from './identity'
 import { LiveClock } from './liveClock'
-import { gpuMemoryPercent, memoryParts, memoryUsedPercent } from './memorySplit'
+import { gpuMemoryPercent, memoryParts } from './memorySplit'
 import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 import type { GpuEventData, InferenceRequestData, MetricsSnapshot } from '@/types/metrics'
 
@@ -13,8 +13,10 @@ export interface DataPoint {
 }
 
 /** How far past its window a chart reads, so its line runs on past the left
- *  edge while it scrolls, and a sample ages out only once it is out of view. */
-const CHART_READ_MARGIN_MS = 10_000
+ *  edge while it scrolls, and a sample ages out only once it is out of view:
+ *  the longest slice of time drawn as one column, so that one never changes
+ *  while a part of it is still to be seen. */
+const CHART_READ_MARGIN_MS = 60_000
 /** The backend's default interval between samples. */
 const SAMPLE_INTERVAL_MS = 500
 // 15 minutes, plus the read margin, at that interval or any slower one.
@@ -39,7 +41,6 @@ export type GpuSeriesMetric = (typeof GPU_METRIC_KEYS)[number]
 const HOST_METRIC_KEYS = [
   'cpuAggregate',
   'memoryUsed',
-  'memoryUsedPercent',
   'memoryGpu',
   'memoryCpu',
   'memoryCached',
@@ -162,6 +163,16 @@ function createEngineBuffers(): Record<string, CircularBuffer<DataPoint>> {
   return buffers
 }
 
+function mapValues<K extends string, A, B>(record: Record<K, A>, map: (value: A) => B) {
+  return Object.fromEntries(
+    Object.entries<A>(record).map(([key, value]) => [key, map(value)]),
+  ) as Record<K, B>
+}
+
+function copied<K extends string, T>(buffers: Record<K, CircularBuffer<T>>) {
+  return mapValues(buffers, (buffer) => buffer.copy())
+}
+
 function extractGpuValue(gpu: MetricsSnapshot['gpu'], key: GpuSeriesMetric): number | null {
   switch (key) {
     case 'gpuUtil':
@@ -201,8 +212,6 @@ function extractValue(metrics: MetricsSnapshot, key: MetricKey): number | null {
       return metrics.cpu.aggregate_percent
     case 'memoryUsed':
       return metrics.memory.used_bytes
-    case 'memoryUsedPercent':
-      return memoryUsedPercent(metrics.memory)
     case 'memoryGpu':
       return memoryParts(metrics.memory).gpu
     case 'memoryCpu':
@@ -293,6 +302,26 @@ export class MetricsHistoryStore {
     if (timestamps.length === 0) return
     this.clock.backfill(timestamps)
     this.notify(changed)
+  }
+
+  /**
+   * The history as it is now, in a store that gains nothing more: what a page
+   * being edited reads. A panel drawn another way in the middle of a session
+   * then shows the same moment as the panels around it, however long it lasts.
+   */
+  held(): MetricsHistoryStore {
+    return Object.assign(new MetricsHistoryStore(), this, {
+      buffers: copied(this.buffers),
+      gpuBuffers: mapValues(this.gpuBuffers, copied),
+      coreBuffers: new Map(Array.from(this.coreBuffers, ([key, buffer]) => [key, buffer.copy()])),
+      engineBuffers: mapValues(this.engineBuffers, copied),
+      eventBuffer: this.eventBuffer.copy(),
+      requestBuffers: copied(this.requestBuffers),
+      versions: new Map(this.versions),
+      seriesListeners: new Map(),
+      allListeners: new Set(),
+      clock: this.clock.copy(),
+    })
   }
 
   /** The newest snapshot's timestamp, 0 before the first: what a reconnect

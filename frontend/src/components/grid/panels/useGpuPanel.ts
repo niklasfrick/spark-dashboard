@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
-import { useLatestSnapshot, useMetricSeries } from '@/hooks/useMetricsStore'
+import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import { usePageSelection } from '@/hooks/usePageSelection'
 import { resolveGpuBinding } from '@/lib/dashboard/bindings'
 import { pageSelection } from '@/lib/dashboard/selection'
 import { gpuIndexOf, snapshotGpus } from '@/lib/identity'
-import { gpuSeries, type DataPoint, type GpuSeriesMetric } from '@/lib/metricsHistoryStore'
+import { gpuSeries, type GpuSeriesMetric } from '@/lib/metricsHistoryStore'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
 import type { GpuMetrics } from '@/types/metrics'
 
@@ -30,10 +30,6 @@ export type GpuPanelResolution =
  * A following panel resolves to the page-level GPU selection, which is the
  * primary GPU until the operator points the page somewhere else — so a page of
  * following panels moves to another GPU coherently, all at once.
- *
- * Exported for the panels that bind to a GPU without charting one of its
- * series — the event list. Panels that do chart one take
- * `useGpuPanelSeries`, which resolves and subscribes together.
  */
 export function useGpuPanel(panel: DashboardPanel): GpuPanelResolution {
   const snapshot = useLatestSnapshot()
@@ -59,21 +55,4 @@ export function useGpuPanel(panel: DashboardPanel): GpuPanelResolution {
       seriesFor: (metric: GpuSeriesMetric) => gpuSeries(metric, index, multiGpu),
     }
   }, [snapshot, chosen, panel.binding])
-}
-
-/**
- * A GPU panel's whole subscription in one call: the resolved binding and the
- * chart data for `metric` over the panel's own window. Every hook lives in
- * here, above any caller's unresolved early return; while unresolved, the
- * legacy un-prefixed key keeps the series subscription alive until the first
- * snapshot names the real one.
- */
-export function useGpuPanelSeries(
-  panel: DashboardPanel,
-  metric: GpuSeriesMetric,
-): { resolution: GpuPanelResolution; data: DataPoint[] } {
-  const resolution = useGpuPanel(panel)
-  const series = resolution.status === 'resolved' ? resolution.seriesFor(metric) : metric
-  const data = useMetricSeries(series, panel.window)
-  return { resolution, data }
 }

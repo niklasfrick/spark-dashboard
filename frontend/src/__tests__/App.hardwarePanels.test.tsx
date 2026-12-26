@@ -13,12 +13,12 @@ import type { GpuEventData, GpuMetrics, MetricsSnapshot } from '../types/metrics
 // The hardware panels through the application seam (#80): real routing, real
 // configuration loading, real registry, store and subscriptions, with the
 // snapshot arriving over the substituted metrics socket — the same seam the
-// store spec uses. The chart component is substituted so the series a panel
-// requested is assertable; everything the panels themselves render (gauge
-// values, rates, legends, placeholders) is asserted as the operator sees it.
+// store spec uses. The plot is substituted so the series a panel requested is
+// assertable; everything the panels themselves render (values, units, sources,
+// notices) is asserted as the operator sees it.
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
+vi.mock('@/components/charts/TrendPlot', () => import('@/test/trendPlot'))
 
 const GIB = 1_073_741_824
 const MIB = 1_048_576
@@ -119,6 +119,16 @@ function region(name: string): HTMLElement {
   return screen.getByRole('region', { name })
 }
 
+/** The panel's value itself, not a number of its scale or its window. */
+function reads(name: string): string | null {
+  return region(name).querySelector('b')!.textContent
+}
+
+/** The values a panel's plot draws for one of its series. */
+function charted(panel: HTMLElement, series: string): string | null {
+  return within(panel).getByTestId(`chart-series-${series}`).getAttribute('data-values')
+}
+
 beforeEach(() => {
   MockWebSocket.instances = []
   visit('/pages/hw')
@@ -136,22 +146,21 @@ describe('the hardware panels on a grid page', () => {
     expect(within(region('GPU Utilization')).getByText('76')).toBeInTheDocument()
     expect(within(region('GPU Temp')).getByText('61')).toBeInTheDocument()
     expect(within(region('GPU Power')).getByText('220')).toBeInTheDocument()
-    expect(within(region('GPU Clock')).getByText('2100 MHz')).toBeInTheDocument()
+    expect(within(region('GPU Clock')).getByText('2100')).toBeInTheDocument()
 
-    // CPU: the aggregate gauge and the per-core heatmap.
     expect(within(region('CPU')).getByText('25')).toBeInTheDocument()
-    expect(within(region('CPU')).getByText('Core Heatmap')).toBeInTheDocument()
 
-    // Memory: used share of the pool, split into the product's segments.
-    expect(within(region('Memory')).getByText('50')).toBeInTheDocument()
-    expect(within(region('Memory')).getByText('GPU: 24.0 GB')).toBeInTheDocument()
-    expect(within(region('Memory')).getByText('Cache: 8.0 GB')).toBeInTheDocument()
+    // Memory: what is used of the pool, stacked from the product's parts.
+    const memory = region('Memory')
+    expect(within(memory).getByText('64.0')).toBeInTheDocument()
+    expect(charted(memory, 'GPU')).toBe(`${24 * GIB}`)
+    expect(charted(memory, 'CPU')).toBe(`${40 * GIB}`)
+    expect(charted(memory, 'Cache')).toBe(`${8 * GIB}`)
 
-    // Disk and network: the current rate pairs.
-    expect(within(region('Disk I/O')).getByText('12.0 MB/s')).toBeInTheDocument()
-    expect(within(region('Disk I/O')).getByText('3.5 MB/s')).toBeInTheDocument()
-    expect(within(region('Network')).getByText('900.0 KB/s')).toBeInTheDocument()
-    expect(within(region('Network')).getByText('2.0 MB/s')).toBeInTheDocument()
+    // Disk and network: the current rate pairs. One unit is said once, two
+    // are each said beside their own value.
+    expect(region('Disk I/O')).toHaveTextContent(/Read\s*12\.0\s*Write\s*3\.5\s*MB\/s/)
+    expect(region('Network')).toHaveTextContent(/RX\s*900\.0\s*KB\/s\s*TX\s*2\.0\s*MB\/s/)
 
     // Every one of the eight is implemented — no slot-keeping placeholders.
     expect(screen.queryByText('This panel is not available yet.')).not.toBeInTheDocument()
@@ -177,8 +186,8 @@ describe('the hardware panels on a grid page', () => {
     expect(within(region('Disk I/O')).getByText('nvme0n1')).toBeInTheDocument()
     expect(within(region('Network')).getByText('enp1s0')).toBeInTheDocument()
 
-    // On the title row, beside the name of the metric — not buried in the body,
-    // where it would cost the panel height and read as another value.
+    // In the header, under the name of the metric — not buried in the body,
+    // where it would read as another value.
     const cpu = region('CPU')
     expect(within(cpu).getByRole('heading', { name: 'CPU' }).parentElement).toContainElement(
       within(cpu).getByText('Grace CPU'),
@@ -201,7 +210,7 @@ describe('the hardware panels on a grid page', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, [makeGpu(0), makeGpu(1, { name: 'NVIDIA Beta 1' })]))
 
-    expect(within(region('GPU Utilization')).getByText('NVIDIA Beta 1')).toBeInTheDocument()
+    expect(region('GPU Utilization')).toHaveTextContent('NVIDIA Beta 1')
   })
 
   it('waits quietly before the first snapshot, then fills in when it arrives', async () => {
@@ -247,15 +256,15 @@ describe('the hardware panels on a grid page', () => {
     // — both value and chart series, so the label and the data agree.
     const following = region('GPU Utilization')
     expect(within(following).getByText('11')).toBeInTheDocument()
-    expect(within(following).getByTestId('chart')).toHaveAttribute('data-values', '11')
+    expect(charted(following, 'GPU Util')).toBe('11')
 
     const pinned = region('Second GPU')
     expect(within(pinned).getByText('77')).toBeInTheDocument()
-    expect(within(pinned).getByTestId('chart')).toHaveAttribute('data-values', '77')
+    expect(charted(pinned, 'GPU Util')).toBe('77')
 
     // With several GPUs, each panel names the one it shows.
-    expect(within(following).getByText('GPU 0')).toBeInTheDocument()
-    expect(within(pinned).getByText('GPU 1')).toBeInTheDocument()
+    expect(within(following).getByText(/^GPU 0\b/)).toBeInTheDocument()
+    expect(within(pinned).getByText(/^GPU 1\b/)).toBeInTheDocument()
   })
 
   it('keeps the slot of a panel pinned to a GPU the host does not have, naming it', async () => {
@@ -280,7 +289,7 @@ describe('the hardware panels on a grid page', () => {
     expect(
       within(region('GPU Temp')).getByText('GPU 3 is not on this host. Pick another source in the panel settings.'),
     ).toBeInTheDocument()
-    expect(within(region('Memory')).getByText('50')).toBeInTheDocument()
+    expect(within(region('Memory')).getByText('64.0')).toBeInTheDocument()
   })
 })
 
@@ -315,8 +324,8 @@ describe('the hardware panels the palette offered before anything rendered them'
     // VRAM: the used share, and the two figures it is a share of — a
     // percentage alone does not say whether the next model fits.
     const vram = region('GPU Memory')
-    expect(within(vram).getByText('50')).toBeInTheDocument()
-    expect(within(vram).getByText('24.0 GB / 48.0 GB')).toBeInTheDocument()
+    expect(reads('GPU Memory')).toBe('50')
+    expect(within(vram).getByText(/24\.0 GB \/ 48\.0 GB/)).toBeInTheDocument()
 
     // Fan: the speed as a percentage of its maximum.
     expect(within(region('GPU Fan')).getByText('30')).toBeInTheDocument()
@@ -327,11 +336,13 @@ describe('the hardware panels the palette offered before anything rendered them'
     expect(within(events).getByText('Thermal')).toBeInTheDocument()
     expect(within(events).getByRole('cell', { name: '0s' })).toBeInTheDocument()
 
-    // Cores: every core's own load, not just the aggregate.
+    // Cores: every core's own load, not just the aggregate, under the busiest
+    // one's.
     const cores = region('CPU Cores')
-    expect(within(cores).getByText('10%')).toBeInTheDocument()
-    expect(within(cores).getByText('95%')).toBeInTheDocument()
-    expect(within(cores).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(cores).getByText('Busiest of 2')).toBeInTheDocument()
+    expect(within(cores).getByText('95')).toBeInTheDocument()
+    expect(charted(cores, 'Core 0')).toBe('10')
+    expect(charted(cores, 'Core 1')).toBe('95')
 
     // All four are implemented — no slot-keeping placeholders left.
     expect(screen.queryByText('This panel is not available yet.')).not.toBeInTheDocument()
@@ -347,7 +358,7 @@ describe('the hardware panels the palette offered before anything rendered them'
     for (const panel of ['GPU Memory', 'GPU Fan', 'GPU Events']) {
       expect(within(region(panel)).getByText('NVIDIA Alpha 0'), panel).toBeInTheDocument()
     }
-    expect(within(region('CPU Cores')).getByText('Grace CPU')).toBeInTheDocument()
+    expect(region('CPU Cores')).toHaveTextContent('Grace CPU')
   })
 
   it('waits quietly before the first snapshot, then fills in when it arrives', async () => {
@@ -362,7 +373,7 @@ describe('the hardware panels the palette offered before anything rendered them'
     // The first snapshot must not trip the changed-hook-count trap.
     receive(makeSnapshot(1000, undefined, [THROTTLING]))
     expect(screen.queryByText('Waiting for metrics')).not.toBeInTheDocument()
-    expect(within(region('GPU Memory')).getByText('50')).toBeInTheDocument()
+    expect(reads('GPU Memory')).toBe('50')
   })
 
   it('says so rather than drawing a zero when the device reports neither', async () => {
@@ -507,7 +518,7 @@ describe('the GPU PCIe panel', () => {
     return { id: 'pcie', type: 'gpu-pcie', geometry: { x: 0, y: 0, w: 6, h: 4 }, ...extra }
   }
 
-  it('shows both rates like the network panel and charts RX, TX and their sum', async () => {
+  it('shows both rates like the network panel and charts them', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument([pciePanel()]) })
 
     render(<App />)
@@ -515,22 +526,17 @@ describe('the GPU PCIe panel', () => {
     receive(makeSnapshot(1000))
 
     const pcie = region('GPU PCIe')
-    expect(within(pcie).getByText('RX')).toBeInTheDocument()
-    expect(within(pcie).getByText('6.0 MB/s')).toBeInTheDocument()
-    expect(within(pcie).getByText('TX')).toBeInTheDocument()
-    expect(within(pcie).getByText('1.5 MB/s')).toBeInTheDocument()
+    expect(pcie).toHaveTextContent(/RX\s*6\.0\s*TX\s*1\.5\s*MB\/s/)
     expect(within(pcie).getByText('NVIDIA Alpha 0')).toBeInTheDocument()
 
-    // Three lines: each direction as the wire value, plus their sum.
+    // Each direction as the wire value. Their sum is one of the panel's
+    // series to choose, not a third line nobody asked for.
     expect(within(pcie).getByTestId('chart-series-RX')).toHaveAttribute('data-values', `${6 * MIB}`)
     expect(within(pcie).getByTestId('chart-series-TX')).toHaveAttribute(
       'data-values',
       `${1.5 * MIB}`,
     )
-    expect(within(pcie).getByTestId('chart-series-Total')).toHaveAttribute(
-      'data-values',
-      `${7.5 * MIB}`,
-    )
+    expect(within(pcie).queryByTestId('chart-series-Total')).not.toBeInTheDocument()
   })
 
   it('waits quietly before the first snapshot', async () => {
@@ -543,7 +549,7 @@ describe('the GPU PCIe panel', () => {
 
     // The first snapshot must not trip the changed-hook-count trap.
     receive(makeSnapshot(1000))
-    expect(within(region('GPU PCIe')).getByText('6.0 MB/s')).toBeInTheDocument()
+    expect(within(region('GPU PCIe')).getByText('6.0')).toBeInTheDocument()
   })
 
   it('says so rather than drawing zeros on a GPU with no PCIe link', async () => {
@@ -590,17 +596,17 @@ describe('the GPU PCIe panel', () => {
     // The following panel resolves to the primary GPU, the pinned one to
     // GPU 1 — value and chart series alike, so the label and data agree.
     const following = region('GPU PCIe')
-    expect(within(following).getByText('1.0 MB/s')).toBeInTheDocument()
-    expect(within(following).getByText('2.0 MB/s')).toBeInTheDocument()
+    expect(within(following).getByText('1.0')).toBeInTheDocument()
+    expect(within(following).getByText('2.0')).toBeInTheDocument()
     expect(within(following).getByTestId('chart-series-RX')).toHaveAttribute('data-values', `${MIB}`)
-    expect(within(following).getByText('GPU 0')).toBeInTheDocument()
+    expect(within(following).getByText(/^GPU 0\b/)).toBeInTheDocument()
 
     const pinned = region('Second GPU PCIe')
-    expect(within(pinned).getByText('3.0 MB/s')).toBeInTheDocument()
-    expect(within(pinned).getByText('4.0 MB/s')).toBeInTheDocument()
+    expect(within(pinned).getByText('3.0')).toBeInTheDocument()
+    expect(within(pinned).getByText('4.0')).toBeInTheDocument()
     expect(within(pinned).getByTestId('chart-series-RX')).toHaveAttribute('data-values', `${3 * MIB}`)
     expect(within(pinned).getByTestId('chart-series-TX')).toHaveAttribute('data-values', `${4 * MIB}`)
-    expect(within(pinned).getByText('GPU 1')).toBeInTheDocument()
+    expect(within(pinned).getByText(/^GPU 1\b/)).toBeInTheDocument()
   })
 })
 
@@ -631,12 +637,8 @@ describe('the GPU power gauge', () => {
     act(() => void vi.advanceTimersByTime(2000))
   }
 
-  /** The share of the gauge's arc that is drawn, from 0 to 1. */
-  function powerGaugeFill(): number {
-    const arc = within(region('GPU Power')).getByTestId('arc-value')
-    const length = Number.parseFloat(arc.getAttribute('stroke-dasharray')!)
-    return 1 - Number.parseFloat(arc.getAttribute('stroke-dashoffset')!) / length
-  }
+  /** What the gauge says it draws: the value and the end of its scale. */
+  const gauge = () => within(region('GPU Power')).getByRole('img').getAttribute('aria-label')
 
   const gb10 = (power_watts: number) =>
     makeGpu(0, { name: 'NVIDIA GB10', power_watts, power_limit_watts: 120 })
@@ -645,13 +647,13 @@ describe('the GPU power gauge', () => {
     await openPowerPanel()
 
     receive(makeSnapshot(1000, [gb10(60)]))
-    expect(powerGaugeFill()).toBeCloseTo(0.5)
+    expect(gauge()).toBe('GPU Power 60 W of 120')
 
     receiveLater(makeSnapshot(2000, [gb10(110)]))
-    expect(powerGaugeFill()).toBeCloseTo(110 / 120)
+    expect(gauge()).toBe('GPU Power 110 W of 120')
 
     receiveLater(makeSnapshot(3000, [gb10(60)]))
-    expect(powerGaugeFill()).toBeCloseTo(0.5)
+    expect(gauge()).toBe('GPU Power 60 W of 120')
   })
 
   // A GPU with no power limit, as the collector sends it: the highest draw it
@@ -666,29 +668,41 @@ describe('the GPU power gauge', () => {
     await openPowerPanel()
 
     receive(makeSnapshot(1000, [unrated(40, 80)]))
-    expect(powerGaugeFill()).toBeCloseTo(0.5)
+    expect(gauge()).toBe('GPU Power 40 W of 80')
 
     receiveLater(makeSnapshot(2000, [unrated(80, 80)]))
-    expect(powerGaugeFill()).toBeCloseTo(1)
+    expect(gauge()).toBe('GPU Power 80 W of 80')
 
     receiveLater(makeSnapshot(3000, [unrated(40, 80)]))
-    expect(powerGaugeFill()).toBeCloseTo(0.5)
+    expect(gauge()).toBe('GPU Power 40 W of 80')
     expect(within(region('GPU Power')).getByText(/80 W peak/)).toBeInTheDocument()
   })
 
-  it('colours the peak-scaled gauge with the same warnings as the limit scale', async () => {
-    const arcColor = () => within(region('GPU Power')).getByTestId('arc-value').getAttribute('stroke')
+  const warned = () => within(region('GPU Power')).queryByText(/\babove \d+ W/i) !== null
 
+  it('warns near the power limit, and never near the highest draw it has seen', async () => {
+    // A share of a peak that moves with the draw says nothing about what is
+    // safe, so a GPU without a limit has no limits to be outside of.
     await openPowerPanel()
-    receive(makeSnapshot(1000, [gb10(115)]))
-    const limitDanger = arcColor()
-    expect(limitDanger).toBe('var(--crit)')
+    act(() => MockWebSocket.instances[0].connect())
 
-    receiveLater(makeSnapshot(2000, [unrated(76, 80)]))
-    expect(arcColor()).toBe(limitDanger)
+    for (const ts of [1000, 2000, 3000]) receiveLater(makeSnapshot(ts, [gb10(115)]))
+    expect(warned()).toBe(true)
 
-    receiveLater(makeSnapshot(3000, [unrated(40, 80)]))
-    expect(arcColor()).toBe('var(--mark)')
+    receiveLater(makeSnapshot(4000, [unrated(80, 80)]))
+    expect(warned()).toBe(false)
+  })
+
+  it('keeps the value and drops the warning when the connection is lost', async () => {
+    await openPowerPanel()
+    act(() => MockWebSocket.instances[0].connect())
+    for (const ts of [1000, 2000, 3000]) receiveLater(makeSnapshot(ts, [gb10(115)]))
+    expect(warned()).toBe(true)
+
+    act(() => MockWebSocket.instances[0].close())
+
+    expect(reads('GPU Power')).toBe('115')
+    expect(warned()).toBe(false)
   })
 
   it('shows the draw without a gauge before the GPU has a peak to scale by', async () => {
@@ -699,7 +713,7 @@ describe('the GPU power gauge', () => {
     receiveLater(makeSnapshot(3000, [unrated(9.16, null)]))
 
     const panel = region('GPU Power')
-    expect(within(panel).queryByTestId('arc-value')).not.toBeInTheDocument()
-    expect(within(panel).getByText('9 W')).toBeInTheDocument()
+    expect(within(panel).queryByRole('img', { name: /W of/ })).not.toBeInTheDocument()
+    expect(reads('GPU Power')).toBe('9')
   })
 })

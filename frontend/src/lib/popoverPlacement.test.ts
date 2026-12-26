@@ -110,8 +110,30 @@ describe('placeBeside', () => {
     expect(placeBeside(panel, settings, viewport)).toEqual({ left: 900 - 6 - 344, top: 392 })
   })
 
-  it('goes below a panel as wide as the page', () => {
-    const panel = { left: 8, right: 1272, top: 60, bottom: 300 }
-    expect(placeBeside(panel, settings, viewport).top).toBeGreaterThan(300)
+  it('goes below a panel as wide as the page, or above it where that is the only place', () => {
+    const wide = { left: 8, right: 1272 }
+    expect(placeBeside({ ...wide, top: 60, bottom: 300 }, settings, viewport)).toEqual({
+      left: 1272 - 344,
+      top: 306,
+      maxHeight: 486,
+    })
+    expect(placeBeside({ ...wide, top: 500, bottom: 740 }, settings, viewport)).toMatchObject({
+      top: 500 - 6 - 400,
+    })
+  })
+
+  it('scrolls in the room there is rather than cover the panel', () => {
+    const tall = { width: 344, height: 700 }
+    const above = { left: 8, right: 1272, top: 60, bottom: 400 }
+    expect(placeBeside(above, tall, viewport)).toMatchObject({ top: 406, maxHeight: 386 })
+    const below = { left: 8, right: 1272, top: 400, bottom: 740 }
+    expect(placeBeside(below, tall, viewport)).toMatchObject({ top: 8, maxHeight: 386 })
+  })
+
+  it('covers as little as it can of a panel that leaves no room anywhere', () => {
+    const middle = { left: 330, right: 1000, top: 60, bottom: 790 }
+    expect(placeBeside(middle, settings, viewport)).toEqual({ left: 8, top: 60 })
+    const page = { left: 8, right: 1272, top: 60, bottom: 790 }
+    expect(placeBeside(page, settings, viewport)).toEqual({ left: 1280 - 8 - 344, top: 60 })
   })
 })

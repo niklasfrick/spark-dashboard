@@ -22,10 +22,12 @@ const FORMS = {
   table: TableForm,
 }
 
-/** Keeps 100, 200 and 150 under every key that has a history. */
+/** Keeps 100, 200 and 150 under every key that has a history, and a 900 from
+ *  just before the window, which a read for a chart includes. */
 class ThreeSamples extends MetricsHistoryStore {
   override getChartData(): DataPoint[] {
-    return [100, 200, 150].map((value, i) => ({ timestamp: i * 1000, value }))
+    const inWindow = [100, 200, 150].map((value, i) => ({ timestamp: i * 1000, value }))
+    return [{ timestamp: -299_000, value: 900 }, ...inWindow]
   }
 }
 
@@ -118,6 +120,14 @@ describe('GaugeForm and LevelForm', () => {
     const scale = within(screen.getByRole('img'))
     expect(scale.getByText('0')).toBeInTheDocument()
     expect(scale.getByText(form === 'level' ? '240 warning' : '240')).toBeInTheDocument()
+  })
+
+  it('holds a limit beside the end of its scale by that end', () => {
+    const limits = { warning: 150, critical: 285 }
+    show('level', [{ ...power, limits }], { width: 620, height: 380 })
+    const label = screen.getByText('285 critical')
+    expect(label).toHaveAttribute('text-anchor', 'end')
+    expect(label).toHaveAttribute('x', `${bodyBox({ width: 620, height: 380 }, 'none').width}`)
   })
 
   it.each(['gauge', 'level'] as const)('a %s with no value has no pointer', (form) => {

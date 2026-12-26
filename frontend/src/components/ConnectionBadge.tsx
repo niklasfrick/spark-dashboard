@@ -30,7 +30,7 @@ function Lost({ status }: { status: ConnectionStatus }) {
       className="flex min-h-7 min-w-0 items-center gap-1.5 rounded-sm plate-crit px-2 py-1 phone:min-h-11 phone:w-full phone:px-3"
     >
       <StateIcon level="critical" />
-      <span className="phone:whitespace-normal">
+      <span className="truncate phone:whitespace-normal">
         {status === 'connected'
           ? `No new values since ${last === undefined ? 'the page opened' : formatClock(last)}.`
           : last === undefined

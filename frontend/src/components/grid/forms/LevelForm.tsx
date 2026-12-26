@@ -220,22 +220,27 @@ function ScaleNumbers({ reading, width, y }: { reading: SeriesReading; width: nu
     const place = (text: string) => {
       const wide = textWidth(text)
       const left = Math.min(width - wide, Math.max(0, middle - wide / 2))
-      return left < taken + 8 ? null : { text, left, right: left + wide }
+      if (left < taken + 8) return null
+      // At an edge it is held by that edge, however wide its letters come out.
+      const held =
+        middle - wide / 2 <= 0
+          ? ({ x: 0, textAnchor: 'start' } as const)
+          : middle + wide / 2 >= width
+            ? ({ x: width, textAnchor: 'end' } as const)
+            : ({ x: middle, textAnchor: 'middle' } as const)
+      return { text, held, right: left + wide }
     }
     const placed = (named && name && place(`${number} ${name}`)) || place(number)
     if (!placed) return null
     taken = placed.right
-    const { text, left, right } = placed
     return (
       <text
         key={value}
-        // At an edge it is held by that edge, however wide its letters come out.
-        x={left === 0 ? 0 : right === width ? width : middle}
+        {...placed.held}
         y={y}
-        textAnchor={left === 0 ? 'start' : right === width ? 'end' : 'middle'}
         className="fill-ink-2 text-xs tabular-nums"
       >
-        {text}
+        {placed.text}
       </text>
     )
   })
