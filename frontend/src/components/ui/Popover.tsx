@@ -68,6 +68,7 @@ export function Popover({
           <div
             ref={popoverRef}
             role="dialog"
+            tabIndex={-1}
             aria-label={label}
             style={{ ...ANCHORED_POPOVER, width: `min(${width}px, 100vw - 16px)` }}
             className={cn(POPOVER, menu ? 'p-1' : 'p-3.5')}
@@ -82,4 +83,4 @@ export function Popover({
 
 /** What floats over the page. DESIGN.md, "Elevation & Depth". */
 export const POPOVER =
-  'z-50 rounded-sm border-2 border-ink bg-panel transition-opacity ease-out starting:opacity-0'
+  'z-50 rounded-sm border-2 border-ink bg-panel outline-none transition-opacity ease-out starting:opacity-0'

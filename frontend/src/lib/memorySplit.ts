@@ -1,7 +1,7 @@
 import type { GpuMetrics, MemoryMetrics } from '@/types/metrics'
 
 /** The host's memory pool in bytes, divided the way the dashboard shows it. */
-export interface MemoryParts {
+interface MemoryParts {
   /** The GPU processes' estimated share. Null on a host with no GPU to estimate it from. */
   gpu: number | null
   /** What is used besides the GPU's share. */

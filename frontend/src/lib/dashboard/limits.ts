@@ -5,14 +5,13 @@
 
 import { formatReading } from '@/lib/format'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
+import { longestStep } from '@/lib/samples'
 import type { SeriesReading } from './readings'
 
 /** The values a series is judged by, in the series' own unit. */
 export interface Limits {
   warning: number
   critical: number
-  /** The limits lie below the value: goodput is out of range when it drops. */
-  below?: boolean
 }
 
 export interface LimitState {
@@ -25,16 +24,17 @@ export interface LimitState {
 /** A shorter spike shows in the plot only, so one reading cannot flash a plate. */
 const HOLD_MS = 2000
 
-/** Whether a value lies outside one limit. A value on an upper limit is at it,
- *  and counts; one on a lower limit still meets it. */
-export function beyondLimit(value: number, limit: number, below = false): boolean {
-  return below ? value < limit : value >= limit
+/** Whether a value lies outside one limit. A value on the limit is at it, and
+ *  counts. */
+export function beyondLimit(value: number, limit: number): boolean {
+  return value >= limit
 }
 
 /**
  * The state of a series: critical or warning when its newest run of samples
  * beyond that limit is at least two seconds long. The first sample back inside
- * ends it. `points` are oldest first, and should reach as far back as is kept,
+ * ends it, and so does a gap in the data, since nobody saw the value stay out
+ * over that. `points` are oldest first, and should reach as far back as is kept,
  * or `since` is the edge of what was read.
  *
  * `now` is the current value, for a series without a history: that takes its
@@ -46,19 +46,23 @@ export function limitState(
   now?: number | null,
 ): LimitState | null {
   for (const level of ['critical', 'warning'] as const) {
-    const beyond = (value: number) => beyondLimit(value, limits[level], limits.below)
+    const beyond = (value: number) => beyondLimit(value, limits[level])
 
     if (points.length === 0) {
       if (now != null && beyond(now)) return { level, since: null }
       continue
     }
 
-    let start = points.length
-    while (start > 0 && beyond(points[start - 1].value)) start--
-    const since = points[start]?.timestamp
-    if (since !== undefined && points[points.length - 1].timestamp - since >= HOLD_MS) {
-      return { level, since }
+    const newest = points[points.length - 1]
+    if (!beyond(newest.value)) continue
+    const longest = longestStep(points)
+    let since = newest.timestamp
+    for (let i = points.length - 1; i >= 0; i--) {
+      const { timestamp, value } = points[i]
+      if (!beyond(value) || since - timestamp > longest) break
+      since = timestamp
     }
+    if (newest.timestamp - since >= HOLD_MS) return { level, since }
   }
   return null
 }
@@ -99,9 +103,22 @@ export function excursionSentence({ reading, state }: Excursion, named: boolean)
     const count = `${now.value} ${label.toLowerCase()}`
     return critical ? `Critical, ${count}` : count
   }
-  const where = `${limits?.below ? 'below' : 'above'} ${formatLimit(limits![state.level], unit)}`
+  const where = `above ${formatLimit(limits![state.level], unit)}`
   if (named) return critical ? `${label} critical, ${where}` : `${label} ${where}`
-  return critical ? `Critical, ${where}` : `${where[0].toUpperCase()}${where.slice(1)}`
+  return critical ? `Critical, ${where}` : `A${where.slice(1)}`
+}
+
+/** The worst miss of a target among the readings, in words: "Combined is below
+ *  90 %". Null when every value reaches all of its own. */
+export function missedTarget(readings: readonly SeriesReading[]): string | null {
+  const misses = readings.flatMap(({ label, unit, now, targets }) => {
+    const missed = targets.findIndex((target) => now.state === 'value' && now.value < target)
+    return missed < 0
+      ? []
+      : [{ missed, sentence: `${label} is below ${formatLimit(targets[missed], unit)}` }]
+  })
+  if (misses.length === 0) return null
+  return misses.reduce((worst, miss) => (miss.missed < worst.missed ? miss : worst)).sentence
 }
 
 /** A limit as it is written: "70 °C", "102.4 GB", "99 %". */

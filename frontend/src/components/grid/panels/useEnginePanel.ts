@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useInferenceRequests, useLatestSnapshot, useMetricsStore } from '@/hooks/useMetricsStore'
+import { useInferenceRequests, useLatestSnapshot } from '@/hooks/useMetricsStore'
 import { usePageSelection } from '@/hooks/usePageSelection'
 import { resolveEngineBinding, type PanelBinding } from '@/lib/dashboard/bindings'
 import type { EngineSubject } from '@/lib/dashboard/descriptions'
@@ -20,12 +20,7 @@ import {
 } from '@/lib/engineMetrics'
 import { engineKey } from '@/lib/identity'
 import type { LatencyMode } from '@/lib/latencyMode'
-import {
-  ALL_ENGINES_KEY,
-  engineSeries,
-  type DataPoint,
-  type EngineSeriesName,
-} from '@/lib/metricsHistoryStore'
+import { ALL_ENGINES_KEY } from '@/lib/metricsHistoryStore'
 import type { SloThresholds } from '@/lib/slo'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
 import type {
@@ -81,10 +76,10 @@ interface EngineReadings {
 /** What an engine panel found at the other end of its binding. */
 export type EnginePanelResolution =
   | (ResolvedEngineTarget & EngineReadings)
-  /** The combined figures, read through the same reader and series shape a
-   *  single engine uses — which is what lets one panel render either. Each
-   *  figure combines only the engines that report its group; `coverage` says
-   *  how many that is, per group the panel shows. */
+  /** The combined figures, read through the same reader a single engine uses —
+   *  which is what lets one panel render either. Each figure combines only the
+   *  engines that report its group; `coverage` says how many that is, per group
+   *  the panel shows. */
   | (AggregateEngineTarget & EngineReadings & { coverage: GroupCoverage })
   /**
    * The engine resolved, and reports none of the metric groups the panel shows
@@ -196,8 +191,7 @@ export function useEngineRequests(panel: DashboardPanel): {
 
 /**
  * What an engine panel renders on this host: its binding resolved against the
- * latest snapshot's engines, the reader for that target's current values, and
- * its chart series over the panel's own window.
+ * latest snapshot's engines, and the reader for that target's current values.
  *
  * A following panel resolves to the page-level engine selection, so a page of
  * following panels shows one engine coherently and moves to another together —
@@ -205,27 +199,14 @@ export function useEngineRequests(panel: DashboardPanel): {
  * panel resolves to its own engine and to nothing else — two panels pinned to
  * two engines sit side by side, and a pin to an engine that is gone says so
  * rather than showing the neighbour's numbers.
- *
- * Series are read from the store during render rather than through a per-series
- * subscription: an engine panel shows current values as well as a chart, so it
- * already re-renders on every ingest, and a subscription per series would buy
- * nothing but bookkeeping.
  */
-export function useEnginePanel(panel: DashboardPanel): EnginePanelResolution & {
-  /** One of the target's series over the panel's own time window. */
-  series: (name: EngineSeriesName) => DataPoint[]
-} {
-  const store = useMetricsStore()
+export function useEnginePanel(panel: DashboardPanel): EnginePanelResolution {
   const snapshot = useLatestSnapshot()
   const target = useEngineTarget(panel)
-
-  return useMemo(() => {
-    const key = target.status === 'resolved' ? engineKey(target.engine) : ALL_ENGINES_KEY
-    return {
-      ...resolveEnginePanel(target, snapshot, panel.type),
-      series: (name) => store.getChartData(engineSeries(name, key), panel.window),
-    }
-  }, [store, target, snapshot, panel.type, panel.window])
+  return useMemo(
+    () => resolveEnginePanel(target, snapshot, panel.type),
+    [target, snapshot, panel.type],
+  )
 }
 
 /** `useEnginePanel` for a target and a snapshot in hand. */
@@ -237,8 +218,7 @@ export function resolveEnginePanel(
   const groups = panelMetricGroups(type)
   if (target.status === 'aggregate') {
     // Recomputed from the snapshot the target was resolved against, so the
-    // tiles and the target agree; the series were ingested under the
-    // all-engines key by the same aggregation.
+    // figures and the target agree.
     const aggregate = aggregateEngines(snapshot?.engines ?? [])
     const metrics = asEngineMetrics(aggregate)
     if (!metrics) return { status: 'unselected' }

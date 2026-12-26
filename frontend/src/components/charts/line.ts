@@ -8,6 +8,7 @@
 
 import type { Unit } from '@/lib/dashboard/descriptions'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
+import { longestStep } from '@/lib/samples'
 
 /** One point of a drawn line, and the lowest and highest reading it stands for. */
 export interface Vertex {
@@ -29,22 +30,9 @@ export function roundingStep(unit: Unit, data: readonly DataPoint[]): number {
   return ROUNDED_UNITS.has(unit) && data.every(({ value }) => Number.isInteger(value)) ? 1 : 0
 }
 
-/** The time between two readings of a series, by its median. Zero when it has
- *  fewer than two. */
-export function sampleInterval(data: readonly DataPoint[]): number {
-  if (data.length < 2) return 0
-  const between = new Float64Array(data.length - 1)
-  for (let i = 1; i < data.length; i++) between[i - 1] = data[i].timestamp - data[i - 1].timestamp
-  return between.sort()[between.length >> 1]
-}
-
-/** Readings further apart than this many intervals have a gap between them. A
- *  poll or two that came late is not one. */
-const GAP_INTERVALS = 4
-
 /** The stretches of a series with no gap in them. */
 export function splitAtGaps(data: readonly DataPoint[]): DataPoint[][] {
-  const longest = sampleInterval(data) * GAP_INTERVALS
+  const longest = longestStep(data)
   const stretches: DataPoint[][] = []
   let start = 0
   for (let i = 1; i <= data.length; i++) {
@@ -172,16 +160,16 @@ export interface EdgePoint {
 }
 
 /**
- * The stretches of a line beyond a limit, by its raw readings: each starts and
+ * The stretches of a line above a limit, by its raw readings: each starts and
  * ends where the edge crosses the limit, or where the data does.
  */
-export function beyond(run: Run, limit: number, below = false): EdgePoint[][] {
+export function beyond(run: Run, limit: number): EdgePoint[][] {
   const stretches: EdgePoint[][] = []
   let open: EdgePoint[] | null = null
   let previous: EdgePoint | null = null
   for (const vertex of run) {
-    const point = { t: vertex.t, value: below ? vertex.lo : vertex.hi }
-    const out = below ? point.value < limit : point.value > limit
+    const point = { t: vertex.t, value: vertex.hi }
+    const out = point.value > limit
     if (previous && out !== (open !== null)) {
       const crossing = at(previous, point, (limit - previous.value) / (point.value - previous.value))
       if (open) open.push(crossing)

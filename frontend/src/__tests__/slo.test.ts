@@ -158,19 +158,19 @@ describe('combinedGoodput', () => {
 
 describe('formatSloThreshold', () => {
   it('renders a whole number of seconds without a decimal', () => {
-    // The default E2E objective has always read "5s"; tuning another threshold
+    // The default E2E objective has always read "5 s"; tuning another threshold
     // must not change how this one looks.
-    expect(formatSloThreshold(5000)).toBe('5s')
-    expect(formatSloThreshold(1000)).toBe('1s')
+    expect(formatSloThreshold(5000)).toBe('5 s')
+    expect(formatSloThreshold(1000)).toBe('1 s')
   })
 
   it('renders a tuned value to one decimal', () => {
-    expect(formatSloThreshold(2500)).toBe('2.5s')
-    expect(formatSloThreshold(1250)).toBe('1.3s')
+    expect(formatSloThreshold(2500)).toBe('2.5 s')
+    expect(formatSloThreshold(1250)).toBe('1.3 s')
   })
 
   it('stays in milliseconds below a second', () => {
-    expect(formatSloThreshold(800)).toBe('800ms')
-    expect(formatSloThreshold(50)).toBe('50ms')
+    expect(formatSloThreshold(800)).toBe('800 ms')
+    expect(formatSloThreshold(50)).toBe('50 ms')
   })
 })

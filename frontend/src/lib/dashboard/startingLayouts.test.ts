@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { panelDescription } from './descriptions'
 import { GRID_COLUMNS, GRID_MAX_ROWS, isOutOfRoom } from './grid'
 import { isKnownPanelType, panelBindingKind } from './panels'
 import {
@@ -135,6 +136,14 @@ describe('the Standard layout', () => {
 
     expect(first.type).toBe('engine-status')
     expect(first.geometry).toEqual({ x: 0, y: 0, w: GRID_COLUMNS, h: 1 })
+  })
+
+  it('puts the four figures of the GPU on one kind of plot, to be read together', () => {
+    const forms = STANDARD_LAYOUT.panels()
+      .filter(({ type }) => panelBindingKind(type) === 'gpu')
+      .map(({ type, form }) => form ?? panelDescription(type)?.auto)
+
+    expect(forms).toEqual(['line', 'line', 'line', 'line'])
   })
 
   it('stacks cache and speculative decoding in one column, where their shared card was', () => {

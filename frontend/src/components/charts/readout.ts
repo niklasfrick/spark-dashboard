@@ -4,9 +4,9 @@ import { formatReading } from '@/lib/format'
 import type { Unit } from '@/lib/dashboard/descriptions'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
+import { firstFrom, sampleInterval } from '@/lib/samples'
 import { clockTimeWithSeconds } from './clock'
 import { textWidth } from './labels'
-import { sampleInterval } from './line'
 import { scalesItsUnit, yOf } from './scale'
 
 /** One series' reading at the line. */
@@ -46,15 +46,9 @@ export function readingAt(data: readonly DataPoint[], t: number): DataPoint | un
 
 /** The reading nearest a time, however far away. */
 export function nearest(data: readonly DataPoint[], t: number): DataPoint | undefined {
-  let lo = 0
-  let hi = data.length - 1
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1
-    if (data[mid].timestamp < t) lo = mid + 1
-    else hi = mid
-  }
-  const before = data[lo - 1]
-  return before && t - before.timestamp < data[lo].timestamp - t ? before : data[lo]
+  const at = firstFrom(data, t)
+  const [before, after] = [data[at - 1], data[at]]
+  return before && !(after && after.timestamp - t <= t - before.timestamp) ? before : after
 }
 
 /** A name with its value, or the time on its own. */

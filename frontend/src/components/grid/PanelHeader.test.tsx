@@ -94,7 +94,7 @@ describe('PanelHeader', () => {
   it('shrinks several values rather than push the title out', () => {
     const wide = (id: string) =>
       makeReading({ id, label: id, unit: 'tokens-per-sec', max: null, now: { state: 'value', value: 12_345 } })
-    const readings = ['Live', 'Avg', 'Per-Req Avg'].map(wide)
+    const readings = ['Live', 'Avg', 'Per request'].map(wide)
     const px = (width: number) => {
       const size = { width, height: 350 }
       const { container, unmount } = show({ source: 'vLLM', figures: 'each', readings }, size)
@@ -105,5 +105,25 @@ describe('PanelHeader', () => {
     expect(px(1200)).toBe(eachFigurePx('large'))
     expect(px(620)).toBeLessThan(px(1200))
     expect(px(620)).toBeGreaterThanOrEqual(18)
+  })
+
+  it('has its controls beside the titles, except in a small panel and in edit mode', () => {
+    const value: Header = { ...header(), actions: <button>Average</button> }
+    const { rerender } = show(value)
+    expect(screen.getByRole('button', { name: 'Average' })).toBeInTheDocument()
+
+    rerender(<PanelHeader title="Latency" header={value} size={SMALL} />)
+    expect(screen.queryByRole('button', { name: 'Average' })).not.toBeInTheDocument()
+
+    rerender(
+      <PanelHeader
+        title="Latency"
+        header={value}
+        size={MEDIUM}
+        controls={<button>Settings</button>}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Average' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
   })
 })

@@ -3,6 +3,7 @@ import {
   excursions,
   excursionSentence,
   formatHeld,
+  missedTarget,
   limitState,
 } from './limits'
 import { makeReading } from '@/test/readings'
@@ -38,6 +39,23 @@ describe('limitState', () => {
     expect(limitState(samples([90, 90, 90, 90, 90, 50, 90, 90]), LIMITS)).toBeNull()
   })
 
+  it('ends at a gap in the data, about which nothing is known', () => {
+    const spike = samples([40, 40, 40, 96])
+    const after = 610_000
+    expect(limitState([...spike, ...samples([96], after)], LIMITS)).toBeNull()
+    expect(limitState([...spike, ...samples([96, 96, 96, 96, 96], after)], LIMITS)).toEqual({
+      level: 'critical',
+      since: after,
+    })
+    // As few readings as a page can have around one.
+    expect(limitState([...samples([40, 96]), ...samples([96], after)], LIMITS)).toBeNull()
+  })
+
+  it('holds over a poll or two that came late', () => {
+    const late = [...samples([90, 90, 90]), ...samples([90, 90, 90], 12_500)]
+    expect(limitState(late, LIMITS)).toEqual({ level: 'warning', since: 10_000 })
+  })
+
   it('holds each level for itself, so a warning turns critical two seconds in', () => {
     const warm = [90, 90, 90, 90, 90]
     expect(limitState(samples([...warm, 96, 97]), LIMITS)).toEqual({
@@ -48,13 +66,6 @@ describe('limitState', () => {
       level: 'critical',
       since: 12_500,
     })
-  })
-
-  it('reads limits that lie below the value', () => {
-    const goodput = { warning: 99, critical: 90, below: true }
-    expect(limitState(samples([99, 99, 99, 99, 99]), goodput)).toBeNull()
-    expect(limitState(samples([98, 98, 98, 98, 98]), goodput)?.level).toBe('warning')
-    expect(limitState(samples([98, 89, 89, 89, 89, 89]), goodput)?.level).toBe('critical')
   })
 
   it('takes a value without a history at once, and does not say since when', () => {
@@ -105,10 +116,8 @@ describe('excursionSentence', () => {
   it.each([
     ['Above 70 °C', { unit: 'celsius', limits: { warning: 70, critical: 85 } }, 'warning', false],
     ['Critical, above 85 °C', { unit: 'celsius', limits: { warning: 70, critical: 85 } }, 'critical', false],
-    ['KV Cache above 70 %', { label: 'KV Cache', limits: { warning: 70, critical: 90 } }, 'warning', true],
-    ['KV Cache critical, above 90 %', { label: 'KV Cache', limits: { warning: 70, critical: 90 } }, 'critical', true],
-    // Goodput is out of range when it drops.
-    ['Below 99 %', { unit: 'percent-tenths', limits: { warning: 99, critical: 90, below: true } }, 'warning', false],
+    ['KV cache above 70 %', { label: 'KV cache', limits: { warning: 70, critical: 90 } }, 'warning', true],
+    ['KV cache critical, above 90 %', { label: 'KV cache', limits: { warning: 70, critical: 90 } }, 'critical', true],
     // A count is its own news.
     [
       'Critical, 2 swapped',
@@ -118,6 +127,30 @@ describe('excursionSentence', () => {
     ],
   ] as const)('%s', (words, over, level, named) => {
     expect(sentence(over, level, named)).toBe(words)
+  })
+})
+
+describe('missedTarget', () => {
+  const goodput = (label: string, value: number | null) =>
+    makeReading({
+      label,
+      unit: 'percent-tenths',
+      now: value === null ? { state: 'pending' } : { state: 'value', value },
+      targets: [90, 99],
+    })
+
+  it('names the worst miss, the first of two alike', () => {
+    const misses = [goodput('TTFT', 98), goodput('Combined', 80.2), goodput('E2E', 80.2)]
+    expect(missedTarget(misses)).toBe('Combined is below 90 %')
+    expect(missedTarget(misses.slice(0, 1))).toBe('TTFT is below 99 %')
+  })
+
+  it('has nothing to say of a value on its targets, or of none yet', () => {
+    expect(missedTarget([goodput('Combined', 99), goodput('TTFT', null)])).toBeNull()
+  })
+
+  it('is not a state', () => {
+    expect(excursions([goodput('Combined', 10)], () => [])).toEqual([])
   })
 })
 

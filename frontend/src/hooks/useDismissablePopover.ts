@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 /** Everything a popover needs to open, close, and be dismissed. */
 export interface DismissablePopover<T extends HTMLElement, P extends HTMLElement = HTMLDivElement> {
@@ -11,7 +11,9 @@ export interface DismissablePopover<T extends HTMLElement, P extends HTMLElement
   containerRef: RefObject<T | null>
   /** Put this on the popover itself when it renders somewhere else — a portal
    *  out of a panel that would clip it. A pointer inside it is not "outside"
-   *  either. Unused by a popover that renders inside its container. */
+   *  either, and it has the focus once it opens, unless something in it took
+   *  that: give it a `tabIndex` of -1. Unused by a popover that renders inside
+   *  its container. */
   popoverRef: RefObject<P | null>
 }
 
@@ -41,6 +43,13 @@ export function useDismissablePopover<
   const [open, setOpen] = useState(initiallyOpen)
   const containerRef = useRef<T | null>(null)
   const popoverRef = useRef<P | null>(null)
+
+  // A portal is the last thing in the document, so without this the keyboard
+  // reaches it only after everything else on the page.
+  useLayoutEffect(() => {
+    const popover = popoverRef.current
+    if (open && !popover?.contains(document.activeElement)) popover?.focus({ preventScroll: true })
+  }, [open])
 
   useEffect(() => {
     if (!open) return

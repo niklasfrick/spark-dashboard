@@ -7,6 +7,8 @@ import type { TimeAxis } from './useTimeAxis'
 
 /** One plot the line runs through: a whole trend, or one of its rows. */
 export interface Reader {
+  /** Whose row it is, on a chart that has several. */
+  name?: string
   /** The top of its plot. */
   top: number
   height: number
@@ -115,9 +117,9 @@ const KEY_STEP = 1 / 100
 
 /**
  * What the operator holds the reading line by: the whole plot, under a pointer
- * or a finger, or with the arrow keys once it has the focus. It is a slider
- * over time, which is what tells a screen reader to pass the keys on and to
- * say each reading.
+ * or a finger, or with the arrow keys once it has the focus: along time, and up
+ * and down between the rows of several series. It is a slider over time, which
+ * is what tells a screen reader to pass the keys on and to say each reading.
  */
 export function ReadingHandle({
   chart,
@@ -130,6 +132,9 @@ export function ReadingHandle({
   const line = useReadingLine(domain[0])
   // The row it is on goes when the panel shows fewer series.
   const own = line?.chart === chart && line.row < readers.length ? line : null
+
+  // A series that is not reported has a row and nothing to read in it.
+  const readable = readers.flatMap(({ data }, row) => (data.length > 0 ? row : []))
 
   const readNear = (t: number, row: number) => {
     const near = nearest(readers[row].data, t)
@@ -147,11 +152,17 @@ export function ReadingHandle({
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape') releaseReadingLine(chart)
     const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
-    if (!direction) return
+    const down = readable.length > 1 && { ArrowUp: -1, ArrowDown: 1 }[event.key]
+    if (!direction && !down) return
     event.preventDefault()
-    const row = own?.row ?? 0
-    const { data } = readers[row]
     const from = own?.at ?? domain[1]
+    const row = own?.row ?? readable[0]
+    if (row === undefined) return
+    if (!direction) {
+      readNear(from, own && down ? (readable[readable.indexOf(row) + down] ?? row) : row)
+      return
+    }
+    const { data } = readers[row]
     const to = from + direction * (domain[1] - domain[0]) * KEY_STEP
     // A series slower than the step still moves on by one reading.
     const next =
@@ -169,14 +180,16 @@ export function ReadingHandle({
       aria-roledescription="chart"
       tabIndex={0}
       aria-label={`Reading line, ${label}`}
+      aria-description={readable.length > 1 ? 'Up and Down change the series' : undefined}
       // Minutes before now.
       aria-valuemin={-Math.ceil(minutes)}
       aria-valuemax={0}
       aria-valuenow={own ? Math.round((own.at - domain[1]) / 60_000) : 0}
       aria-valuetext={
         own
-          ? tagPieces(readers[own.row].read(own.at), own.at)
-              .flatMap((piece) => piece.filter((word) => word !== null))
+          ? [[readers[own.row].name], ...tagPieces(readers[own.row].read(own.at), own.at)]
+              .flat()
+              .filter(Boolean)
               .join(' ')
           : 'now'
       }

@@ -34,7 +34,7 @@ export interface PopoverPlacement {
 export const POPOVER_GAP = 4
 
 /** Between a panel and the settings beside it: the gap of the grid. */
-export const BESIDE_GAP = 6
+const BESIDE_GAP = 6
 
 /** Less than this above or below a panel is no place to work through a form. */
 const LEAST_ROOM = 280

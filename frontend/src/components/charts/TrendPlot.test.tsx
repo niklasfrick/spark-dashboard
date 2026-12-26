@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionLostContext } from '@/hooks/useConnectionLost'
 import { LiveMotionContext } from '@/hooks/useLiveMotion'
 import { MetricsStoreContext } from '@/hooks/useMetricsStore'
-import type { Limits } from '@/lib/dashboard/limits'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { MetricsHistoryStore } from '@/lib/metricsHistoryStore'
 import { makeReading } from '@/test/readings'
@@ -142,6 +141,32 @@ describe('a trend in motion', () => {
     }
   })
 
+  it('draws only the slice of a heatmap that is still filling with each sample', () => {
+    const live = utilization(1100)
+    const { container } = render(plot(live.store, { form: 'heatmap', window: '15m' }))
+    const drawn = new MutationObserver(() => {})
+    drawn.observe(marks(container), {
+      subtree: true,
+      childList: true,
+      attributeFilter: ['d'],
+    })
+    const slice = (box: string | null) => Number(/^M([\d.]+)/.exec(box ?? '')?.[1] ?? Infinity)
+    for (let i = 0; i < 60; i++) {
+      const newest = Math.max(
+        ...[...marks(container).querySelectorAll('path')].flatMap((path) =>
+          (path.getAttribute('d')?.match(/M[^Z]+Z/g) ?? []).map(slice),
+        ),
+      )
+      drawn.takeRecords()
+      live.land()
+      for (const { type, target } of drawn.takeRecords()) {
+        if (type === 'attributes') {
+          expect(slice((target as Element).getAttribute('d'))).toBeGreaterThanOrEqual(newest)
+        }
+      }
+    }
+  })
+
   it('moves slices by whole pixels, so their gaps do not shimmer', () => {
     const { store } = utilization(330)
     const { container } = render(plot(store, { form: 'columns' }))
@@ -221,20 +246,14 @@ describe('a value beyond its limits', () => {
         Number(bottom),
       ])
     }
-    const at = (value: number, over: Limits) => {
-      const { store } = utilization(300, () => value)
-      const { container, unmount } = render(
-        plot(store, { form: 'columns', readings: [reading(value, { limits: over })] }),
-      )
-      const warned = heights(container, 'fill-warn')[0]
-      unmount()
-      return warned
-    }
+    const { store } = utilization(300, () => 80)
+    const { container } = render(
+      plot(store, { form: 'columns', readings: [reading(80, { limits })] }),
+    )
     // 182 px stand for 100. Above, a pixel of ground parts it from the rest.
-    const [top, bottom] = at(80, limits)
+    const [top, bottom] = heights(container, 'fill-warn')[0]
     expect(top).toBeCloseTo(36.4)
     expect(bottom).toBeCloseTo(53.6)
-    expect(at(50, { warning: 70, critical: 40, below: true })).toEqual([91, 182])
   })
 
   it('has no colour once the connection is lost', () => {
@@ -415,6 +434,43 @@ describe('the reading line', () => {
 
     rerender(plot(store, { readings: rows.slice(0, 2), label: 'First' }))
     expect(handle('First').getAttribute('aria-valuetext')).toBe('now')
+  })
+
+  it('changes the row with Up and Down, and says whose value it reads', () => {
+    const { store } = utilization(330)
+    const rows = [
+      reading(0, { id: 'none', label: 'Queue', now: { state: 'not-reported' }, history: null }),
+      reading(25, { id: 'cpu', label: 'CPU', unit: 'watts', history: 'cpuAggregate' }),
+      reading(40, { id: 'temp', label: 'Temperature', unit: 'celsius', history: 'gpuTemp' }),
+    ]
+    render(plot(store, { readings: rows, label: 'First' }))
+    const says = () => handle('First').getAttribute('aria-valuetext')
+    const press = (key: string) => fireEvent.keyDown(handle('First'), { key })
+    const clock = /\d\d:\d\d:\d\d/
+
+    // Of the first row that has readings.
+    press('ArrowLeft')
+    expect(says()).toMatch(/^CPU \S+ 25 W$/)
+    const time = clock.exec(says()!)![0]
+
+    press('ArrowDown')
+    expect(says()).toBe(`Temperature ${time} 40 °C`)
+    press('ArrowDown')
+    expect(says()).toMatch(/^Temperature/)
+    press('ArrowLeft')
+    expect(says()).toMatch(/^Temperature/)
+    expect(clock.exec(says()!)![0]).not.toBe(time)
+
+    press('ArrowUp')
+    press('ArrowUp')
+    expect(says()).toMatch(/^CPU/)
+    expect(handle('First')).toHaveAccessibleDescription('Up and Down change the series')
+  })
+
+  it('leaves Up and Down to the page where there is one row', () => {
+    two()
+    expect(fireEvent.keyDown(handle('First'), { key: 'ArrowDown' })).toBe(true)
+    expect(handle('First')).toHaveAttribute('aria-valuetext', 'now')
   })
 
   it('is not there to grab while the page is edited', () => {

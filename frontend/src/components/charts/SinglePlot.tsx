@@ -21,7 +21,7 @@ export function SinglePlot({
   const clip = useId()
   const { reading, data } = plotted
   const { domain } = span
-  const scale = scaleOf(highest(data, domain[0])?.value ?? 0, reading)
+  const scale = scaleOf(highest(data, domain[0])?.value ?? 0, reading, [reading.now])
   const named = namesLimits(size)
   const { plot, numbers, clock } = plotLayout(
     size,

@@ -162,6 +162,17 @@
   --default-transition-timing-function: ease-out;
 }
 
+/* A critical panel's header: on its fill every mark and word is `on-crit`, and a
+   control's grounds are steps of the fill. */
+[data-critical] {
+  --ink: var(--on-crit);
+  --ink-2: var(--on-crit);
+  --series-2: var(--on-crit);
+  --series-3: var(--on-crit);
+  --hover: color-mix(in srgb, var(--crit), black 18%);
+  --press: color-mix(in srgb, var(--crit), black 32%);
+}
+
 @layer base {
   * {
     border-color: var(--edge);

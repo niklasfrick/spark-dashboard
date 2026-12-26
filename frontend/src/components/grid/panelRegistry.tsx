@@ -16,18 +16,8 @@ import type { ComponentType, ReactElement } from 'react'
 import { isKnownPanelType, type PanelType } from '@/lib/dashboard/panels'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
 import { DescribedPanel } from './panels/DescribedPanel'
-import { EngineCachePanel } from './panels/EngineCachePanel'
-import { EngineExpertsPanel } from './panels/EngineExpertsPanel'
-import { EngineLatencyPanel } from './panels/EngineLatencyPanel'
-import { EngineRequestsPanel } from './panels/EngineRequestsPanel'
-import { EngineSloGoodputPanel } from './panels/EngineSloGoodputPanel'
-import { EngineSpecDecodePanel } from './panels/EngineSpecDecodePanel'
 import { EngineStatusPanel } from './panels/EngineStatusPanel'
 import { EnginesOverviewPanel } from './panels/EnginesOverviewPanel'
-import {
-  EngineDecodeThroughputPanel,
-  EnginePrefillThroughputPanel,
-} from './panels/EngineThroughputPanel'
 import { GpuEventsPanel } from './panels/GpuEventsPanel'
 import { InferenceTimelinePanel } from './panels/InferenceTimelinePanel'
 import { LogsPanel } from './panels/LogsPanel'
@@ -52,14 +42,14 @@ const PANEL_CONTENT: Partial<Record<PanelType, ComponentType<PanelContentProps>>
   memory: DescribedPanel,
   'disk-io': DescribedPanel,
   'network-io': DescribedPanel,
-  'engine-prefill-throughput': EnginePrefillThroughputPanel,
-  'engine-decode-throughput': EngineDecodeThroughputPanel,
-  'engine-latency': EngineLatencyPanel,
-  'engine-requests': EngineRequestsPanel,
-  'engine-slo-goodput': EngineSloGoodputPanel,
-  'engine-cache': EngineCachePanel,
-  'engine-spec-decode': EngineSpecDecodePanel,
-  'engine-experts': EngineExpertsPanel,
+  'engine-prefill-throughput': DescribedPanel,
+  'engine-decode-throughput': DescribedPanel,
+  'engine-latency': DescribedPanel,
+  'engine-requests': DescribedPanel,
+  'engine-slo-goodput': DescribedPanel,
+  'engine-cache': DescribedPanel,
+  'engine-spec-decode': DescribedPanel,
+  'engine-experts': DescribedPanel,
   'engine-status': EngineStatusPanel,
   'engines-overview': EnginesOverviewPanel,
   'inference-timeline': InferenceTimelinePanel,

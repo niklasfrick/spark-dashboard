@@ -2,7 +2,7 @@ import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { storedSetting } from '@/lib/storedSetting'
 import { useMediaQuery } from './useMediaQuery'
 
-export type Theme = 'day' | 'night'
+type Theme = 'day' | 'night'
 
 /** `--page` of each theme, for the browser chrome, which reads no CSS variable. */
 const PAGE_COLOR: Record<Theme, string> = { day: '#BABFC2', night: '#0F1214' }

@@ -22,6 +22,7 @@ import { PanelTable, type Column } from './PanelTable'
 import { usePanelHeader, usePanelSize } from '../panelFrame'
 import { panelDensity } from './mode'
 import { useEngineTarget } from './useEnginePanel'
+import { useWholeRows } from './useWholeRows'
 import type { PanelContentProps } from '../panelRegistry'
 
 /**
@@ -47,13 +48,13 @@ export function EngineStatusPanel({ panel }: PanelContentProps) {
   )
 
   // The identity of "all models" is no identity at all: there is no one model,
-  // status or deployment to describe. The "All Engines" overview panel is the
+  // status or deployment to describe. The "All engines" overview panel is the
   // panel for that question, so the notice points at it rather than pretending.
   if (target.status === 'aggregate') {
     return (
       <PanelNotice state="All models">
         This page shows all models, and this panel describes one engine. Pick a source in the panel
-        settings, or use the “All Engines” panel.
+        settings, or use the “All engines” panel.
       </PanelNotice>
     )
   }
@@ -66,6 +67,7 @@ export function EngineStatusPanel({ panel }: PanelContentProps) {
 function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
   const { model, loaded_models: loaded } = engine
   const size = usePanelSize()
+  const bodyRef = useWholeRows<HTMLDivElement>('dl > div')
   const small = panelDensity(size) === 'small'
   const listed = small ? [] : (loaded ?? [])
   // What does not fit beside the headline goes below it, unless that would
@@ -87,7 +89,7 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
   const fullName = loaded ? loaded.map(({ name }) => name).join(', ') || null : model?.name
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-y-auto">
+    <div ref={bodyRef} className="flex h-full min-h-0 flex-col gap-2.5 overflow-y-auto">
       {/* One wrapping row rather than a column: in a panel as wide as the page
           and one row tall, the Standard layout's header, the facts sit beside
           the headline instead of below the panel's edge. */}

@@ -35,12 +35,14 @@ const HEIGHT = 800
 /** What the new page is called, typed into the dialog in scene 2. */
 const PAGE_NAME = 'Qwen3 serving'
 /** The panel scene 3 adds, drags and resizes, and scene 4 reconfigures. */
-const ADDED_PANEL = 'GPU Memory'
+const ADDED_PANEL = 'GPU memory'
+/** Where that panel is dragged and resized to. */
+const NEIGHBOUR = 'Latency'
 /** How long after the server started the capture begins. */
 const WARMUP_S = 100
-/** Where the pointer waits while nothing is being done: the empty middle of
- *  the header, clear of every chart's hover tooltip. */
-const REST = { x: 700, y: 34 }
+/** Where the pointer waits while nothing is being done: between the header's
+ *  controls and the panels, so that nothing under it reacts. */
+const REST = { x: 700, y: 46 }
 
 let clockStart = Date.now()
 const log = (message) =>
@@ -97,7 +99,8 @@ async function main() {
   await page.goto(url, { waitUntil: 'networkidle' })
   // The pointer is already at rest, so the first frame has no cursor jump.
   await mouse.moveTo(REST.x, REST.y, 1)
-  await page.getByText('Connected', { exact: true }).waitFor()
+  // The clock is of the last snapshot, so it is there once one has arrived.
+  await page.getByRole('banner').getByText(/^\d\d:\d\d:\d\d$/).waitFor()
   await waitForAvatars(page)
   await page.evaluate(() => document.fonts.ready)
   await waitForWarmup()
@@ -127,27 +130,31 @@ async function main() {
   log('scene 3: edit the layout')
   await mouse.click(page.getByRole('button', { name: 'Edit layout' }))
   await pause(700)
-  // The starting layout fills the page, so three engine panels go first to
-  // make room for the new one.
-  for (const title of ['Prefill Throughput', 'Decode Throughput', 'Latency']) {
-    await mouse.click(page.getByRole('button', { name: `Remove ${title}`, exact: true }))
-    await pause(250)
+  // The starting layout fills the page, so two engine panels go first to make
+  // room for the new one. They are too narrow for a remove button of their own.
+  for (const title of ['Prefill throughput', 'Decode throughput']) {
+    await mouse.click(page.getByRole('button', { name: `Configure ${title}`, exact: true }))
+    await pause(300)
+    await mouse.click(
+      page.getByRole('dialog', { name: `${title} settings` }).getByRole('button', { name: 'Remove panel' }),
+    )
+    await pause(300)
   }
   await pause(300)
   await mouse.click(page.getByRole('button', { name: 'Add panel' }))
   await pause(600)
   await mouse.click(
-    page.getByRole('region', { name: 'Panel palette' }).getByRole('button', { name: ADDED_PANEL, exact: true }),
+    page.getByRole('dialog', { name: 'Panel palette' }).getByRole('button', { name: ADDED_PANEL, exact: true }),
   )
   await pause(700)
 
   const panelItem = (name) =>
     page.locator('.grid-stack-item').filter({ has: page.getByRole('region', { name, exact: true }) })
   const item = panelItem(ADDED_PANEL)
-  const neighbour = panelItem('SLO Goodput')
+  const neighbour = panelItem(NEIGHBOUR)
 
-  // The new panel lands at the left edge, with a hole between it and SLO
-  // Goodput. The grid floats panels, so the layout is saved as it is left:
+  // The new panel lands at the left edge, with a hole between it and the
+  // neighbour. The grid floats panels, so the layout is saved as it is left:
   // the panel has to end flush with its neighbour, with no empty columns.
   //
   // Drag it right into the hole, by its title bar...
@@ -164,7 +171,7 @@ async function main() {
   await pause(600)
 
   // ...and resize it from the bottom-right corner until its right edge meets
-  // SLO Goodput. The handle only shows while the pointer is over the panel.
+  // the neighbour. The handle only shows while the pointer is over the panel.
   box = await item.boundingBox()
   await mouse.moveTo(box.x + box.width - 30, box.y + box.height - 30)
   const handle = item.locator('.ui-resizable-se')
@@ -179,21 +186,17 @@ async function main() {
   box = await item.boundingBox()
   stop = await neighbour.boundingBox()
   if (Math.abs(box.x + box.width - stop.x) > 2 || Math.abs(box.x - grid.x) > 2) {
-    throw new Error(`${ADDED_PANEL} did not end flush: x ${box.x}..${box.x + box.width}, SLO Goodput at ${stop.x}, grid at ${grid.x}`)
+    throw new Error(`${ADDED_PANEL} did not end flush: x ${box.x}..${box.x + box.width}, ${NEIGHBOUR} at ${stop.x}, grid at ${grid.x}`)
   }
 
-  // ── 4. The new panel's settings: a longer time window. ─────────────────
+  // ── 4. The new panel's settings: another chart type and a longer window. ─
   log('scene 4: panel settings')
   await mouse.click(page.getByRole('button', { name: `Configure ${ADDED_PANEL}`, exact: true }))
   await pause(600)
   const settings = page.getByRole('dialog', { name: `${ADDED_PANEL} settings` })
-  const windowSelect = settings.getByRole('combobox', { name: 'Time window' })
-  // Beside the value rather than on it, so the new window stays readable.
-  await mouse.moveToLocator(windowSelect, 0.9)
-  await pause(300)
-  // A native <select> popup is not part of the page, so it would never show
-  // in the video; choose the option directly instead.
-  await windowSelect.selectOption('15m')
+  await mouse.click(settings.getByRole('radio', { name: 'Area', exact: true }))
+  await pause(1000)
+  await mouse.click(settings.getByRole('radio', { name: '15 min', exact: true }))
   await pause(1000)
   await mouse.click(settings.getByRole('button', { name: 'Done' }))
   await pause(300)

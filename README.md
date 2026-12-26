@@ -75,7 +75,7 @@ for details on what each script does.
 **Hardware Monitoring** (sampled every 500 ms via NVML, sysinfo, procfs)
 - GPU utilization, temperature, power draw, clock frequencies, fan speed, PCIe throughput
 - GPU event detection — thermal throttling, hardware slowdown, power brake
-- CPU aggregate and per-core utilization with heatmap
+- CPU aggregate and per-core utilization
 - Memory breakdown — CPU RAM and GPU VRAM separately on discrete-GPU hosts,
   or a single unified pool on systems where CPU and GPU share memory
   (e.g. DGX Spark GB10, GH200)
@@ -88,7 +88,7 @@ for details on what each script does.
 - Where a mixture-of-experts model keeps its experts (GPU cache, host RAM)
 - KV cache utilization, prefix cache hit rate
 - Automatic engine discovery via process scan and Docker API
-- SLO Goodput
+- SLO goodput
 
 **Ollama** is detected and shown, but has no metric panels: it exposes no
 server-side metrics, so there is nothing to chart and no flag that adds any.
@@ -134,8 +134,18 @@ page is whatever set of panels you choose to put on it.
   panels through all models and each running engine every 3–20 s, without
   changing what anyone else sees. See
   [Rotating between engines](#rotating-between-engines)
-- **Per-panel settings** — retitle it, choose its time window (5m / 10m / 15m),
-  or pin it to a specific GPU or engine instead of following the page
+- **A chart type per panel** — figure, gauge, level, line, area, columns, stacked
+  area, heatmap, cells or table. The panel's settings offer the types its data can
+  fill, and *Auto* is the one recommended for it. See
+  [Choosing how a panel is drawn](#choosing-how-a-panel-is-drawn)
+- **Per-panel settings** — choose which series it shows and its time window
+  (5, 10 or 15 min), retitle it, or pin it to a specific GPU or engine instead of
+  following the page
+- **Alarms in the header** — every panel of the page with a value above its limit
+  now, worst first. Click one to go to its panel. Colour on a panel means the same
+  thing, so a healthy page is grey
+- **Day and Night themes** — the dashboard follows your system until you pick one
+  in the header, and your browser keeps the choice
 - **Fits the viewport** on desktop with no scrolling; stacks into one column on
   a phone, derived from your desktop arrangement rather than authored twice
 - **Saved on the server**, shared by everyone who opens the instance, and
@@ -144,17 +154,19 @@ page is whatever set of panels you choose to put on it.
   latencies and goodput are kept per model across engine and dashboard
   restarts, until you reset them. See [Per-model retention](#per-model-retention)
 - 15-minute rolling history, kept by the server so a page opens with its charts
-  filled; line charts that scroll between samples, arc gauges, per-core heatmap
-- Connection status badge, staleness detection, auto-reconnect
+  filled. Charts scroll between samples, and pointing at one marks the same moment
+  on every chart of the page
+- Automatic reconnect. The header says when the connection is lost or no new values
+  arrive, and which moment the values on screen are from
 
 Every panel the palette offers:
 
 | Group | Binds to | Panels |
 | --- | --- | --- |
-| Per-GPU hardware | One GPU, by NVML index | GPU Utilization, GPU Temp, GPU Power, GPU Clock, GPU Memory, GPU Fan, GPU PCIe, GPU Events |
-| Host-wide hardware | Nothing | CPU, CPU Cores, Memory, Disk I/O, Network |
-| Engines | One engine, by endpoint | Engine, Prefill Throughput, Decode Throughput, Latency, SLO Goodput, Requests, Cache, Speculative Decoding, Experts, Inference Requests, Logs |
-| Engines | Nothing — every engine at once | All Engines |
+| Per-GPU hardware | One GPU, by NVML index | GPU utilization, GPU temperature, GPU power, GPU clock, GPU memory, GPU fan, GPU PCIe, GPU events |
+| Host-wide hardware | Nothing | CPU utilization, CPU cores, Memory, Disk I/O, Network |
+| Engines | One engine, by endpoint | Engine, Prefill throughput, Decode throughput, Latency, SLO goodput, Requests, Cache, Speculative decoding, Experts, Inference requests, Logs |
+| Engines | Nothing — every engine at once | All engines |
 
 ## Architecture
 
@@ -167,7 +179,7 @@ Every panel the palette offers:
 │  │  (GPU/CPU/mem/…) ─┼──▶ feed ─▶ ws_handler ──▶ client │  ├─ metrics store  │
 │  └─ engine_collector │                                  │  └─ circular bufs  │
 │     (vLLM/Docker)    │                                  │                    │
-│                      │  Static files (rust-embed)       │  Recharts, Tailwind│
+│                      │  Static files (rust-embed)       │  Tailwind CSS      │
 │  Axum router         │ ◀──── production only ─────────  │  gridstack         │
 └──────────────────────┘                                  └────────────────────┘
   Linux host (e.g. DGX Spark)                                  Browser
@@ -748,9 +760,10 @@ panels, kept side by side rather than one being chosen permanently. They are
 switched between from the tabs in the header and added from the **+** after the
 last tab; tabs that do not fit the header move into an overflow menu rather than
 pushing it out of shape. On a screen 640 px wide or less the header is only the
-page's name, the time and a menu button; the pages, **Add page** and the page's own
-controls are in the menu, and a lost connection is said below the header. While a
-layout is being edited the header is the edit bar. The page in view is renamed, moved and deleted from its **Page config**, beside *Edit
+page's name, the time and a menu button; the pages, **Add page** and the page's
+own controls are in the menu, and the alarms or a lost connection stand below the
+header. While a layout is being edited the header is the edit bar. The page in
+view is renamed, moved and deleted from its **Page config**, beside *Edit
 layout*. **Move left** and **Move right** swap it with the tab beside it and
 store the new order at once; the page keeps its URL.
 
@@ -832,6 +845,49 @@ a choice and marked as absent rather than hidden — hiding it is how a page
 silently ends up showing something else — and a pinned panel whose engine is
 gone keeps its slot and says the target is missing.
 
+### Choosing how a panel is drawn
+
+In edit mode, open a panel's settings with the button in its header or with a
+double click on the panel. Each choice shows in the panel at once, and *Save
+layout* stores it for everyone.
+
+**Chart type** lists the types that the panel's data can fill, so not every panel
+offers every type:
+
+| Chart type | Offered where the panel has |
+| --- | --- |
+| Figure | One or more values, except CPU cores |
+| Gauge | A full scale, such as a percentage or a power limit |
+| Level | A full scale, or many cores |
+| Line, Area, Columns | A history |
+| Stacked | Parts that add up, such as memory or read and write |
+| Heatmap, Cells | Many cores |
+| Table | Any value |
+
+The Engine, All engines, GPU events, Inference requests and Logs panels have one
+look and offer no chart type.
+
+A panel that is too small for the chosen type shows a denser one, and its settings
+say so. The panel goes back to your choice when you enlarge it.
+
+**Series** picks which of the panel's values it shows, for example TTFT alone on
+the Latency panel.
+
+**Limits** are built in and cannot be changed:
+
+| Value | Warning at | Critical at |
+| --- | --- | --- |
+| GPU temperature | 70 °C | 85 °C |
+| GPU power | 80 % of its limit | 95 % of its limit |
+| CPU utilization | 80 % | 95 % |
+| Memory in use | 80 % | 95 % |
+| KV cache | 70 % | 90 % |
+| Swapped requests | none | 1 request |
+
+A value that stays at or above a limit for two seconds colours its panel and
+appears in the header, until it is below the limit again. The dashboard sends no
+notifications.
+
 ### Rotating between engines
 
 A wall display nobody is standing at can cycle through the engines on its own.
@@ -851,6 +907,8 @@ panel names the engine (or *All models*) it is showing.
   panels stay where they are. Rotation overrides the page's model selection
   while it runs, starting from whatever the page shows; turning it off returns
   the page to it.
+- **Alarms cover every running engine** while it runs. Each one names its engine,
+  whichever engine the page shows at that moment.
 - **It pauses while you edit a layout** and starts a fresh countdown after
   *Save layout* or *Discard*.
 
@@ -1029,14 +1087,14 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │       ├── components/
 │       │   ├── grid/           GridPage, edit bar, palette, page and panel settings
 │       │   │   ├── forms/      Forms of current values: figure, gauge, level, cells, table
-│       │   │   └── panels/     What each panel type is read from, and how it is laid out
+│       │   │   └── panels/     DescribedPanel, the bespoke panels, panel layout
 │       │   ├── pages/          Header page tabs, mobile page list, New page dialog
-│       │   ├── engines/        Engine tiles and per-panel controls
+│       │   ├── engines/        Latency statistic, SLO targets, retention reset
 │       │   └── charts/         Every form with a time axis
 │       ├── types/              TypeScript type definitions
 │       └── lib/
-│           ├── dashboard/      Schema, migrations, preset, starting layouts, grid, routes
-│           └── …               Circular buffer, formatting, theme
+│           ├── dashboard/      Panel descriptions, chart types, limits, schema, preset, grid
+│           └── …               Metrics history, formatting, limit values
 ├── deploy/                     Deployment & install artifacts, by type
 │   ├── docker/                 Container install
 │   │   ├── Dockerfile          Multi-stage container build
@@ -1060,6 +1118,8 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │   ├── engines/                Notes on engines' routes and metrics
 │   └── agents/                 Agent-facing workflow docs
 ├── CONTEXT.md                  Domain glossary, and what is out of scope
+├── DESIGN.md                   Visual authority for the frontend
+├── PRODUCT.md                  Who the dashboard is for, and its principles
 ├── LICENSE                     MIT
 ├── CONTRIBUTING.md
 └── Cargo.toml

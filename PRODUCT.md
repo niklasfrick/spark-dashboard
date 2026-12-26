@@ -45,18 +45,18 @@ Hardware and engine metrics in one view the operator arranges. Every metric is a
 - Memory is one unified pool on hosts such as the DGX Spark and is split into CPU and GPU memory on discrete-GPU hosts.
 - Panel type ids and page ids are persisted. The configuration is one document, and the last write wins.
 - Out of scope: alerting, per-panel thresholds, cost accounting, per-user layouts, import and export, hand-authored phone layouts, and flip cards that hide a chart.
-- **Undecided:** letting the operator choose a panel's chart type. The redesign requests it, and neither document describes it yet.
+- The operator chooses a panel's chart type and which of its series it shows. A panel offers only the chart types its data can fill, and ADR-0006 says why.
 
 Use the terms in `CONTEXT.md`. In particular, say **panel**, not card, widget or tile, and **engine**, not server or model.
 
 ## Brand Commitments
 
 - The name is Spark Dashboard.
-- The current look is not a commitment. The redesign replaces it.
+- `DESIGN.md` is the authority on the look, in a Day and a Night theme.
 
 ## Evidence on Hand
 
-- `docs/spark-dashboard-demo-0-21-0.gif` and `.mp4` show the current interface.
+- `docs/spark-dashboard-demo-0-21-0.gif` and `.mp4` show the interface from before the redesign.
 - `--demo` supplies repeatable simulated data. It moves more smoothly than a real host does, so judge noisy traces on real recordings.
 - There are no testimonials, user studies or usage figures. Do not invent any.
 
@@ -70,4 +70,4 @@ Use the terms in `CONTEXT.md`. In particular, say **panel**, not card, widget or
 
 ## Accessibility & Inclusion
 
-No standard is recorded in either document. **Assumption** for the redesign: text contrast of at least 4.5:1, no text under 12 px, and status never shown by colour alone.
+`DESIGN.md` sets the rules: text contrast of at least 4.5:1, no text under 12 px, and status never shown by colour alone. No outside standard is recorded.

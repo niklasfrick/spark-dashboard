@@ -145,7 +145,7 @@ describe('isWindowedType', () => {
 
 describe('defaultPanelTitle', () => {
   it('names a known panel in the operator-facing wording', () => {
-    expect(defaultPanelTitle('gpu-utilization')).toBe('GPU Utilization')
+    expect(defaultPanelTitle('gpu-utilization')).toBe('GPU utilization')
   })
 
   it('falls back to the raw type for an unimplemented panel', () => {

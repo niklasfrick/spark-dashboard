@@ -58,7 +58,7 @@ export function engineRotationLabel(setting: EngineRotationSetting): string {
 
 /**
  * The targets rotation steps through on this host: all models, then each
- * running engine in snapshot order — the old `[All Engines, ...engines]`.
+ * running engine in snapshot order — the old `[All engines, ...engines]`.
  *
  * Empty with fewer than two engines running. One engine and the combination
  * of one engine are the same numbers, so there is nothing to rotate between;

@@ -5,9 +5,8 @@
  * which the settings, the schema reader and the renderer all go through. So a
  * form with nothing to fill it can be neither listed, stored nor drawn.
  *
- * **The form names are persisted**, as a panel's `form`. Adding one is a shape
- * change that bumps the schema version: an older build would read it as not
- * offered and drop it on its next save.
+ * **The form names are persisted**, as a panel's `form`. Adding, renaming or
+ * removing one bumps `DASHBOARD_SCHEMA_VERSION`, which says why.
  */
 
 import {
@@ -97,12 +96,40 @@ export function selectableSeries(type: string): readonly { id: string; label: st
 }
 
 /**
+ * The series a panel shows until its operator picks some. All of them, except
+ * where some are parts of another: only a stack adds those up and only a table
+ * lists them, so any other form shows their sum.
+ */
+export function defaultSeries(type: string, form: PanelForm | undefined): readonly string[] {
+  const description = panelDescription(type)
+  if (!description) return []
+  const sum = description.parts?.of
+  const drawnAs = form ?? description.auto
+  return sum && drawnAs !== 'stacked' && drawnAs !== 'table'
+    ? [sum]
+    : description.series.map(({ id }) => id)
+}
+
+/** The series a panel shows: the operator's, or those of its form. */
+export function shownSeries(panel: {
+  type: string
+  form?: PanelForm
+  series?: readonly string[]
+}): readonly string[] {
+  return panel.series ?? defaultSeries(panel.type, panel.form)
+}
+
+/**
  * A stored selection in the type's own order, so two equal selections are
- * always the same list. Undefined, which is all, when it is unreadable, names
- * nothing the type has, or names every series. A type this build does not
+ * always the same list. Undefined when it is unreadable, names nothing the type
+ * has, or is what the form shows by itself. A type this build does not
  * implement keeps the ids as stored, on the same terms as `readForm`.
  */
-export function readSeriesSelection(raw: unknown, type: string): string[] | undefined {
+export function readSeriesSelection(
+  raw: unknown,
+  type: string,
+  form: PanelForm | undefined,
+): string[] | undefined {
   if (!Array.isArray(raw)) return undefined
   if (!isKnownPanelType(type)) {
     const ids = raw.filter((id): id is string => typeof id === 'string')
@@ -111,7 +138,9 @@ export function readSeriesSelection(raw: unknown, type: string): string[] | unde
 
   const known = selectableSeries(type)
   const chosen = known.filter(({ id }) => raw.includes(id)).map(({ id }) => id)
-  return chosen.length === 0 || chosen.length === known.length ? undefined : chosen
+  // Both are in the type's order.
+  const isDefault = chosen.join() === defaultSeries(type, form).join()
+  return chosen.length === 0 || isDefault ? undefined : chosen
 }
 
 /** Whether the form draws this series, for muting the ones it leaves out. */
@@ -123,7 +152,8 @@ export function formDraws(
   const description = panelDescription(type)
   const series = description?.series.find(({ id }) => id === seriesId)
   if (!description || !series) return false
-  return fills(form ?? description.auto, description, series)
+  // A total that a trend or a gauge has no place for is written under it.
+  return fills(form ?? description.auto, description, series) || !hasHistory(series)
 }
 
 /** Whether the time window reaches what this panel draws: the question the
@@ -155,10 +185,10 @@ function fills(form: PanelForm, { parts }: PanelDescription, series: AnySeries):
     case 'columns':
       return hasHistory(series)
     case 'stacked':
-      // The headline is the line on top of the stack.
+      // The sum is the line on top of the stack.
       return (
         parts !== undefined &&
-        (parts.series.includes(series.id) || series.headline === true) &&
+        (parts.series.includes(series.id) || parts.of === series.id) &&
         hasHistory(series)
       )
     case 'heatmap':

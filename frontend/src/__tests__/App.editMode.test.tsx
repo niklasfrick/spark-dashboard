@@ -357,7 +357,7 @@ describe('a page being edited holds still', () => {
     vi.useRealTimers()
   })
 
-  const cpuReads = () => screen.getByRole('region', { name: 'CPU' }).querySelector('b')!.textContent
+  const cpuReads = () => screen.getByRole('region', { name: 'CPU utilization' }).querySelector('b')!.textContent
 
   it('keeps rendering the snapshot it had, then catches up when the session ends', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
@@ -410,9 +410,9 @@ describe('a page with no panels', () => {
 
     expect(saveLayout()).toBeInTheDocument()
     expect(gridSubstitute.acceptsLayoutChanges()).toBe(true)
-    await userEvent.click(within(palette()).getByRole('button', { name: 'GPU Power' }))
+    await userEvent.click(within(palette()).getByRole('button', { name: 'GPU power' }))
 
-    screen.getByRole('region', { name: 'GPU Power' })
+    screen.getByRole('region', { name: 'GPU power' })
     expect(noPanelsSentence()).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
   })
@@ -440,13 +440,13 @@ describe('a page with no panels', () => {
     await userEvent.click(editLayout())
     expect(noPanelsSentence()).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU utilization' }))
     expect(noPanelsSentence()).toBeInTheDocument()
     expect(screen.getByText(/Choose “Add panel” above/)).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(noPanelsSentence()).not.toBeInTheDocument()
-    screen.getByRole('region', { name: 'CPU' })
+    screen.getByRole('region', { name: 'CPU utilization' })
   })
 
   it('gives the reason instead of a dead button on a read-only instance', async () => {

@@ -16,7 +16,6 @@ import type { EngineMetrics, EngineSnapshot, GpuMetrics, MetricsSnapshot } from 
 // affordance that changes the selection is local to this spec, because the UI
 // for changing it ships later (#84/#85) and the machinery has to be right
 // first.
-vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
 vi.mock('@/components/charts/TrendPlot', () => import('@/test/trendPlot'))
 
 const ALPHA = 'http://localhost:8000'
@@ -183,26 +182,26 @@ describe('the page-level GPU selection', () => {
     render(<Page />)
 
     // Nothing chosen: the page follows the host's primary GPU.
-    expect(within(region('GPU Utilization')).getByText('11')).toBeInTheDocument()
-    expect(within(region('GPU Temp')).getByText('40')).toBeInTheDocument()
+    expect(within(region('GPU utilization')).getByText('11')).toBeInTheDocument()
+    expect(within(region('GPU temperature')).getByText('40')).toBeInTheDocument()
 
     click('Select GPU 1')
 
     // One selection change, and every following panel moved with it — value and
     // chart series, so no panel is showing another GPU's numbers.
-    const util = region('GPU Utilization')
+    const util = region('GPU utilization')
     expect(within(util).getByText('77')).toBeInTheDocument()
-    expect(within(util).getByTestId('chart-series-GPU Util')).toHaveAttribute(
+    expect(within(util).getByTestId('chart-series-GPU utilization')).toHaveAttribute(
       'data-values',
       '77',
     )
-    expect(within(region('GPU Temp')).getByText('41')).toBeInTheDocument()
+    expect(within(region('GPU temperature')).getByText('41')).toBeInTheDocument()
 
     // The pinned panel stayed where it was pinned.
     expect(within(region('Pinned to GPU 0')).getByText('11')).toBeInTheDocument()
 
     click('Select GPU default')
-    expect(within(region('GPU Utilization')).getByText('11')).toBeInTheDocument()
+    expect(within(region('GPU utilization')).getByText('11')).toBeInTheDocument()
   })
 })
 
@@ -235,10 +234,10 @@ describe('a page configured for all models', () => {
   it('shows the combined figures on following panels and leaves pins alone', () => {
     render(<AllModelsPage />)
 
-    const decode = region('Decode Throughput')
+    const decode = region('Decode throughput')
     expect(within(decode).getByText('760.0')).toBeInTheDocument()
     // The combined figure wears the aggregate's own name, never an engine's.
-    expect(within(decode).getByText('All models')).toBeInTheDocument()
+    expect(within(decode).getByText('All models, 2 of 2 serving')).toBeInTheDocument()
     expect(within(region('Pinned to Alpha')).getByText('120.0')).toBeInTheDocument()
   })
 
@@ -256,7 +255,7 @@ describe('a page configured for all models', () => {
 
     click(`Select ${ALPHA}`)
 
-    expect(within(region('Decode Throughput')).getByText('120.0')).toBeInTheDocument()
+    expect(within(region('Decode throughput')).getByText('120.0')).toBeInTheDocument()
   })
 })
 
@@ -265,14 +264,14 @@ describe('the page-level engine selection', () => {
     render(<Page />)
 
     // Nothing chosen: the page follows the first running engine.
-    expect(within(region('Decode Throughput')).getByText('120.0')).toBeInTheDocument()
+    expect(within(region('Decode throughput')).getByText('120.0')).toBeInTheDocument()
     expect(within(region('Pinned to Alpha')).getByText('120.0')).toBeInTheDocument()
 
     click(`Select ${BETA}`)
 
     // Both following panels moved to the other engine…
-    expect(within(region('Decode Throughput')).getByText('640.0')).toBeInTheDocument()
-    expect(within(region('Requests')).getByText('vLLM localhost:8001')).toBeInTheDocument()
+    expect(within(region('Decode throughput')).getByText('640.0')).toBeInTheDocument()
+    expect(within(region('Requests')).getByText(/, vLLM localhost:8001$/)).toBeInTheDocument()
     // …and the pinned one stayed on the engine it names.
     expect(within(region('Pinned to Alpha')).getByText('120.0')).toBeInTheDocument()
   })
@@ -303,7 +302,7 @@ describe('the automatic engine selection', () => {
         </MetricsStoreProvider>,
       )
 
-      expect(within(region('Decode Throughput')).getByText('640.0')).toBeInTheDocument()
+      expect(within(region('Decode throughput')).getByText('640.0')).toBeInTheDocument()
       const writes = fetchMock.mock.calls.filter(
         ([, init]) => init?.method !== undefined,
       )
@@ -341,17 +340,17 @@ describe('a session choice of all models', () => {
     render(<OneEnginePage />)
 
     // The page's own source: Beta.
-    expect(within(region('Decode Throughput')).getByText('640.0')).toBeInTheDocument()
+    expect(within(region('Decode throughput')).getByText('640.0')).toBeInTheDocument()
 
     click('Select all models')
 
-    const decode = region('Decode Throughput')
+    const decode = region('Decode throughput')
     expect(within(decode).getByText('760.0')).toBeInTheDocument()
-    expect(within(decode).getByText('All models')).toBeInTheDocument()
+    expect(within(decode).getByText('All models, 2 of 2 serving')).toBeInTheDocument()
     expect(within(region('Pinned to Alpha')).getByText('120.0')).toBeInTheDocument()
 
     // Clearing the choice hands the page back to its source, not to the host.
     click('Clear engine')
-    expect(within(region('Decode Throughput')).getByText('640.0')).toBeInTheDocument()
+    expect(within(region('Decode throughput')).getByText('640.0')).toBeInTheDocument()
   })
 })

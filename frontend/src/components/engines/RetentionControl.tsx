@@ -1,3 +1,4 @@
+import { History } from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Button } from '@/components/ui/controls'
@@ -12,13 +13,15 @@ interface RetentionControlProps {
   /** The engine's `retained_since`. An engine without one has nothing retained,
    *  and gets no control. */
   since: number
+  /** An icon where the panel has no room for the date. */
+  compact?: boolean
 }
 
 /**
  * Since when a model's retained figures count, and the reset that starts them
  * over (ADR-0005).
  */
-export function RetentionControl({ engine, since }: RetentionControlProps) {
+export function RetentionControl({ engine, since, compact = false }: RetentionControlProps) {
   const now = useLatestSnapshot()?.timestamp_ms ?? since * 1000
   const short = formatRetainedSince(since, now)
   const full = formatRetainedSinceFull(since)
@@ -31,11 +34,12 @@ export function RetentionControl({ engine, since }: RetentionControlProps) {
         <Button
           {...props}
           kind="quiet"
+          square={compact}
           aria-label={`Retained since ${short}`}
           title={`Retained since ${full}`}
-          className="px-2 text-xs text-ink-2"
+          className={compact ? '-mr-2' : '-mr-2 px-2 text-xs text-ink-2'}
         >
-          Since {short}
+          {compact ? <History aria-hidden /> : `Since ${short}`}
         </Button>
       )}
     >

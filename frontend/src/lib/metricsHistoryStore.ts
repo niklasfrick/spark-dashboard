@@ -4,6 +4,7 @@ import { aggregateEngineMetrics } from './engineAggregate'
 import { engineKey, gpuIndexOf, snapshotGpus } from './identity'
 import { LiveClock } from './liveClock'
 import { gpuMemoryPercent, memoryParts } from './memorySplit'
+import { firstFrom } from './samples'
 import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 import type { GpuEventData, InferenceRequestData, MetricsSnapshot } from '@/types/metrics'
 
@@ -533,7 +534,8 @@ export class MetricsHistoryStore {
     const buffer = this.resolveBuffer(metric)
     if (!buffer) return []
     const cutoff = this.cutoff(window) - CHART_READ_MARGIN_MS
-    return buffer.toArray().filter((dp) => dp.timestamp >= cutoff)
+    const points = buffer.toArray()
+    return points.slice(firstFrom(points, cutoff))
   }
 
   getEvents(window: TimeWindow = DEFAULT_TIME_WINDOW): GpuEventData[] {

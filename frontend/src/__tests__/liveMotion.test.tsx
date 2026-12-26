@@ -1,69 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { AnimatedCounter } from '@/components/engines/AnimatedCounter'
 import { LiveMotionContext, useHeldWhileFrozen } from '@/hooks/useLiveMotion'
 
-// What "the dashboard holds still" means, at both places motion comes from.
-// Edit mode is what freezes them in the product (#83); here each is driven
-// directly, because the point is that any page can hold still and neither of
-// them knows what an edit session is.
+// What "the dashboard holds still" means for a value on screen. Edit mode is
+// what freezes it in the product (#83); here it is driven directly, because the
+// point is that any page can hold still and no panel knows what an edit session
+// is.
 
 function Motion({ live, children }: { live: boolean; children: ReactNode }) {
   return <LiveMotionContext.Provider value={live}>{children}</LiveMotionContext.Provider>
 }
-
-describe('a frozen counter', () => {
-  beforeEach(() => {
-    // A tween would need frames; a frozen counter must need none, so the queue
-    // stays unflushed on purpose and anything animating would be caught here.
-    vi.stubGlobal('requestAnimationFrame', () => 1)
-    vi.stubGlobal('cancelAnimationFrame', () => {})
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('shows the new number at once instead of counting up to it', () => {
-    const { rerender } = render(
-      <Motion live={false}>
-        <AnimatedCounter value={1000} format={String} />
-      </Motion>,
-    )
-
-    rerender(
-      <Motion live={false}>
-        <AnimatedCounter value={9000} format={String} />
-      </Motion>,
-    )
-
-    expect(screen.getByText('9000')).toBeInTheDocument()
-  })
-
-  it('lands on its target when the dashboard freezes mid-count', () => {
-    const { rerender } = render(
-      <Motion live>
-        <AnimatedCounter value={1000} format={String} />
-      </Motion>,
-    )
-    rerender(
-      <Motion live>
-        <AnimatedCounter value={9000} format={String} />
-      </Motion>,
-    )
-    // Mid-tween: no frame has run, so the counter still reads where it started.
-    expect(screen.getByText('1000')).toBeInTheDocument()
-
-    rerender(
-      <Motion live={false}>
-        <AnimatedCounter value={9000} format={String} />
-      </Motion>,
-    )
-
-    expect(screen.getByText('9000')).toBeInTheDocument()
-  })
-})
 
 describe('a value held while the dashboard is frozen', () => {
   function Held({ live, value }: { live: boolean; value: string }) {

@@ -47,7 +47,7 @@ export interface EngineIdentity {
    *  the name (if any) is only the launch command line's word for it. Null
    *  when there is nothing to warn about. */
   modelWarning: string | null
-  /** How many engines the combined figures cover — "2 of 3 engines" — when
+  /** How many engines the combined figures cover — "2 of 3 reporting" — when
    *  that is not every running engine. Null when it is, and for a single
    *  engine, whose figures are only ever its own. */
   coverage: string | null
@@ -99,10 +99,10 @@ export function engineIdentity(
 /** The identity as the panel's header names it. On a host with one engine,
  *  the model it serves. */
 export function engineSource(
-  target: ResolvedEngineTarget | AggregateEngineTarget,
+  target: ResolvedEngineTarget | (AggregateEngineTarget & { coverage?: GroupCoverage }),
 ): Pick<PanelHeader, 'source' | 'sourceTitle' | 'logo' | 'warning'> {
-  const { model, label, logo, modelWarning } = engineIdentity(target)
-  const parts = [model, label].filter((part) => part !== null)
+  const { model, label, coverage, logo, modelWarning } = engineIdentity(target)
+  const parts = [model, label, coverage].filter((part) => part !== null)
   if (parts.length === 0 && target.status === 'resolved') {
     return { source: engineModelLabel(target.engine) ?? engineDescription(target.engine) }
   }

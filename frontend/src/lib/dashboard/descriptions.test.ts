@@ -5,6 +5,7 @@ import type { MetricGroup } from '@/types/metrics'
 import { PANEL_DESCRIPTIONS, type EngineSource } from './descriptions'
 import { offeredForms } from './forms'
 import { panelBindingKind, panelMetricGroups } from './panels'
+import { DASHBOARD_SCHEMA_VERSION } from './schema'
 
 const entries = Object.entries(PANEL_DESCRIPTIONS)
 
@@ -21,7 +22,8 @@ describe('the series ids', () => {
   it('are pinned, because saved documents hold them', () => {
     const ids = Object.fromEntries(entries.map(([type, d]) => [type, d.series.map((s) => s.id)]))
 
-    // Renaming or removing one of these is a migration, not an edit here.
+    // Changing these is a new version with a migration, not an edit here.
+    expect(DASHBOARD_SCHEMA_VERSION).toBe(3)
     expect(ids).toEqual({
       'gpu-utilization': ['util'],
       'gpu-temperature': ['temp'],
@@ -88,6 +90,15 @@ describe('every description', () => {
         expect(source, `${type} ${id}`).not.toHaveProperty('history')
       }
     }
+  })
+
+  it('judges only live values, since a retained one says nothing about now', () => {
+    const judged = entries.flatMap(([type, { series }]) =>
+      series.filter((s) => 'source' in s && s.limits).map(({ id }) => `${type} ${id}`),
+    )
+    // Each of these is a gauge of the engine's (ADR-0005). A retained figure
+    // has `targets` at most.
+    expect(judged).toEqual(['engine-requests swapped', 'engine-cache kv'])
   })
 
   it('shows exactly the metric groups its panel type declares', () => {

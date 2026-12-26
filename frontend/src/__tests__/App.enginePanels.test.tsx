@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
-import { UNIFIED_EXPERTS_NOTE } from '../components/grid/panels/EngineExpertsPanel'
 import {
   configurationResponse,
   serveConfiguration,
@@ -49,10 +48,12 @@ import {
 // snapshot arriving over the substituted metrics socket — the same seam the
 // hardware panels use. The chart is substituted so the series each panel
 // requested is assertable; every value assertion is on what the panels
-// themselves render.
+// themselves render, for which most of them are laid out as tables.
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
+vi.mock('@/components/charts/TrendPlot', () => import('@/test/trendPlot'))
+
+const UNIFIED_NOTE = 'Unified memory: GPU cache and host RAM are separate parts of one pool.'
 
 const ALPHA = 'http://localhost:8000'
 const BETA = 'http://localhost:8001'
@@ -66,11 +67,40 @@ const metricPanels = PANEL_TYPE_IDS.filter((type) => panelMetricGroups(type).len
   }),
 )
 
+interface StoredPanel {
+  id: string
+  type: string
+  geometry: { x: number; y: number; w: number; h: number }
+  [setting: string]: unknown
+}
+
+/** Metric panels as tables: every series with its name and its value, which a
+ *  trend writes inside the chart that is substituted here. */
+function asTables(panels: readonly StoredPanel[]) {
+  return panels.map((panel) =>
+    panelMetricGroups(panel.type as PanelType).length > 0 ? { form: 'table', ...panel } : panel,
+  )
+}
+
+/** The same panels twice, as tables and as the charts of `chart()`. */
+function withCharts(panels: readonly StoredPanel[]): StoredPanel[] {
+  return [
+    ...panels,
+    ...panels.map((panel) => ({
+      ...panel,
+      id: `${panel.id}-chart`,
+      title: `${panel.title ?? defaultPanelTitle(panel.type as PanelType)} chart`,
+      form: 'line',
+      geometry: { ...panel.geometry, y: panel.geometry.y + 12 },
+    })),
+  ]
+}
+
 /** A stored page holding panels; binding omitted means `follow`. */
-function storedDocument(panels: unknown[]): string {
+function storedDocument(panels: readonly StoredPanel[], page: object = {}): string {
   return JSON.stringify({
     version: DASHBOARD_SCHEMA_VERSION,
-    pages: [{ id: 'engines', name: 'Engines', panels }],
+    pages: [{ id: 'engines', name: 'Engines', ...page, panels: asTables(panels) }],
   })
 }
 
@@ -260,16 +290,30 @@ function region(name: string): HTMLElement {
   return screen.getByRole('region', { name })
 }
 
-/** One tile of a panel, by the label it wears. Numbers repeat across tiles, so a
- *  value is looked for inside the tile it belongs to. */
-function tile(panel: HTMLElement, name: string): HTMLElement {
-  return within(panel).getByRole('group', { name })
+/** One row of a panel's table, by the name it starts with: what its value is out
+ *  of follows it. Numbers repeat across rows, so a value is looked for inside the
+ *  row it belongs to. */
+function row(panel: HTMLElement, name: string): HTMLElement {
+  return within(panel)
+    .getAllByRole('rowheader')
+    .find((header) => header.firstElementChild?.textContent === name)!
+    .closest('tr')!
+}
+
+/** What a row shows now, beside the average and the peak of the window. */
+function now(panel: HTMLElement, name: string): HTMLElement {
+  return within(row(panel, name)).getAllByRole('cell')[0]
+}
+
+/** The chart twin of a panel, on a page of `withCharts`. */
+function chart(title: string) {
+  return within(region(`${title} chart`))
 }
 
 /** The engine block's six tiles as panels, tiled inside the 12×8 grid. Cache
  *  and speculative decoding are one tile on the old card and two panels here,
  *  because a panel is one metric. */
-function enginePanels(): unknown[] {
+function enginePanels() {
   return [
     { id: 'prefill', type: 'engine-prefill-throughput', geometry: { x: 0, y: 0, w: 3, h: 4 } },
     { id: 'decode', type: 'engine-decode-throughput', geometry: { x: 3, y: 0, w: 3, h: 4 } },
@@ -313,12 +357,12 @@ describe('the engine panels on a grid page', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, [makeEngine(ALPHA)]))
 
-    const prefill = region('Prefill Throughput')
-    expect(within(prefill).getByText('3000.0')).toBeInTheDocument()
-    expect(within(prefill).getByText('2500.0')).toBeInTheDocument()
+    const prefill = region('Prefill throughput')
+    expect(within(prefill).getByText('3,000')).toBeInTheDocument()
+    expect(within(prefill).getByText('2,500')).toBeInTheDocument()
     expect(within(prefill).getByText('Processed')).toBeInTheDocument()
 
-    const decode = region('Decode Throughput')
+    const decode = region('Decode throughput')
     expect(within(decode).getByText('120.0')).toBeInTheDocument()
     expect(within(decode).getByText('Generated')).toBeInTheDocument()
 
@@ -328,21 +372,21 @@ describe('the engine panels on a grid page', () => {
     expect(within(latency).getByText('6.5')).toBeInTheDocument()
 
     const requests = region('Requests')
-    expect(within(requests).getByText('3')).toBeInTheDocument()
+    expect(within(now(requests, 'Active')).getByText('3')).toBeInTheDocument()
     expect(within(requests).getByText('900')).toBeInTheDocument()
     // Swapped and preempted stay hidden while they are zero.
     expect(within(requests).queryByText('Swapped')).not.toBeInTheDocument()
 
     // Goodput falls back to the backend's percentages while the engine ships
     // no histogram buckets, and the combined figure is the worst of the three.
-    const goodput = region('SLO Goodput')
+    const goodput = region('SLO goodput')
     expect(within(goodput).getByText('Combined')).toBeInTheDocument()
     // Combined is the worst of the three dimensions, so it reads as E2E's own
     // figure — the same number twice, deliberately.
     expect(within(goodput).getAllByText('97.0')).toHaveLength(2)
     expect(within(goodput).getByText('99.0')).toBeInTheDocument()
-    expect(within(goodput).getByText('TTFT ≤ 500ms')).toBeInTheDocument()
-    expect(within(goodput).getByText('E2E ≤ 5s')).toBeInTheDocument()
+    expect(within(goodput).getByText('TTFT ≤ 500 ms')).toBeInTheDocument()
+    expect(within(goodput).getByText('E2E ≤ 5 s')).toBeInTheDocument()
 
     const cache = region('Cache')
     expect(within(cache).getByText('42')).toBeInTheDocument()
@@ -352,7 +396,7 @@ describe('the engine panels on a grid page', () => {
     // This engine is not speculating, so the panel says so rather than
     // rendering a section of dashes.
     expect(
-      within(region('Speculative Decoding')).getByText(
+      within(region('Speculative decoding')).getByText(
         'This engine is not using speculative decoding.',
       ),
     ).toBeInTheDocument()
@@ -570,7 +614,7 @@ describe('the engine panels on a grid page', () => {
       ]),
     )
 
-    const all = region('All Engines')
+    const all = region('All engines')
     expect(within(all).getByText('2 of 2 running')).toBeInTheDocument()
     // Throughput and counts sum: concurrent workers compose additively. Each
     // engine then has its own figures under the total.
@@ -598,7 +642,7 @@ describe('the engine panels on a grid page', () => {
     )
 
     // Said once for the row, not in every column of it.
-    const rows = overviewRows(region('All Engines'))
+    const rows = overviewRows(region('All engines'))
     expect(rows[2]).toEqual(['Qwen3-8BvLLM localhost:8001', 'Not reported'])
     expect(rows[0][1]).toBe('120.0')
   })
@@ -621,8 +665,8 @@ describe('the engine panels on a grid page', () => {
       ]),
     )
 
-    const chart = within(region('All Engines')).getByTestId('chart')
-    expect(chart).toHaveAttribute('data-values', '120')
+    const decode = within(region('All engines')).getByTestId('chart-series-Decode')
+    expect(decode).toHaveAttribute('data-values', '120')
   })
 
   it('keeps every charted total when an engine leaves', async () => {
@@ -644,8 +688,8 @@ describe('the engine panels on a grid page', () => {
 
     // The first point is what both engines did then; Beta leaving changes
     // only what comes after it.
-    const chart = within(region('All Engines')).getByTestId('chart')
-    expect(chart).toHaveAttribute('data-values', '760,130')
+    const decode = within(region('All engines')).getByTestId('chart-series-Decode')
+    expect(decode).toHaveAttribute('data-values', '760,130')
   })
 
   it('says the host is running nothing rather than summing zero engines', async () => {
@@ -660,7 +704,7 @@ describe('the engine panels on a grid page', () => {
     receive(makeSnapshot(1000, []))
 
     expect(
-      within(region('All Engines')).getByText('No inference engine is running on this host. This panel fills when one starts.'),
+      within(region('All engines')).getByText('No inference engine is running on this host. This panel fills when one starts.'),
     ).toBeInTheDocument()
   })
 
@@ -704,38 +748,41 @@ describe('the engine panels on a grid page', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, [makeEngine(ALPHA, {}, SPEC_DECODE)]))
 
-    const spec = region('Speculative Decoding')
-    expect(within(spec).getByText('75')).toBeInTheDocument()
-    expect(within(spec).getByText('71% live')).toBeInTheDocument()
+    const spec = region('Speculative decoding')
+    expect(within(now(spec, 'TAR')).getByText('75')).toBeInTheDocument()
+    expect(within(now(spec, 'TAR live')).getByText('71')).toBeInTheDocument()
     expect(within(spec).getByText('300K')).toBeInTheDocument()
     expect(within(spec).getByText('400K')).toBeInTheDocument()
   })
 
   it('charts each panel’s own series over the panel’s window', async () => {
-    const fetchMock = serveConfiguration({ document: storedDocument(enginePanels()) })
+    const fetchMock = serveConfiguration({ document: storedDocument(withCharts(enginePanels())) })
 
     render(<App />)
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, [makeEngine(ALPHA)]))
     receive(makeSnapshot(2000, [makeEngine(ALPHA, {}, { tokens_per_sec: 140, ttft_ms: 250 })]))
 
-    expect(within(region('Decode Throughput')).getByTestId('chart-series-Live')).toHaveAttribute(
+    expect(chart('Decode throughput').getByTestId('chart-series-Live')).toHaveAttribute(
       'data-values',
       '120,140',
     )
-    expect(within(region('Latency')).getByTestId('chart-series-TTFT')).toHaveAttribute(
+    expect(chart('Latency').getByTestId('chart-series-TTFT')).toHaveAttribute(
       'data-values',
       '210,250',
     )
-    expect(within(region('Cache')).getByTestId('chart-series-KV Cache')).toHaveAttribute(
+    expect(chart('Cache').getByTestId('chart-series-KV cache')).toHaveAttribute(
       'data-values',
       '42,42',
     )
+    // The totals no line is drawn of stand under the charts.
+    expect(chart('Cache').getByText('Prefix queries')).toBeInTheDocument()
+    expect(chart('Requests').getByText('900')).toBeInTheDocument()
   })
 
   it('shows two engines side by side when the panels are pinned to them', async () => {
     const fetchMock = serveConfiguration({
-      document: storedDocument([
+      document: storedDocument(withCharts([
         {
           id: 'alpha',
           type: 'engine-decode-throughput',
@@ -750,7 +797,7 @@ describe('the engine panels on a grid page', () => {
           binding: { kind: 'engine', endpoint: BETA },
           geometry: { x: 6, y: 0, w: 6, h: 4 },
         },
-      ]),
+      ])),
     })
 
     render(<App />)
@@ -766,15 +813,15 @@ describe('the engine panels on a grid page', () => {
     // and chart series, so no panel is reading the other engine's history.
     const alpha = region('Alpha decode')
     expect(within(alpha).getByText('120.0')).toBeInTheDocument()
-    expect(within(alpha).getByTestId('chart-series-Live')).toHaveAttribute('data-values', '120')
+    expect(chart('Alpha decode').getByTestId('chart-series-Live')).toHaveAttribute('data-values', '120')
 
     const beta = region('Beta decode')
     expect(within(beta).getByText('640.0')).toBeInTheDocument()
-    expect(within(beta).getByTestId('chart-series-Live')).toHaveAttribute('data-values', '640')
+    expect(chart('Beta decode').getByTestId('chart-series-Live')).toHaveAttribute('data-values', '640')
 
     // With several engines each panel names the one it is showing…
-    expect(within(alpha).getByText('vLLM localhost:8000')).toBeInTheDocument()
-    expect(within(beta).getByText('vLLM localhost:8001')).toBeInTheDocument()
+    expect(within(alpha).getByText('Qwen3-8B, vLLM localhost:8000')).toBeInTheDocument()
+    expect(within(beta).getByText('Llama-3.1-8B, vLLM localhost:8001')).toBeInTheDocument()
 
     // …and marks whose model it is serving, which is the half of the identity
     // two engines on localhost do not carry in their endpoints.
@@ -914,7 +961,7 @@ describe('the engine panels on a grid page', () => {
     // The first snapshot must not trip the changed-hook-count trap.
     receive(makeSnapshot(1000, [makeEngine(ALPHA)]))
     expect(screen.queryByText('Waiting for metrics')).not.toBeInTheDocument()
-    expect(within(region('Decode Throughput')).getByText('120.0')).toBeInTheDocument()
+    expect(within(region('Decode throughput')).getByText('120.0')).toBeInTheDocument()
   })
 })
 
@@ -1031,20 +1078,20 @@ describe('an engine that does not report a panel’s metric group', () => {
     // The unreported group says so in every state of the engine; the reported
     // one keeps today's "not yet", which will pass.
     expect(
-      within(region('Speculative Decoding')).getByText(
+      within(region('Speculative decoding')).getByText(
         'vLLM localhost:8000 does not report speculative decoding.',
       ),
     ).toBeInTheDocument()
     expect(
-      within(region('Decode Throughput')).getByText('vLLM localhost:8000 has no metrics yet.'),
+      within(region('Decode throughput')).getByText('vLLM localhost:8000 has no metrics yet.'),
     ).toBeInTheDocument()
   })
 
   it('keeps the slot of each latency tile that is not reported, and says so', async () => {
     const fetchMock = serveConfiguration({
-      document: storedDocument([
+      document: storedDocument(withCharts([
         { id: 'latency', type: 'engine-latency', geometry: { x: 0, y: 0, w: 6, h: 4 } },
-      ]),
+      ])),
     })
 
     render(<App />)
@@ -1053,24 +1100,24 @@ describe('an engine that does not report a panel’s metric group', () => {
 
     const latency = region('Latency')
     // The means are all there, under their plain names in the average mode…
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
-    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
-    expect(within(tile(latency, 'ITL')).getByText('9')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(now(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('9')).toBeInTheDocument()
     // …while queue time and the batch size keep their slots and say they are
     // not reported, rather than being dashed or left out.
-    expect(within(tile(latency, 'Queue')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'Queue')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
     expect(within(latency).queryByText('--')).not.toBeInTheDocument()
-    expect(within(latency).queryByTestId('chart-series-Queue')).not.toBeInTheDocument()
-    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-values', '210')
+    expect(chart('Latency').queryByTestId('chart-series-Queue')).not.toBeInTheDocument()
+    expect(chart('Latency').getByTestId('chart-series-TTFT')).toHaveAttribute('data-values', '210')
   })
 
   it('shows the mean, labelled as the mean, in a percentile mode on a means-only engine', async () => {
     window.localStorage.setItem('spark-dashboard:latency-mode', 'p95')
     const fetchMock = serveConfiguration({
-      document: storedDocument([
+      document: storedDocument(withCharts([
         { id: 'latency', type: 'engine-latency', geometry: { x: 0, y: 0, w: 6, h: 4 } },
-      ]),
+      ])),
     })
 
     render(<App />)
@@ -1094,7 +1141,7 @@ describe('an engine that does not report a panel’s metric group', () => {
     expect(within(latency).getByText('210')).toBeInTheDocument()
     expect(within(latency).queryByText('400')).not.toBeInTheDocument()
     // The chart draws the mean's own series, under the same label.
-    expect(within(latency).getByTestId('chart-series-TTFT mean')).toHaveAttribute(
+    expect(chart('Latency').getByTestId('chart-series-TTFT mean')).toHaveAttribute(
       'data-values',
       '210',
     )
@@ -1117,7 +1164,7 @@ describe('an engine that does not report a panel’s metric group', () => {
     receive(makeSnapshot(1000, [makeEngine(ALPHA, { metric_groups: [...METRIC_GROUPS] })]))
 
     const latency = region('Latency')
-    expect(within(latency).getByText('TTFT')).toBeInTheDocument()
+    expect(within(latency).getByText('TTFT p95')).toBeInTheDocument()
     expect(within(latency).getByText('400')).toBeInTheDocument()
     expect(within(latency).queryByText('TTFT mean')).not.toBeInTheDocument()
   })
@@ -1133,7 +1180,7 @@ describe('an engine that does not report a panel’s metric group', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, [makeEngine(ALPHA, { metric_groups: LATENCY_MEANS })]))
 
-    const goodput = region('SLO Goodput')
+    const goodput = region('SLO goodput')
     expect(
       within(goodput).getByText('vLLM localhost:8000 does not report latency percentiles.'),
     ).toBeInTheDocument()
@@ -1154,13 +1201,13 @@ describe('an engine that does not report a panel’s metric group', () => {
 
     // Not "does not report latency percentiles": it reports TTFT's p50 and p95.
     expect(
-      within(region('SLO Goodput')).getByText('vLLM localhost:8000 does not report SLO goodput.'),
+      within(region('SLO goodput')).getByText('vLLM localhost:8000 does not report SLO goodput.'),
     ).toBeInTheDocument()
   })
 
   it('keeps the slots of the cache half the engine does not report, and says so', async () => {
     const fetchMock = serveConfiguration({
-      document: storedDocument([
+      document: storedDocument(withCharts([
         {
           id: 'prefix',
           type: 'engine-cache',
@@ -1175,7 +1222,7 @@ describe('an engine that does not report a panel’s metric group', () => {
           binding: { kind: 'engine', endpoint: BETA },
           geometry: { x: 6, y: 0, w: 6, h: 4 },
         },
-      ]),
+      ])),
     })
 
     render(<App />)
@@ -1190,20 +1237,20 @@ describe('an engine that does not report a panel’s metric group', () => {
     // Each half reads as before; the other keeps its slots, says it is not
     // reported — not the value this snapshot happens to carry — and draws no line.
     const prefix = region('Prefix only')
-    expect(within(tile(prefix, 'Prefix Hit')).getByText('55')).toBeInTheDocument()
-    expect(within(tile(prefix, 'Prefix Queries')).getByText('2M')).toBeInTheDocument()
-    expect(within(tile(prefix, 'KV Cache')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(prefix, 'Prefix hit')).getByText('55')).toBeInTheDocument()
+    expect(within(now(prefix, 'Prefix queries')).getByText('2M')).toBeInTheDocument()
+    expect(within(now(prefix, 'KV cache')).getByText('not reported')).toBeInTheDocument()
     expect(within(prefix).queryByText('42')).not.toBeInTheDocument()
-    expect(within(prefix).queryByTestId('chart-series-KV Cache')).not.toBeInTheDocument()
-    expect(within(prefix).getByTestId('chart-series-Prefix Hit')).toBeInTheDocument()
+    expect(chart('Prefix only').queryByTestId('chart-series-KV cache')).not.toBeInTheDocument()
+    expect(chart('Prefix only').getByTestId('chart-series-Prefix hit')).toBeInTheDocument()
 
     const kv = region('KV only')
-    expect(within(tile(kv, 'KV Cache')).getByText('42')).toBeInTheDocument()
-    expect(within(tile(kv, 'Prefix Hit')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(kv, 'Prefix Queries')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(kv, 'KV cache')).getByText('42')).toBeInTheDocument()
+    expect(within(now(kv, 'Prefix hit')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(kv, 'Prefix queries')).getByText('not reported')).toBeInTheDocument()
     expect(within(kv).queryByText('55')).not.toBeInTheDocument()
-    expect(within(kv).queryByTestId('chart-series-Prefix Hit')).not.toBeInTheDocument()
-    expect(within(kv).getByTestId('chart-series-KV Cache')).toBeInTheDocument()
+    expect(chart('KV only').queryByTestId('chart-series-Prefix hit')).not.toBeInTheDocument()
+    expect(chart('KV only').getByTestId('chart-series-KV cache')).toBeInTheDocument()
   })
 
   it('changes nothing for an engine that declares every group', async () => {
@@ -1217,15 +1264,15 @@ describe('an engine that does not report a panel’s metric group', () => {
 
     expect(screen.queryByText(/does not report/)).not.toBeInTheDocument()
     expect(screen.queryByText('not reported')).not.toBeInTheDocument()
-    expect(within(region('Decode Throughput')).getByText('120.0')).toBeInTheDocument()
+    expect(within(region('Decode throughput')).getByText('120.0')).toBeInTheDocument()
     expect(within(region('Latency')).getByText('Queue')).toBeInTheDocument()
     expect(within(region('Latency')).getByText('6.5')).toBeInTheDocument()
     expect(within(region('Cache')).getByText('42')).toBeInTheDocument()
-    expect(within(region('SLO Goodput')).getByText('99.0')).toBeInTheDocument()
+    expect(within(region('SLO goodput')).getByText('99.0')).toBeInTheDocument()
     // Speculative decoding is reported, and this engine is not configured for
     // it — which the panel says exactly as it did before groups existed.
     expect(
-      within(region('Speculative Decoding')).getByText(
+      within(region('Speculative decoding')).getByText(
         'This engine is not using speculative decoding.',
       ),
     ).toBeInTheDocument()
@@ -1238,7 +1285,7 @@ describe('an engine that does not report a panel’s metric group', () => {
 describe('a tile whose metric group is not reported', () => {
   beforeEach(() => gridSubstitute.reset())
 
-  async function showEngine(engine: EngineSnapshot, panels: unknown[] = enginePanels()) {
+  async function showEngine(engine: EngineSnapshot, panels: readonly StoredPanel[] = enginePanels()) {
     const fetchMock = serveConfiguration({ document: storedDocument(panels) })
     render(<App />)
     await configurationSettles(fetchMock)
@@ -1246,26 +1293,26 @@ describe('a tile whose metric group is not reported', () => {
   }
 
   it('says which tiles an infernix-shaped engine does not report, and shows the rest', async () => {
-    await showEngine(declaring(ALPHA, INFERNIX_GROUPS))
+    await showEngine(declaring(ALPHA, INFERNIX_GROUPS), withCharts(enginePanels()))
 
     const latency = region('Latency')
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
-    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
-    expect(within(tile(latency, 'Queue')).getByText('12')).toBeInTheDocument()
-    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
-    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
-    expect(within(latency).getByTestId('chart-series-TTFT')).toBeInTheDocument()
-    expect(within(latency).getByTestId('chart-series-TPOT')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(now(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(now(latency, 'Queue')).getByText('12')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
+    expect(within(now(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+    expect(chart('Latency').getByTestId('chart-series-TTFT')).toBeInTheDocument()
+    expect(chart('Latency').getByTestId('chart-series-TPOT')).toBeInTheDocument()
 
     // Its decode counters give the per-request decode speed.
-    const decode = region('Decode Throughput')
-    expect(within(tile(decode, 'Per-Req Avg')).getByText('40.0')).toBeInTheDocument()
-    expect(within(decode).getByTestId('chart-series-Per-req')).toBeInTheDocument()
+    const decode = region('Decode throughput')
+    expect(within(now(decode, 'Per request')).getByText('40.0')).toBeInTheDocument()
+    expect(chart('Decode throughput').getByTestId('chart-series-Per request')).toBeInTheDocument()
 
     const requests = region('Requests')
-    expect(within(tile(requests, 'Active')).getByText('3')).toBeInTheDocument()
-    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(now(requests, 'Active')).getByText('3')).toBeInTheDocument()
+    expect(within(now(requests, 'Total')).getByText('900')).toBeInTheDocument()
 
     const cache = region('Cache')
     expect(within(cache).getByText('42')).toBeInTheDocument()
@@ -1278,79 +1325,83 @@ describe('a tile whose metric group is not reported', () => {
     // histogram behind them: no p99, buckets or goodput.
     const hibana = { ...declaring(ALPHA, HIBANA_GROUPS), engine_type: 'Hibana' as const }
     window.localStorage.setItem('spark-dashboard:latency-mode', 'p95')
-    await showEngine(hibana)
+    await showEngine(hibana, withCharts(enginePanels()))
 
     const latency = region('Latency')
-    expect(within(tile(latency, 'TTFT')).getByText('400')).toBeInTheDocument()
-    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-values', '400')
-    for (const name of ['E2E', 'Queue', 'ITL', 'TPOT', 'Batch']) {
-      expect(within(tile(latency, name)).getByText('not reported'), name).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT p95')).getByText('400')).toBeInTheDocument()
+    expect(chart('Latency').getByTestId('chart-series-TTFT p95')).toHaveAttribute('data-values', '400')
+    for (const name of ['E2E p95', 'Queue', 'ITL p95', 'TPOT p95', 'Batch']) {
+      expect(within(now(latency, name)).getByText('not reported'), name).toBeInTheDocument()
     }
 
     // Goodput is read off a histogram, and Hibana keeps none for any latency:
     // the whole panel says so, with no figure in it.
-    const goodput = region('SLO Goodput')
+    const goodput = region('SLO goodput')
     expect(
       within(goodput).getByText('Hibana localhost:8000 does not report SLO goodput.'),
     ).toBeInTheDocument()
-    expect(within(goodput).queryByRole('group', { name: /TTFT/ })).not.toBeInTheDocument()
+    expect(within(goodput).queryByRole('rowheader')).not.toBeInTheDocument()
 
     const requests = region('Requests')
-    expect(within(tile(requests, 'Active')).getByText('3')).toBeInTheDocument()
-    expect(within(tile(requests, 'Queued')).getByText('1')).toBeInTheDocument()
-    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(now(requests, 'Active')).getByText('3')).toBeInTheDocument()
+    expect(within(now(requests, 'Queued')).getByText('1')).toBeInTheDocument()
+    expect(within(now(requests, 'Total')).getByText('900')).toBeInTheDocument()
   })
 
   it.each(['p99', 'avg'] as const)(
     'says a Hibana-shaped engine does not report its TTFT %s, rather than show another statistic',
     async (mode) => {
       window.localStorage.setItem('spark-dashboard:latency-mode', mode)
-      await showEngine({ ...declaring(ALPHA, HIBANA_GROUPS), engine_type: 'Hibana' })
+      await showEngine({ ...declaring(ALPHA, HIBANA_GROUPS), engine_type: 'Hibana' }, withCharts(enginePanels()))
 
-      const latency = region('Latency')
-      expect(within(tile(latency, 'TTFT')).getByText('not reported')).toBeInTheDocument()
-      expect(within(latency).queryByTestId('chart-series-TTFT')).not.toBeInTheDocument()
+      // Nothing else of the panel is reported either, so it says so once.
+      const missing = mode === 'avg' ? 'TTFT mean' : 'TTFT p99'
+      expect(
+        within(region('Latency')).getByText(new RegExp(`does not report ${missing}, `)),
+      ).toBeInTheDocument()
+      expect(within(region('Latency')).queryByText('400')).not.toBeInTheDocument()
+      expect(chart('Latency').queryByTestId('chart')).not.toBeInTheDocument()
     },
   )
 
   it('says which tiles an SGLang-shaped engine does not report, and shows the rest', async () => {
-    await showEngine(declaring(ALPHA, SGLANG_GROUPS))
+    await showEngine(declaring(ALPHA, SGLANG_GROUPS), withCharts(enginePanels()))
 
     const latency = region('Latency')
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
-    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
-    expect(within(tile(latency, 'ITL')).getByText('9')).toBeInTheDocument()
-    expect(within(tile(latency, 'Queue')).getByText('12')).toBeInTheDocument()
-    expect(within(tile(latency, 'TPOT')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(now(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('9')).toBeInTheDocument()
+    expect(within(now(latency, 'Queue')).getByText('12')).toBeInTheDocument()
+    expect(within(now(latency, 'TPOT')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
     // No TPOT line, while the reported latencies keep theirs.
-    expect(within(latency).queryByTestId('chart-series-TPOT')).not.toBeInTheDocument()
-    expect(within(latency).getByTestId('chart-series-TTFT')).toBeInTheDocument()
+    expect(chart('Latency').queryByTestId('chart-series-TPOT')).not.toBeInTheDocument()
+    expect(chart('Latency').getByTestId('chart-series-TTFT')).toBeInTheDocument()
 
     // Per-request decode throughput is derived from TPOT; prefill's from TTFT.
-    const decode = region('Decode Throughput')
-    expect(within(tile(decode, 'Live')).getByText('120.0')).toBeInTheDocument()
-    expect(within(tile(decode, 'Avg')).getByText('100.0')).toBeInTheDocument()
-    expect(within(tile(decode, 'Per-Req Avg')).getByText('not reported')).toBeInTheDocument()
-    expect(within(decode).queryByTestId('chart-series-Per-req')).not.toBeInTheDocument()
-    expect(within(decode).getByTestId('chart-series-Live')).toBeInTheDocument()
-    const prefill = region('Prefill Throughput')
-    expect(within(tile(prefill, 'Per-Req Avg')).getByText('800.0')).toBeInTheDocument()
-    expect(within(prefill).getByTestId('chart-series-Per-req')).toBeInTheDocument()
+    const decode = region('Decode throughput')
+    expect(within(now(decode, 'Live')).getByText('120.0')).toBeInTheDocument()
+    expect(within(now(decode, 'Avg')).getByText('100.0')).toBeInTheDocument()
+    expect(within(now(decode, 'Per request')).getByText('not reported')).toBeInTheDocument()
+    expect(chart('Decode throughput').queryByTestId('chart-series-Per request')).not.toBeInTheDocument()
+    expect(chart('Decode throughput').getByTestId('chart-series-Live')).toBeInTheDocument()
+    const prefill = region('Prefill throughput')
+    expect(within(now(prefill, 'Per request')).getByText('800.0')).toBeInTheDocument()
+    expect(chart('Prefill throughput').getByTestId('chart-series-Per request')).toBeInTheDocument()
 
     const requests = region('Requests')
-    expect(within(tile(requests, 'Active')).getByText('3')).toBeInTheDocument()
-    expect(within(tile(requests, 'Queued')).getByText('1')).toBeInTheDocument()
-    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
-    expect(within(tile(requests, 'Swapped')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(requests, 'Preempt')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(requests, 'Active')).getByText('3')).toBeInTheDocument()
+    expect(within(now(requests, 'Queued')).getByText('1')).toBeInTheDocument()
+    expect(within(now(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(now(requests, 'Swapped')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(requests, 'Preempted')).getByText('not reported')).toBeInTheDocument()
 
-    const goodput = region('SLO Goodput')
-    expect(within(tile(goodput, 'TTFT ≤ 500ms')).getByText('99.0')).toBeInTheDocument()
-    expect(within(tile(goodput, 'ITL ≤ 50ms')).getByText('98.0')).toBeInTheDocument()
-    expect(within(tile(goodput, 'E2E ≤ 5s')).getByText('97.0')).toBeInTheDocument()
-    expect(within(tile(goodput, 'Combined')).getByText('97.0')).toBeInTheDocument()
-    expect(within(tile(goodput, 'TPOT ≤ 50ms')).getByText('not reported')).toBeInTheDocument()
+    const goodput = region('SLO goodput')
+    expect(within(now(goodput, 'TTFT ≤ 500 ms')).getByText('99.0')).toBeInTheDocument()
+    expect(within(now(goodput, 'ITL ≤ 50 ms')).getByText('98.0')).toBeInTheDocument()
+    expect(within(now(goodput, 'E2E ≤ 5 s')).getByText('97.0')).toBeInTheDocument()
+    expect(within(now(goodput, 'Combined')).getByText('97.0')).toBeInTheDocument()
+    expect(within(now(goodput, 'TPOT ≤ 50 ms')).getByText('not reported')).toBeInTheDocument()
 
     const cache = region('Cache')
     expect(within(cache).getByText('42')).toBeInTheDocument()
@@ -1377,26 +1428,26 @@ describe('a tile whose metric group is not reported', () => {
     // Its TTFT runs from the request's arrival, queue included: no queue time
     // of its own, and no inter-token latency or batch size.
     const latency = region('Latency')
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
-    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
-    expect(within(tile(latency, 'Queue')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
-    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(now(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(now(latency, 'Queue')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
+    expect(within(now(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
 
     const requests = region('Requests')
-    expect(within(tile(requests, 'Active')).getByText('of 8 slots')).toBeInTheDocument()
-    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
-    expect(within(tile(requests, 'Preempt')).getByText('not reported')).toBeInTheDocument()
+    expect(within(row(requests, 'Active')).getByText('of 8 slots')).toBeInTheDocument()
+    expect(within(now(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(now(requests, 'Preempted')).getByText('not reported')).toBeInTheDocument()
 
     const cache = region('Cache')
-    expect(within(tile(cache, 'KV Cache')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(cache, 'Prefix Hit')).getByText('55')).toBeInTheDocument()
+    expect(within(now(cache, 'KV cache')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(cache, 'Prefix hit')).getByText('55')).toBeInTheDocument()
 
     const experts = region('Experts')
-    expect(within(tile(experts, 'On GPU')).getByText('of 10240 experts')).toBeInTheDocument()
-    expect(within(tile(experts, 'GPU Cache')).getByText('16.9')).toBeInTheDocument()
-    expect(within(tile(experts, 'Host RAM')).getByText('17.5')).toBeInTheDocument()
+    expect(within(row(experts, 'On GPU')).getByText('of 10,240')).toBeInTheDocument()
+    expect(within(now(experts, 'GPU cache')).getByText('16.9')).toBeInTheDocument()
+    expect(within(now(experts, 'Host RAM')).getByText('17.5')).toBeInTheDocument()
   })
 
   it('says how many of a Basalt engine\'s requests its latencies cover, once some are left out', async () => {
@@ -1412,8 +1463,8 @@ describe('a tile whose metric group is not reported', () => {
 
     // Two raw completions: counted, and in no latency histogram.
     receive(makeSnapshot(2000, [basalt(7, 5)]))
-    for (const panel of ['Latency', 'SLO Goodput']) {
-      expect(within(region(panel)).getByText('5 of 7 timed')).toBeInTheDocument()
+    for (const panel of ['Latency', 'SLO goodput']) {
+      expect(within(region(panel)).getByText(/^5 of 7 timed, /)).toBeInTheDocument()
     }
   })
 
@@ -1425,25 +1476,25 @@ describe('a tile whose metric group is not reported', () => {
     await showEngine(trtllm)
 
     const latency = region('Latency')
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
-    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
-    expect(within(tile(latency, 'Queue')).getByText('12')).toBeInTheDocument()
-    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
-    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(now(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(now(latency, 'Queue')).getByText('12')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
+    expect(within(now(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
 
     // 1.3 refreshes its iteration gauges only as a request finishes: no
     // requests in flight, queued or KV cache, and no slots without them.
     const requests = region('Requests')
-    expect(within(tile(requests, 'Active')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(requests, 'Active')).queryByText(/slots/)).not.toBeInTheDocument()
-    expect(within(tile(requests, 'Queued')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
-    expect(within(tile(requests, 'Preempt')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(requests, 'Active')).getByText('not reported')).toBeInTheDocument()
+    expect(within(row(requests, 'Active')).queryByText(/slots/)).not.toBeInTheDocument()
+    expect(within(now(requests, 'Queued')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(now(requests, 'Preempted')).getByText('not reported')).toBeInTheDocument()
 
     const cache = region('Cache')
-    expect(within(tile(cache, 'KV Cache')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(cache, 'Prefix Hit')).getByText('55')).toBeInTheDocument()
+    expect(within(now(cache, 'KV cache')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(cache, 'Prefix hit')).getByText('55')).toBeInTheDocument()
   })
 
   it('shows a TensorRT-LLM 1.4 engine its requests in flight against its slots, and its KV cache', async () => {
@@ -1454,13 +1505,13 @@ describe('a tile whose metric group is not reported', () => {
     await showEngine(trtllm)
 
     const requests = region('Requests')
-    expect(within(tile(requests, 'Active')).getByText('of 8 slots')).toBeInTheDocument()
-    expect(within(tile(requests, 'Queued')).queryByText('not reported')).not.toBeInTheDocument()
-    expect(within(tile(requests, 'Preempt')).getByText('not reported')).toBeInTheDocument()
+    expect(within(row(requests, 'Active')).getByText('of 8 slots')).toBeInTheDocument()
+    expect(within(now(requests, 'Queued')).queryByText('not reported')).not.toBeInTheDocument()
+    expect(within(now(requests, 'Preempted')).getByText('not reported')).toBeInTheDocument()
 
     const cache = region('Cache')
-    expect(within(tile(cache, 'KV Cache')).queryByText('not reported')).not.toBeInTheDocument()
-    expect(within(tile(cache, 'KV Cache')).getByText('42')).toBeInTheDocument()
+    expect(within(now(cache, 'KV cache')).queryByText('not reported')).not.toBeInTheDocument()
+    expect(within(now(cache, 'KV cache')).getByText('42')).toBeInTheDocument()
   })
 
   it('says which tiles a TensorFold engine does not report, and shows the rest', async () => {
@@ -1473,23 +1524,23 @@ describe('a tile whose metric group is not reported', () => {
     // No queue time without the phase metrics; no inter-token histogram but
     // TPOT's, and no batch size.
     const latency = region('Latency')
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
-    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
-    expect(within(tile(latency, 'Queue')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
-    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(now(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(now(latency, 'Queue')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
+    expect(within(now(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
 
     // Its lanes are its request slots, and it counts preemptions.
     const requests = region('Requests')
-    expect(within(tile(requests, 'Active')).getByText('of 4 slots')).toBeInTheDocument()
-    expect(within(tile(requests, 'Queued')).getByText('1')).toBeInTheDocument()
-    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
-    expect(within(tile(requests, 'Preempt')).getByText('5')).toBeInTheDocument()
+    expect(within(row(requests, 'Active')).getByText('of 4 slots')).toBeInTheDocument()
+    expect(within(now(requests, 'Queued')).getByText('1')).toBeInTheDocument()
+    expect(within(now(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(now(requests, 'Preempted')).getByText('5')).toBeInTheDocument()
 
     const cache = region('Cache')
-    expect(within(tile(cache, 'KV Cache')).getByText('42')).toBeInTheDocument()
-    expect(within(tile(cache, 'Prefix Hit')).getByText('55')).toBeInTheDocument()
+    expect(within(now(cache, 'KV cache')).getByText('42')).toBeInTheDocument()
+    expect(within(now(cache, 'Prefix hit')).getByText('55')).toBeInTheDocument()
   })
 
   it('shows a TensorFold engine started with phase metrics its queue time', async () => {
@@ -1500,8 +1551,8 @@ describe('a tile whose metric group is not reported', () => {
     await showEngine(tensorfold)
 
     const latency = region('Latency')
-    expect(within(tile(latency, 'Queue')).getByText('12')).toBeInTheDocument()
-    expect(within(tile(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'Queue')).getByText('12')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('not reported')).toBeInTheDocument()
   })
 
   it('says which tiles a DGPP engine does not report, and shows the rest', async () => {
@@ -1512,22 +1563,22 @@ describe('a tile whose metric group is not reported', () => {
     await showEngine(dgpp)
 
     const latency = region('Latency')
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
-    expect(within(tile(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
-    expect(within(tile(latency, 'Queue')).getByText('12')).toBeInTheDocument()
-    expect(within(tile(latency, 'ITL')).getByText('9')).toBeInTheDocument()
-    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
-    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(now(latency, 'E2E')).getByText('4.20')).toBeInTheDocument()
+    expect(within(now(latency, 'Queue')).getByText('12')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('9')).toBeInTheDocument()
+    expect(within(now(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
+    expect(within(now(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
 
     const requests = region('Requests')
-    expect(within(tile(requests, 'Active')).getByText('of 8 slots')).toBeInTheDocument()
-    expect(within(tile(requests, 'Queued')).getByText('1')).toBeInTheDocument()
-    expect(within(tile(requests, 'Total')).getByText('900')).toBeInTheDocument()
-    expect(within(tile(requests, 'Preempt')).getByText('not reported')).toBeInTheDocument()
+    expect(within(row(requests, 'Active')).getByText('of 8 slots')).toBeInTheDocument()
+    expect(within(now(requests, 'Queued')).getByText('1')).toBeInTheDocument()
+    expect(within(now(requests, 'Total')).getByText('900')).toBeInTheDocument()
+    expect(within(now(requests, 'Preempted')).getByText('not reported')).toBeInTheDocument()
 
     const cache = region('Cache')
-    expect(within(tile(cache, 'KV Cache')).getByText('42')).toBeInTheDocument()
-    expect(within(tile(cache, 'Prefix Hit')).getByText('55')).toBeInTheDocument()
+    expect(within(now(cache, 'KV cache')).getByText('42')).toBeInTheDocument()
+    expect(within(now(cache, 'Prefix hit')).getByText('55')).toBeInTheDocument()
   })
 
   it('marks prefix cache not reported for DGPP launched with --no-prefix-cache', async () => {
@@ -1538,8 +1589,8 @@ describe('a tile whose metric group is not reported', () => {
     await showEngine(dgpp)
 
     const cache = region('Cache')
-    expect(within(tile(cache, 'KV Cache')).getByText('42')).toBeInTheDocument()
-    expect(within(tile(cache, 'Prefix Hit')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(cache, 'KV cache')).getByText('42')).toBeInTheDocument()
+    expect(within(now(cache, 'Prefix hit')).getByText('not reported')).toBeInTheDocument()
   })
 
   // Its latency mean is a mean in every mode: plain under the "avg" the header
@@ -1550,36 +1601,38 @@ describe('a tile whose metric group is not reported', () => {
     ['p95', 'ITL mean'],
   ])('shows a llama.cpp-shaped engine’s ITL mean in %s, and says the rest is not reported', async (mode, itlLabel) => {
     window.localStorage.setItem('spark-dashboard:latency-mode', mode)
-    await showEngine(llamaCpp())
+    await showEngine(llamaCpp(), withCharts(enginePanels()))
 
     const latency = region('Latency')
-    expect(within(tile(latency, itlLabel)).getByText('9')).toBeInTheDocument()
-    for (const name of ['TTFT', 'E2E', 'TPOT', 'Queue', 'Batch']) {
-      expect(within(tile(latency, name)).getByText('not reported'), name).toBeInTheDocument()
+    expect(within(now(latency, itlLabel)).getByText('9')).toBeInTheDocument()
+    const statistic = mode === 'avg' ? '' : ` ${mode}`
+    const latencies = ['TTFT', 'E2E', 'TPOT'].map((name) => name + statistic)
+    for (const name of [...latencies, 'Queue', 'Batch']) {
+      expect(within(now(latency, name)).getByText('not reported'), name).toBeInTheDocument()
     }
-    expect(within(latency).getByTestId(`chart-series-${itlLabel}`)).toBeInTheDocument()
-    expect(within(latency).queryByTestId('chart-series-TTFT')).not.toBeInTheDocument()
+    expect(chart('Latency').getByTestId(`chart-series-${itlLabel}`)).toBeInTheDocument()
+    expect(chart('Latency').queryByTestId('chart-series-TTFT')).not.toBeInTheDocument()
 
     const requests = region('Requests')
-    expect(within(tile(requests, 'Active')).getByText('3')).toBeInTheDocument()
-    expect(within(tile(requests, 'Queued')).getByText('1')).toBeInTheDocument()
-    for (const name of ['Total', 'Swapped', 'Preempt']) {
-      expect(within(tile(requests, name)).getByText('not reported'), name).toBeInTheDocument()
+    expect(within(now(requests, 'Active')).getByText('3')).toBeInTheDocument()
+    expect(within(now(requests, 'Queued')).getByText('1')).toBeInTheDocument()
+    for (const name of ['Total', 'Swapped', 'Preempted']) {
+      expect(within(now(requests, name)).getByText('not reported'), name).toBeInTheDocument()
     }
-    expect(within(requests).queryByTestId('chart-series-Total')).not.toBeInTheDocument()
+    expect(chart('Requests').queryByTestId('chart-series-Total')).not.toBeInTheDocument()
 
     for (const [title, live] of [
-      ['Prefill Throughput', '3000.0'],
-      ['Decode Throughput', '120.0'],
+      ['Prefill throughput', '3,000'],
+      ['Decode throughput', '120.0'],
     ]) {
       const throughput = region(title)
-      expect(within(tile(throughput, 'Live')).getByText(live), title).toBeInTheDocument()
-      expect(within(tile(throughput, 'Avg')).queryByText('not reported'), title).toBeNull()
-      expect(within(tile(throughput, 'Per-Req Avg')).getByText('not reported'), title).toBeInTheDocument()
+      expect(within(now(throughput, 'Live')).getByText(live), title).toBeInTheDocument()
+      expect(within(now(throughput, 'Avg')).queryByText('not reported'), title).toBeNull()
+      expect(within(now(throughput, 'Per request')).getByText('not reported'), title).toBeInTheDocument()
     }
 
     expect(
-      within(region('SLO Goodput')).getByText(
+      within(region('SLO goodput')).getByText(
         'llama.cpp localhost:8000 does not report latency percentiles.',
       ),
     ).toBeInTheDocument()
@@ -1591,7 +1644,7 @@ describe('a tile whose metric group is not reported', () => {
 
     // Speculative decoding is the one group beyond throughput, requests and ITL
     // it reports: its own counters, shown as they are.
-    const spec = region('Speculative Decoding')
+    const spec = region('Speculative decoding')
     expect(within(spec).getByText('75')).toBeInTheDocument()
     expect(within(spec).getByText('300K')).toBeInTheDocument()
     expect(within(spec).queryByText(/does not report/)).not.toBeInTheDocument()
@@ -1601,7 +1654,7 @@ describe('a tile whose metric group is not reported', () => {
     for (const stand of ['210', '4.20', '900', '400']) {
       expect(screen.queryByText(stand), stand).not.toBeInTheDocument()
     }
-    expect(within(latency).queryByTestId('chart-series-E2E')).not.toBeInTheDocument()
+    expect(chart('Latency').queryByTestId('chart-series-E2E')).not.toBeInTheDocument()
   })
 
   it('keeps the same tiles in the same slots whichever engine the panel shows', async () => {
@@ -1616,8 +1669,8 @@ describe('a tile whose metric group is not reported', () => {
 
     const tiles = (title: string) =>
       within(region(title))
-        .getAllByRole('group')
-        .map((group) => group.getAttribute('aria-label'))
+        .getAllByRole('rowheader')
+        .map((header) => header.textContent)
     const shown: Record<string, Array<string | null>>[] = []
     for (const [ts, engine] of [
       [1000, makeEngine(ALPHA)],
@@ -1627,12 +1680,12 @@ describe('a tile whose metric group is not reported', () => {
       receive(makeSnapshot(ts, [engine]))
       shown.push(
         Object.fromEntries(
-          ['Latency', 'Prefill Throughput', 'Decode Throughput'].map((title) => [title, tiles(title)]),
+          ['Latency', 'Prefill throughput', 'Decode throughput'].map((title) => [title, tiles(title)]),
         ),
       )
     }
 
-    expect(shown[0].Latency).toEqual(['TTFT', 'E2E', 'Queue', 'ITL', 'TPOT', 'Batch'])
+    expect(shown[0].Latency).toEqual(['TTFT', 'Queue', 'ITL', 'TPOT', 'E2E', 'Batch'])
     expect(shown[1]).toEqual(shown[0])
     expect(shown[2]).toEqual(shown[0])
   })
@@ -1646,9 +1699,9 @@ describe('a tile whose metric group is not reported', () => {
     // TTFT, E2E, Queue, TPOT, Batch; Total, Swapped, Preempt; two Per-Req.
     expect(notReported).toHaveLength(10)
     for (const text of notReported) {
-      const group = text.closest('[role="group"]') as HTMLElement
-      expect(group, group.getAttribute('aria-label') ?? '').not.toHaveTextContent('--')
-      expect(within(group).queryByText('0')).not.toBeInTheDocument()
+      const figures = text.closest('tr')!
+      expect(figures).not.toHaveTextContent('--')
+      expect(within(figures).queryByText('0')).not.toBeInTheDocument()
     }
   })
 
@@ -1659,15 +1712,15 @@ describe('a tile whose metric group is not reported', () => {
       makeEngine(ALPHA, { metric_groups: ['Throughput', 'TtftMean', 'ActiveRequests'] }),
     )
 
-    const tpot = tile(region('Latency'), 'TPOT')
+    const tpot = now(region('Latency'), 'TPOT')
     expect(within(tpot).getByText('not reported')).toBeInTheDocument()
     expect(within(tpot).queryByText('8')).not.toBeInTheDocument()
-    const perRequest = tile(region('Decode Throughput'), 'Per-Req Avg')
+    const perRequest = now(region('Decode throughput'), 'Per request')
     expect(within(perRequest).getByText('not reported')).toBeInTheDocument()
     expect(within(perRequest).queryByText('40.0')).not.toBeInTheDocument()
     // Not hidden as a reported zero would be: the engine has no such counter.
-    expect(within(tile(region('Requests'), 'Preempt')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(region('Requests'), 'Swapped')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(region('Requests'), 'Preempted')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(region('Requests'), 'Swapped')).getByText('not reported')).toBeInTheDocument()
   })
 
   it('still dashes a figure of a reported group that has no value yet', async () => {
@@ -1677,38 +1730,38 @@ describe('a tile whose metric group is not reported', () => {
     await showEngine(declaring(ALPHA, SGLANG_GROUPS, { itl_percentiles: null }))
 
     const latency = region('Latency')
-    const itl = tile(latency, 'ITL')
+    const itl = now(latency, 'ITL p95')
     expect(within(itl).getByText('--')).toBeInTheDocument()
     expect(within(itl).queryByText('not reported')).not.toBeInTheDocument()
-    expect(within(tile(latency, 'TPOT')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TPOT p95')).getByText('not reported')).toBeInTheDocument()
   })
 
   it('applies the latency mode to each latency on its own', async () => {
     // Percentiles for TTFT, only a mean for ITL, nothing for E2E or TPOT.
     window.localStorage.setItem('spark-dashboard:latency-mode', 'p95')
-    await showEngine(declaring(ALPHA, ['TtftPercentiles', 'TtftMean', 'ItlMean']))
+    await showEngine(declaring(ALPHA, ['TtftPercentiles', 'TtftMean', 'ItlMean']), withCharts(enginePanels()))
 
     const latency = region('Latency')
-    expect(within(tile(latency, 'TTFT')).getByText('400')).toBeInTheDocument()
-    expect(within(tile(latency, 'ITL mean')).getByText('9')).toBeInTheDocument()
-    expect(within(tile(latency, 'E2E')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'TPOT')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT p95')).getByText('400')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL mean')).getByText('9')).toBeInTheDocument()
+    expect(within(now(latency, 'E2E p95')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TPOT p95')).getByText('not reported')).toBeInTheDocument()
     expect(within(latency).queryByText('TTFT mean')).not.toBeInTheDocument()
     // Each line is drawn in the statistic its tile shows, under the same label.
-    expect(within(latency).getByTestId('chart-series-TTFT')).toHaveAttribute('data-values', '400')
-    expect(within(latency).getByTestId('chart-series-ITL mean')).toHaveAttribute('data-values', '9')
-    expect(within(latency).queryByTestId('chart-series-TPOT')).not.toBeInTheDocument()
+    expect(chart('Latency').getByTestId('chart-series-TTFT p95')).toHaveAttribute('data-values', '400')
+    expect(chart('Latency').getByTestId('chart-series-ITL mean')).toHaveAttribute('data-values', '9')
+    expect(chart('Latency').queryByTestId('chart-series-TPOT')).not.toBeInTheDocument()
   })
 
   it('decides SLO goodput for each latency on its own', async () => {
     await showEngine(declaring(ALPHA, ['TtftPercentiles', 'TtftTail']))
 
-    const goodput = region('SLO Goodput')
-    expect(within(tile(goodput, 'TTFT ≤ 500ms')).getByText('99.0')).toBeInTheDocument()
+    const goodput = region('SLO goodput')
+    expect(within(now(goodput, 'TTFT ≤ 500 ms')).getByText('99.0')).toBeInTheDocument()
     // The combined figure is the worst of the latencies that are reported.
-    expect(within(tile(goodput, 'Combined')).getByText('99.0')).toBeInTheDocument()
-    for (const name of ['ITL ≤ 50ms', 'E2E ≤ 5s', 'TPOT ≤ 50ms']) {
-      expect(within(tile(goodput, name)).getByText('not reported'), name).toBeInTheDocument()
+    expect(within(now(goodput, 'Combined')).getByText('99.0')).toBeInTheDocument()
+    for (const name of ['ITL ≤ 50 ms', 'E2E ≤ 5 s', 'TPOT ≤ 50 ms']) {
+      expect(within(now(goodput, name)).getByText('not reported'), name).toBeInTheDocument()
     }
   })
 
@@ -1717,9 +1770,9 @@ describe('a tile whose metric group is not reported', () => {
     // so without those three it would be a dash that never fills.
     await showEngine(declaring(ALPHA, ['TpotPercentiles']))
 
-    const goodput = region('SLO Goodput')
-    expect(within(tile(goodput, 'TPOT ≤ 50ms')).getByText('96.0')).toBeInTheDocument()
-    const combined = tile(goodput, 'Combined')
+    const goodput = region('SLO goodput')
+    expect(within(now(goodput, 'TPOT ≤ 50 ms')).getByText('96.0')).toBeInTheDocument()
+    const combined = now(goodput, 'Combined')
     expect(within(combined).getByText('not reported')).toBeInTheDocument()
     expect(combined).not.toHaveTextContent('--')
   })
@@ -1730,14 +1783,6 @@ describe('a tile whose metric group is not reported', () => {
 // off, is left out rather than entering as a zero — and the panel says how many
 // engines its figures cover whenever that is not all of them.
 describe('all models on engines that report different groups', () => {
-  /** A stored page of these panels, configured to show all models combined. */
-  function allModelsDocument(panels: unknown[]): string {
-    return JSON.stringify({
-      version: DASHBOARD_SCHEMA_VERSION,
-      pages: [{ id: 'engines', name: 'Engines', source: { kind: 'all' }, panels }],
-    })
-  }
-
   const decodePanel = {
     id: 'decode',
     type: 'engine-decode-throughput',
@@ -1747,8 +1792,10 @@ describe('all models on engines that report different groups', () => {
   /** Every group but the one named — what an engine without it declares. */
   const allGroupsBut = (group: MetricGroup) => METRIC_GROUPS.filter((g) => g !== group)
 
-  async function showAllModels(panels: unknown[], engines: EngineSnapshot[]) {
-    const fetchMock = serveConfiguration({ document: allModelsDocument(panels) })
+  async function showAllModels(panels: readonly StoredPanel[], engines: EngineSnapshot[]) {
+    const fetchMock = serveConfiguration({
+      document: storedDocument(panels, { source: { kind: 'all' } }),
+    })
     render(<App />)
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, engines))
@@ -1764,16 +1811,16 @@ describe('all models on engines that report different groups', () => {
       ],
     )
 
-    const decode = region('Decode Throughput')
+    const decode = region('Decode throughput')
     expect(within(decode).getByText('120.0')).toBeInTheDocument()
     expect(within(decode).queryByText('760.0')).not.toBeInTheDocument()
-    // Still the aggregate's own name, and still every engine serving…
-    expect(within(decode).getByText('All models')).toBeInTheDocument()
-    expect(within(decode).getByText('2 of 2 serving')).toBeInTheDocument()
-    // …with how many of them the figures actually cover beside it.
-    expect(within(decode).getByText('1 of 2 engines')).toBeInTheDocument()
+    // Still the aggregate's own name, and still every engine serving, with how
+    // many of them the figures actually cover beside it.
     expect(
-      within(decode).getByTitle('All models — 2 of 2 serving — 1 of 2 engines'),
+      within(decode).getByText('All models, 2 of 2 serving, 1 of 2 reporting'),
+    ).toBeInTheDocument()
+    expect(
+      within(decode).getByTitle('All models. 2 of 2 serving. 1 of 2 reporting'),
     ).toBeInTheDocument()
   })
 
@@ -1783,10 +1830,9 @@ describe('all models on engines that report different groups', () => {
       [makeEngine(ALPHA), makeEngine(BETA, { metrics_off: '--enable-metrics', metrics: null })],
     )
 
-    const decode = region('Decode Throughput')
+    const decode = region('Decode throughput')
     expect(within(decode).getByText('120.0')).toBeInTheDocument()
-    expect(within(decode).getByText('2 of 2 serving')).toBeInTheDocument()
-    expect(within(decode).getByText('1 of 2 engines')).toBeInTheDocument()
+    expect(within(decode).getByText('All models, 2 of 2 serving, 1 of 2 reporting')).toBeInTheDocument()
   })
 
   it('leaves out an engine whose metrics endpoint refuses the key', async () => {
@@ -1795,10 +1841,9 @@ describe('all models on engines that report different groups', () => {
       [makeEngine(ALPHA), makeEngine(BETA, { metrics_error: 'AuthRequired', metrics: null })],
     )
 
-    const decode = region('Decode Throughput')
+    const decode = region('Decode throughput')
     expect(within(decode).getByText('120.0')).toBeInTheDocument()
-    expect(within(decode).getByText('2 of 2 serving')).toBeInTheDocument()
-    expect(within(decode).getByText('1 of 2 engines')).toBeInTheDocument()
+    expect(within(decode).getByText('All models, 2 of 2 serving, 1 of 2 reporting')).toBeInTheDocument()
   })
 
   it('reads exactly as before when every engine reports every group', async () => {
@@ -1807,15 +1852,15 @@ describe('all models on engines that report different groups', () => {
       makeEngine(BETA, { metric_groups: [...METRIC_GROUPS] }, { tokens_per_sec: 640 }),
     ])
 
-    const decode = region('Decode Throughput')
+    const decode = region('Decode throughput')
     expect(within(decode).getByText('760.0')).toBeInTheDocument()
-    expect(within(decode).getByText('2 of 2 serving')).toBeInTheDocument()
-    expect(within(decode).getByTitle('All models — 2 of 2 serving')).toBeInTheDocument()
+    expect(within(decode).getByText('All models, 2 of 2 serving')).toBeInTheDocument()
+    expect(within(decode).getByTitle('All models. 2 of 2 serving')).toBeInTheDocument()
     // No panel on the page counts its engines when it covers all of them.
-    expect(screen.queryByText(/of \d+ engines/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/of \d+ reporting/)).not.toBeInTheDocument()
     expect(screen.queryByText(/No running engine reports/)).not.toBeInTheDocument()
     expect(
-      within(region('Speculative Decoding')).getByText('No model is using speculative decoding.'),
+      within(region('Speculative decoding')).getByText('No model is using speculative decoding.'),
     ).toBeInTheDocument()
   })
 
@@ -1831,7 +1876,7 @@ describe('all models on engines that report different groups', () => {
       'engine-cache': 'No running engine reports KV cache or prefix cache.',
       'engine-spec-decode': 'No running engine reports speculative decoding.',
     }
-    const panels = enginePanels() as Array<{ type: PanelType }>
+    const panels = enginePanels() as Array<StoredPanel & { type: PanelType }>
     // Every engine metric panel type, so one added later is held to this too.
     expect(panels.map((p) => p.type).sort()).toEqual(Object.keys(NOT_REPORTED_BY_ANY).sort())
 
@@ -1856,7 +1901,7 @@ describe('all models on engines that report different groups', () => {
     )
 
     expect(
-      within(region('SLO Goodput')).getByText('No running engine reports SLO goodput.'),
+      within(region('SLO goodput')).getByText('No running engine reports SLO goodput.'),
     ).toBeInTheDocument()
   })
 
@@ -1880,7 +1925,7 @@ describe('all models on engines that report different groups', () => {
     expect(within(cache).queryByText('35')).not.toBeInTheDocument()
     expect(within(cache).queryByText('4M')).not.toBeInTheDocument()
     // Each figure covers one engine of two, so the count is said once.
-    expect(within(cache).getByText('1 of 2 engines')).toBeInTheDocument()
+    expect(within(cache).getByText(/, 1 of 2 reporting$/)).toBeInTheDocument()
   })
 
   it('weights latency only by the engines that report requests', async () => {
@@ -1895,7 +1940,7 @@ describe('all models on engines that report different groups', () => {
 
     const latency = region('Latency')
     expect(within(latency).getByText('210')).toBeInTheDocument()
-    expect(within(latency).getByText('1 of 2 engines')).toBeInTheDocument()
+    expect(within(latency).getByText(/, 1 of 2 reporting$/)).toBeInTheDocument()
   })
 
   it('combines TPOT from the engines that report it, and says how many that is', async () => {
@@ -1906,8 +1951,8 @@ describe('all models on engines that report different groups', () => {
 
     const latency = region('Latency')
     // vLLM's TPOT alone: the SGLang-shaped engine has none to enter.
-    expect(within(tile(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(now(latency, 'TPOT')).getByText('8')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
     expect(within(latency).getByText(/TPOT mean 1 of 2/)).toBeInTheDocument()
     expect(within(latency).queryByText('not reported')).not.toBeInTheDocument()
   })
@@ -1931,12 +1976,12 @@ describe('all models on engines that report different groups', () => {
 
     const latency = region('Latency')
     // (9·500 000 + 29·1 500 000) / 2 000 000 — not vLLM's 9 alone.
-    expect(within(tile(latency, 'ITL')).getByText('24')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('24')).toBeInTheDocument()
     // TTFT is request-weighted, and llama.cpp has no requests to weigh in with.
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
     expect(within(latency).getByText(/ITL mean 2 of 2/)).toBeInTheDocument()
     expect(within(latency).getByText(/TTFT mean 1 of 2/)).toBeInTheDocument()
-    expect(within(latency).queryByText('1 of 2 engines')).not.toBeInTheDocument()
+    expect(within(latency).queryByText(/, 1 of 2 reporting$/)).not.toBeInTheDocument()
   })
 
   // TTFT's tail is counted as its percentiles wherever it covers the same
@@ -1948,26 +1993,26 @@ describe('all models on engines that report different groups', () => {
       { ...declaring(BETA, LLAMA_CPP_GROUPS), engine_type: 'LlamaCpp' as const },
       'TTFT mean 1 of 2, TTFT percentiles 1 of 2, E2E mean 1 of 2, E2E percentiles 1 of 2, ' +
         'ITL mean 2 of 2, ITL percentiles 1 of 2, TPOT mean 1 of 2, TPOT percentiles 1 of 2, ' +
-        'queue time 1 of 2 engines',
-      '1 of 2 engines',
+        'queue time 1 of 2 reporting',
+      '1 of 2 reporting',
     ],
     [
       'SGLang',
       { ...declaring(BETA, SGLANG_GROUPS), engine_type: 'Sglang' as const },
       'TTFT mean 2 of 2, TTFT percentiles 2 of 2, E2E mean 2 of 2, E2E percentiles 2 of 2, ' +
         'ITL mean 2 of 2, ITL percentiles 2 of 2, TPOT mean 1 of 2, TPOT percentiles 1 of 2, ' +
-        'queue time 2 of 2 engines',
+        'queue time 2 of 2 reporting',
       'TTFT percentiles 2 of 2, E2E percentiles 2 of 2, ITL percentiles 2 of 2, ' +
-        'TPOT percentiles 1 of 2 engines',
+        'TPOT percentiles 1 of 2 reporting',
     ],
     [
       'infernix',
       { ...declaring(BETA, INFERNIX_GROUPS), engine_type: 'Infernix' as const },
       'TTFT mean 2 of 2, TTFT percentiles 2 of 2, E2E mean 2 of 2, E2E percentiles 2 of 2, ' +
         'ITL mean 1 of 2, ITL percentiles 1 of 2, TPOT mean 2 of 2, TPOT percentiles 1 of 2, ' +
-        'queue time 2 of 2 engines',
+        'queue time 2 of 2 reporting',
       'TTFT percentiles 2 of 2, E2E percentiles 2 of 2, ITL percentiles 1 of 2, ' +
-        'TPOT percentiles 1 of 2 engines',
+        'TPOT percentiles 1 of 2 reporting',
     ],
   ])('captions vLLM beside %s as it did before TTFT’s tail was a group', async (_, other, latency, goodput) => {
     await showAllModels(
@@ -1979,10 +2024,10 @@ describe('all models on engines that report different groups', () => {
     )
 
     expect(
-      within(region('Latency')).getByTitle(`All models — 2 of 2 serving — ${latency}`),
+      within(region('Latency')).getByTitle(`All models. 2 of 2 serving. ${latency}`),
     ).toBeInTheDocument()
     expect(
-      within(region('SLO Goodput')).getByTitle(`All models — 2 of 2 serving — ${goodput}`),
+      within(region('SLO goodput')).getByTitle(`All models. 2 of 2 serving. ${goodput}`),
     ).toBeInTheDocument()
   })
 
@@ -1998,15 +2043,15 @@ describe('all models on engines that report different groups', () => {
     // Both engines' TTFT p50 and p95 combine; the mean and the tail are vLLM's.
     expect(
       within(region('Latency')).getByTitle(
-        'All models — 2 of 2 serving — TTFT mean 1 of 2, TTFT percentiles 2 of 2, ' +
+        'All models. 2 of 2 serving. TTFT mean 1 of 2, TTFT percentiles 2 of 2, ' +
           'TTFT tail 1 of 2, E2E mean 1 of 2, E2E percentiles 1 of 2, ITL mean 1 of 2, ' +
           'ITL percentiles 1 of 2, TPOT mean 1 of 2, TPOT percentiles 1 of 2, ' +
-          'queue time 1 of 2 engines',
+          'queue time 1 of 2 reporting',
       ),
     ).toBeInTheDocument()
     // Every goodput figure is vLLM's alone.
     expect(
-      within(region('SLO Goodput')).getByTitle('All models — 2 of 2 serving — 1 of 2 engines'),
+      within(region('SLO goodput')).getByTitle('All models. 2 of 2 serving. 1 of 2 reporting'),
     ).toBeInTheDocument()
   })
 
@@ -2027,9 +2072,9 @@ describe('all models on engines that report different groups', () => {
     )
 
     // vLLM's 13 requests do not run in Basalt's 8 slots: never "21 of 8 slots".
-    const active = tile(region('Requests'), 'Active')
-    expect(within(active).getByText('21')).toBeInTheDocument()
-    expect(within(active).queryByText(/slots/)).not.toBeInTheDocument()
+    const requests = region('Requests')
+    expect(within(now(requests, 'Active')).getByText('21')).toBeInTheDocument()
+    expect(within(row(requests, 'Active')).queryByText(/slots/)).not.toBeInTheDocument()
   })
 
   it('combines the inter-token latency of a llama.cpp engine alone', async () => {
@@ -2039,29 +2084,29 @@ describe('all models on engines that report different groups', () => {
     )
 
     const latency = region('Latency')
-    expect(within(tile(latency, 'ITL')).getByText('9')).toBeInTheDocument()
-    expect(within(tile(latency, 'TTFT')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'ITL')).getByText('9')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('not reported')).toBeInTheDocument()
     // Its one engine is every engine the figure could cover.
-    expect(within(latency).queryByText(/of 1 engines/)).not.toBeInTheDocument()
+    expect(within(latency).queryByText(/of 1 reporting/)).not.toBeInTheDocument()
   })
 
   it('says a tile no running engine reports is not reported', async () => {
-    await showAllModels(enginePanels(), [
+    await showAllModels(withCharts(enginePanels()), [
       declaring(ALPHA, SGLANG_GROUPS),
       declaring(BETA, SGLANG_GROUPS),
     ])
 
     const latency = region('Latency')
-    expect(within(tile(latency, 'TPOT')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
-    expect(within(tile(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
-    expect(within(latency).queryByTestId('chart-series-TPOT')).not.toBeInTheDocument()
+    expect(within(now(latency, 'TPOT')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'Batch')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(latency, 'TTFT')).getByText('210')).toBeInTheDocument()
+    expect(chart('Latency').queryByTestId('chart-series-TPOT')).not.toBeInTheDocument()
     expect(
-      within(tile(region('Decode Throughput'), 'Per-Req Avg')).getByText('not reported'),
+      within(now(region('Decode throughput'), 'Per request')).getByText('not reported'),
     ).toBeInTheDocument()
-    expect(within(tile(region('Requests'), 'Preempt')).getByText('not reported')).toBeInTheDocument()
+    expect(within(now(region('Requests'), 'Preempted')).getByText('not reported')).toBeInTheDocument()
     // Every figure shown covers both engines, so no count is said.
-    expect(screen.queryByText(/of 2 engines/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/of 2 reporting/)).not.toBeInTheDocument()
   })
 
   it('says speculative decoding is not reported rather than not in use', async () => {
@@ -2073,7 +2118,7 @@ describe('all models on engines that report different groups', () => {
       ],
     )
 
-    const spec = region('Speculative Decoding')
+    const spec = region('Speculative decoding')
     expect(
       within(spec).getByText('No running engine reports speculative decoding.'),
     ).toBeInTheDocument()
@@ -2101,7 +2146,7 @@ describe('the inference-request timeline', () => {
     return within(list).getAllByRole('row').slice(1)
   }
 
-  function timelinePanel(extra: Record<string, unknown> = {}): unknown {
+  function timelinePanel(extra: Record<string, unknown> = {}): StoredPanel {
     return { id: 'timeline', type: 'inference-timeline', geometry: { x: 0, y: 0, w: 6, h: 4 }, ...extra }
   }
 
@@ -2112,7 +2157,7 @@ describe('the inference-request timeline', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(600_000, [makeEngine(ALPHA, { recent_requests: REQUESTS })]))
 
-    const timeline = region('Inference Requests')
+    const timeline = region('Inference requests')
     expect(within(timeline).getByText('Requests')).toBeInTheDocument()
     expect(within(timeline).getByText('4')).toBeInTheDocument()
     // Medians, not means: the cold start at 1 tok/s would drag a mean to 90.
@@ -2121,7 +2166,7 @@ describe('the inference-request timeline', () => {
 
     // One row per request, newest first — the only place in the dashboard the
     // requests themselves are visible rather than an aggregate over them.
-    const rows = requestRows('Inference Requests')
+    const rows = requestRows('Inference requests')
     expect(rows).toHaveLength(4)
     expect(rows.map((row) => row.textContent)).toEqual([
       '100.0200 ms10.00 s0s',
@@ -2175,7 +2220,7 @@ describe('the inference-request timeline', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(600_000, [makeEngine(ALPHA)]))
 
-    const timeline = region('Inference Requests')
+    const timeline = region('Inference requests')
     expect(within(timeline).getByText('No requests')).toBeInTheDocument()
     expect(
       within(timeline).getByText('No requests finished in the last 5 minutes.'),
@@ -2196,7 +2241,7 @@ describe('the inference-request timeline', () => {
     // Named, never silently substituted — another engine's requests under this
     // panel's title would be worse than no requests at all.
     expect(
-      within(region('Inference Requests')).getByText(
+      within(region('Inference requests')).getByText(
         'No engine at http://localhost:9999. Pick another source in the panel settings.',
       ),
     ).toBeInTheDocument()
@@ -2331,10 +2376,10 @@ describe('an engine whose metrics endpoint refuses the dashboard’s API key', (
     render(<App />)
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, [refused()]))
-    expect(within(region('Decode Throughput')).getByText(METRICS_REFUSED)).toBeInTheDocument()
+    expect(within(region('Decode throughput')).getByText(METRICS_REFUSED)).toBeInTheDocument()
 
     receive(makeSnapshot(3000, [makeEngine(ALPHA, { engine_type: 'Sglang', metrics_error: null })]))
-    const decode = region('Decode Throughput')
+    const decode = region('Decode throughput')
     expect(within(decode).queryByText(METRICS_REFUSED)).not.toBeInTheDocument()
     expect(within(decode).getByText('120.0')).toBeInTheDocument()
   })
@@ -2388,11 +2433,11 @@ describe('a mixture of experts and its request slots', () => {
     await show(makeSnapshot(1000, [makeEngine(ALPHA, {}, EXPERTS)]))
 
     const experts = region('Experts')
-    expect(within(tile(experts, 'On GPU')).getByText('8192')).toBeInTheDocument()
-    expect(within(tile(experts, 'On GPU')).getByText('of 10240 experts')).toBeInTheDocument()
-    expect(within(tile(experts, 'GPU Cache')).getByText('16.9')).toBeInTheDocument()
-    expect(within(tile(experts, 'Host RAM')).getByText('17.5')).toBeInTheDocument()
-    expect(within(experts).getByText(UNIFIED_EXPERTS_NOTE)).toBeInTheDocument()
+    expect(within(now(experts, 'On GPU')).getByText('8,192')).toBeInTheDocument()
+    expect(within(row(experts, 'On GPU')).getByText('of 10,240')).toBeInTheDocument()
+    expect(within(now(experts, 'GPU cache')).getByText('16.9')).toBeInTheDocument()
+    expect(within(now(experts, 'Host RAM')).getByText('17.5')).toBeInTheDocument()
+    expect(within(experts).getByText(UNIFIED_NOTE)).toBeInTheDocument()
     // Never the two added up.
     expect(within(experts).queryByText('34.4')).not.toBeInTheDocument()
   })
@@ -2401,23 +2446,23 @@ describe('a mixture of experts and its request slots', () => {
     const snapshot = makeSnapshot(1000, [makeEngine(ALPHA, {}, EXPERTS)])
     await show({ ...snapshot, memory: { ...snapshot.memory, is_unified: false } })
 
-    expect(within(region('Experts')).queryByText(UNIFIED_EXPERTS_NOTE)).not.toBeInTheDocument()
+    expect(within(region('Experts')).queryByText(UNIFIED_NOTE)).not.toBeInTheDocument()
   })
 
   it('reads the active requests against the request slots, where the engine has them', async () => {
     await show(makeSnapshot(1000, [makeEngine(ALPHA, {}, EXPERTS)]))
 
-    const active = tile(region('Requests'), 'Active')
-    expect(within(active).getByText('2')).toBeInTheDocument()
-    expect(within(active).getByText('of 8 slots')).toBeInTheDocument()
+    const requests = region('Requests')
+    expect(within(now(requests, 'Active')).getByText('2')).toBeInTheDocument()
+    expect(within(row(requests, 'Active')).getByText('of 8 slots')).toBeInTheDocument()
   })
 
   it('reads the active requests alone on an engine without request slots', async () => {
     await show(makeSnapshot(1000, [declaring(ALPHA, SGLANG_GROUPS, EXPERTS)]))
 
-    const active = tile(region('Requests'), 'Active')
-    expect(within(active).getByText('2')).toBeInTheDocument()
-    expect(within(active).queryByText(/slots/)).not.toBeInTheDocument()
+    const requests = region('Requests')
+    expect(within(now(requests, 'Active')).getByText('2')).toBeInTheDocument()
+    expect(within(row(requests, 'Active')).queryByText(/slots/)).not.toBeInTheDocument()
   })
 })
 
@@ -2446,7 +2491,7 @@ describe('speculative decoding on an engine that reports gauges instead of count
       ]),
     )
 
-    const panel = region('Speculative Decoding')
+    const panel = region('Speculative decoding')
     expect(within(panel).queryByText('SGLang localhost:8000 is not using speculative decoding.')).not.toBeInTheDocument()
     expect(within(panel).getByText('60')).toBeInTheDocument()
     expect(within(panel).getByText('2.80')).toBeInTheDocument()
@@ -2479,7 +2524,7 @@ describe('speculative decoding on an engine that reports gauges instead of count
     )
 
     expect(
-      within(region('Speculative Decoding')).getByText('This engine has drafted no tokens yet.'),
+      within(region('Speculative decoding')).getByText('This engine has drafted no tokens yet.'),
     ).toBeInTheDocument()
   })
 
@@ -2504,7 +2549,7 @@ describe('speculative decoding on an engine that reports gauges instead of count
       ]),
     )
 
-    const panel = region('Speculative Decoding')
+    const panel = region('Speculative decoding')
     expect(within(panel).getByText('This engine has drafted no tokens yet.')).toBeInTheDocument()
     expect(
       within(panel).queryByText('This engine is not using speculative decoding.'),
@@ -2527,7 +2572,7 @@ describe('speculative decoding on an engine that reports gauges instead of count
     )
 
     expect(
-      within(region('Speculative Decoding')).getByText(
+      within(region('Speculative decoding')).getByText(
         'This engine is not using speculative decoding.',
       ),
     ).toBeInTheDocument()
@@ -2554,9 +2599,9 @@ describe('speculative decoding on an engine that reports gauges instead of count
       ]),
     )
 
-    const panel = region('Speculative Decoding')
+    const panel = region('Speculative decoding')
     expect(within(panel).queryByText(/drafted no tokens yet/)).not.toBeInTheDocument()
-    expect(within(panel).getByText('Accept Len')).toBeInTheDocument()
+    expect(within(panel).getByText('Accept length')).toBeInTheDocument()
   })
 })
 
@@ -2633,7 +2678,7 @@ describe('an Ollama engine', () => {
     expect(within(panel).queryByRole('img')).not.toBeInTheDocument()
   })
 
-  it('counts it once on the All Engines overview, by what it holds', async () => {
+  it('counts it once on the All engines overview, by what it holds', async () => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
         { id: 'all', type: 'engines-overview', geometry: { x: 0, y: 0, w: 6, h: 4 } },
@@ -2644,7 +2689,7 @@ describe('an Ollama engine', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, [makeEngine(ALPHA), ollamaEngine([])]))
 
-    const all = region('All Engines')
+    const all = region('All engines')
     // Idle is running: the engine is up with nothing loaded.
     expect(within(all).getByText('2 of 2 running')).toBeInTheDocument()
     expect(within(all).getByText('Qwen3-8B')).toBeInTheDocument()
@@ -2652,7 +2697,7 @@ describe('an Ollama engine', () => {
 
     receive(makeSnapshot(3000, [makeEngine(ALPHA), ollamaEngine([HF_QWEN, TINYLLAMA])]))
     expect(
-      within(region('All Engines')).getByText('Qwen3-8B-GGUF:Q4_K_M +1 more'),
+      within(region('All engines')).getByText('Qwen3-8B-GGUF:Q4_K_M +1 more'),
     ).toBeInTheDocument()
   })
 })
@@ -2660,7 +2705,7 @@ describe('an Ollama engine', () => {
 // The Engine panel lists what an Ollama engine holds now, one row per model, and
 // re-renders it from every snapshot (#132).
 describe('the Engine panel on an Ollama engine', () => {
-  function statusPanel(extra: Record<string, unknown> = {}): unknown {
+  function statusPanel(extra: Record<string, unknown> = {}): StoredPanel {
     return { id: 'who', type: 'engine-status', geometry: { x: 0, y: 0, w: 6, h: 4 }, ...extra }
   }
 
@@ -2906,7 +2951,7 @@ describe('metric panels bound to an Ollama engine', () => {
     for (const [ts, loaded] of states) {
       receive(makeSnapshot(ts, [makeEngine(ALPHA), ollamaEngine(loaded)]))
       expect(
-        within(region('Decode Throughput')).getByText(NOT_REPORTED['engine-decode-throughput']!),
+        within(region('Decode throughput')).getByText(NOT_REPORTED['engine-decode-throughput']!),
       ).toBeInTheDocument()
       expect(
         within(region('Latency')).getByText(NOT_REPORTED['engine-latency']!),
@@ -2941,7 +2986,7 @@ describe('metric panels bound to an Ollama engine', () => {
     receive(makeSnapshot(1000, [ollamaEngine([TINYLLAMA])]))
 
     expect(
-      within(region('Decode Throughput')).getByText(
+      within(region('Decode throughput')).getByText(
         'No running engine reports throughput or TPOT mean.',
       ),
     ).toBeInTheDocument()

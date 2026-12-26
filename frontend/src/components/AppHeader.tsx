@@ -67,7 +67,8 @@ export function AppHeader({
   return (
     <>
       <header className={ROW}>
-        <h1 className="shrink-0 text-[15px] font-bold">Spark Dashboard</h1>
+        {/* The page's own name matters more where not both fit. */}
+        <h1 className="shrink-0 text-[15px] font-bold max-lg:sr-only">Spark Dashboard</h1>
         {pages?.()}
         {!narrow && status}
         <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2" />

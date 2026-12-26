@@ -248,7 +248,7 @@ function asWritten(panel: DashboardPanel): string {
 }
 
 /**
- * The page without the panel named. One click, from the X on the frame or the
+ * The page without the panel named. One click, from the bin on the frame or the
  * button in the panel's settings, because nothing is written until the save and
  * the last removal can be put back with `restorePanel`.
  */
@@ -341,7 +341,12 @@ export function setPanelWindow(
   return mapPanel(panels, panelId, (panel) => ({ ...panel, window }))
 }
 
-/** The page with one panel drawn in another form, or put back to automatic. */
+/**
+ * The page with one panel drawn in another form, or put back to automatic.
+ *
+ * Its series stay as the operator chose them, unless they are what the new form
+ * shows by itself: then there is no choice left to store.
+ */
 export function setPanelForm(
   panels: readonly DashboardPanel[],
   panelId: string,
@@ -350,23 +355,26 @@ export function setPanelForm(
   return mapPanel(panels, panelId, (panel) => {
     const next = { ...panel }
     delete next.form
-    return form === undefined ? next : { ...next, form }
+    delete next.series
+    const series = readSeriesSelection(panel.series, panel.type, form)
+    return { ...next, ...(form && { form }), ...(series && { series }) }
   })
 }
 
 /**
- * The page with one panel showing only the series named, or all of them.
+ * The page with one panel showing only the series named.
  *
- * Read the way a stored selection is, so naming every series is the same as
- * naming none and ticking one off and on again leaves the panel as it was.
+ * Read the way a stored selection is, so naming what the form shows by itself
+ * is the same as naming none, and ticking one off and on again leaves the panel
+ * as it was.
  */
 export function setPanelSeries(
   panels: readonly DashboardPanel[],
   panelId: string,
-  series: readonly string[] | undefined,
+  series: readonly string[],
 ): DashboardPanel[] {
   return mapPanel(panels, panelId, (panel) => {
-    const chosen = readSeriesSelection(series, panel.type)
+    const chosen = readSeriesSelection(series, panel.type, panel.form)
     const next = { ...panel }
     delete next.series
     return chosen === undefined ? next : { ...next, series: chosen }

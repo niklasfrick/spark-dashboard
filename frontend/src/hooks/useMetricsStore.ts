@@ -38,34 +38,16 @@ export function useMetricsStore(): MetricsHistoryStore {
 }
 
 /**
- * One chart series over the given time window, re-rendering only when that
- * series gains data. This is the subscription a panel uses: a snapshot that
- * changes other series does not touch this component.
+ * Several chart series over one window, one array per key in the keys' order,
+ * re-rendering only when one of them gains data: a snapshot that changes other
+ * series does not touch this component.
  *
  * Frozen while a page is being edited: ingestion carries on filling the ring
  * buffers, and the panel simply keeps drawing the window it had. Freezing the
  * reader rather than the writer is what leaves no gap in the history once the
- * operator saves and the dashboard starts moving again.
- */
-export function useMetricSeries(
-  series: string,
-  window: TimeWindow = DEFAULT_TIME_WINDOW,
-): DataPoint[] {
-  const store = useMetricsStore()
-  const version = useSeriesVersion(series)
-  const data = useMemo(() => {
-    void version // the series changed; re-read the window
-    return store.getChartData(series, window)
-  }, [store, series, window, version])
-  return useHeldWhileFrozen(data)
-}
-
-/**
- * Several chart series over one window, one array per key in the keys' order.
- * The arrays are the same ones until any of the series gains data. Subscribed
- * and frozen on the same terms as `useMetricSeries`, except that asking for
- * other series or another window while frozen reads those once and holds them:
- * the panel settings change both during an edit.
+ * operator saves and the dashboard starts moving again. Asking for other series
+ * or another window while frozen reads those once and holds them: the panel
+ * settings change both during an edit.
  */
 export function useMetricSeriesSet(keys: readonly string[], window: TimeWindow): DataPoint[][] {
   const store = useMetricsStore()
@@ -103,7 +85,7 @@ export function useMetricSeriesSet(keys: readonly string[], window: TimeWindow):
  * The GPU events in the given window, re-rendering only when an event lands.
  *
  * Events are a discrete list rather than a series, so they cannot come through
- * `useMetricSeries` — but they are subscribed and frozen on exactly the same
+ * `useMetricSeriesSet` — but they are subscribed and frozen on exactly the same
  * terms, because a panel showing them is a panel like any other.
  */
 export function useGpuEvents(window: TimeWindow = DEFAULT_TIME_WINDOW): GpuEventData[] {
@@ -137,7 +119,7 @@ export function useInferenceRequests(
 
 /**
  * The version counter of one series, subscribed for as long as the dashboard
- * is moving. The half of `useMetricSeries` that the event and request lists
+ * is moving. The half of `useMetricSeriesSet` that the event and request lists
  * share with it — they differ only in what they read once it changes.
  */
 function useSeriesVersion(series: string): number {

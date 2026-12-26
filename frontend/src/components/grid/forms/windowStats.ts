@@ -2,7 +2,7 @@ import { useMetricSeriesSet } from '@/hooks/useMetricsStore'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 
-export interface WindowStats {
+interface WindowStats {
   low: number
   peak: number
   average: number

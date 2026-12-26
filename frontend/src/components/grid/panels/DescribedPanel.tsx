@@ -14,8 +14,8 @@ import {
   type GpuDescription,
   type HostDescription,
 } from '@/lib/dashboard/descriptions'
-import { isTrendForm, type ValueForm } from '@/lib/dashboard/forms'
-import { excursions } from '@/lib/dashboard/limits'
+import { isTrendForm, shownSeries, type TrendForm, type ValueForm } from '@/lib/dashboard/forms'
+import { excursions, missedTarget } from '@/lib/dashboard/limits'
 import {
   partsWhole,
   readingsFor,
@@ -25,9 +25,12 @@ import {
 } from '@/lib/dashboard/readings'
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
 import { contributesGroup, reportedMetricGroups } from '@/lib/engineMetrics'
-import { engineDescription, engineModelLabel, goodputNotReportedMessage } from '@/lib/format'
+import { goodputNotReportedMessage } from '@/lib/format'
 import { engineKey } from '@/lib/identity'
+import type { LatencyMode } from '@/lib/latencyMode'
+import type { EngineSnapshot, MetricsSnapshot } from '@/types/metrics'
 import { CellsForm } from '../forms/CellsForm'
+import { CountsLine } from '../forms/CountsLine'
 import { FigureForm } from '../forms/FigureForm'
 import { GaugeForm } from '../forms/GaugeForm'
 import { LevelForm } from '../forms/LevelForm'
@@ -35,10 +38,10 @@ import { TableForm } from '../forms/TableForm'
 import { readingText, type ValueFormProps } from '../forms/figure'
 import { usePanelHeader, usePanelSize, type PanelHeader } from '../panelFrame'
 import type { PanelContentProps } from '../panelRegistry'
-import { engineIdentity } from './engineLabel'
-import { bodyBox, drawnForm } from './mode'
+import { engineSource } from './engineLabel'
+import { COUNTS_PX, bodyBox, drawnForm } from './mode'
 import { EnginePanelNotice, GpuPanelNotice, PanelNotice, WaitingNotice } from './PanelNotice'
-import { TimedRequestsNote } from './TimedRequestsNote'
+import { timedRequests } from './timedRequests'
 import {
   engineSubject,
   useEnginePanel,
@@ -138,16 +141,17 @@ function EngineReadings({
   const engine = resolution.status === 'resolved' ? resolution.engine : null
   // Per model, so all models together are read at the defaults: there is no one
   // model whose stored objectives could caption a combined figure.
-  const { thresholds, setThresholds, reset, isCustomized } = useSloSettings(
-    engine && engineKey(engine),
-    engine?.model?.name ?? null,
-  )
+  const slo = useSloSettings(engine && engineKey(engine), engine?.model?.name ?? null)
+  const { thresholds } = slo
+  const { width } = usePanelSize()
+  const multiEngine = (useLatestSnapshot()?.engines.length ?? 0) > 1
+  const adornment = ADORNMENTS[panel.type]
   const described = useMemo(() => {
     const subject = engineSubject(resolution, statistic, thresholds)
     return subject && { description, subject }
   }, [resolution, description, statistic, thresholds])
 
-  const source = engineSource(resolution)
+  const source = sourceOf(resolution, multiEngine, adornment?.timed === true)
   if (!described || (resolution.status !== 'resolved' && resolution.status !== 'aggregate')) {
     return (
       <Unfilled source={source}>
@@ -159,55 +163,93 @@ function EngineReadings({
     )
   }
 
-  const actions: Partial<Record<string, ReactNode>> = {
-    'engine-latency': (
-      <>
-        <TimedRequestsNote engine={engine} />
-        <LatencyModeControl mode={statistic} onModeChange={setStatistic} />
-      </>
-    ),
-    'engine-slo-goodput': (
-      <>
-        <TimedRequestsNote engine={engine} />
-        <SloSettingsControl
-          thresholds={thresholds}
-          isCustomized={isCustomized}
-          disabled={engine === null || engine.model === null}
-          onChange={setThresholds}
-          onReset={reset}
-        />
-      </>
-    ),
-    'engine-requests': engine && engine.retained_since !== null && (
-      <RetentionControl engine={engine} since={engine.retained_since} />
-    ),
-  }
+  const compact = width > 0 && width < COMPACT_CONTROLS_BELOW_PX
   return (
     <Readings
       panel={panel}
       described={described}
-      source={{ ...source, actions: actions[panel.type] }}
+      source={{
+        ...source,
+        actions: adornment?.actions?.({ engine, slo, statistic, setStatistic, compact }),
+      }}
+      note={adornment?.note}
     />
   )
 }
 
-/** The model first, because that is what an operator thinks in; then the
- *  engine, where the host has more than one to tell apart. */
-function engineSource(resolution: EnginePanelResolution): Source {
-  if (resolution.status === 'resolved' || resolution.status === 'aggregate') {
-    const { model, label, coverage, logo, modelWarning } = engineIdentity(resolution)
-    const parts = [model, label, coverage].filter((part) => part !== null)
-    if (parts.length > 0) {
-      return {
-        source: parts.join(', '),
-        sourceTitle: [...parts, modelWarning].filter(Boolean).join(' — '),
-        logo,
-        warning: modelWarning,
-      }
-    }
-  }
+/** Under this panel width a control is as small as it goes. */
+const COMPACT_CONTROLS_BELOW_PX = 300
+
+interface ActionProps {
+  /** Null for all models together. */
+  engine: EngineSnapshot | null
+  slo: ReturnType<typeof useSloSettings>
+  statistic: LatencyMode
+  setStatistic: (next: LatencyMode) => void
+  compact: boolean
+}
+
+/** What an engine panel has beside its readings. */
+interface Adornment {
+  /** Its controls, in the header. */
+  actions?: (props: ActionProps) => ReactNode
+  /** A sentence under its form, given what that draws. Null while there is
+   *  nothing to explain. */
+  note?: (snapshot: MetricsSnapshot, drawn: readonly SeriesReading[]) => string | null
+  /** Its figures leave out the requests the engine did not time. */
+  timed?: true
+}
+
+const ADORNMENTS: Partial<Record<string, Adornment>> = {
+  'engine-latency': {
+    timed: true,
+    actions: ({ statistic, setStatistic }) => (
+      <LatencyModeControl mode={statistic} onModeChange={setStatistic} />
+    ),
+  },
+  'engine-slo-goodput': {
+    timed: true,
+    actions: ({ engine, slo }) => (
+      <SloSettingsControl
+        thresholds={slo.thresholds}
+        isCustomized={slo.isCustomized}
+        disabled={engine === null || engine.model === null}
+        onChange={slo.setThresholds}
+        onReset={slo.reset}
+      />
+    ),
+  },
+  'engine-requests': {
+    actions: ({ engine, compact }) =>
+      engine &&
+      engine.retained_since !== null && (
+        <RetentionControl engine={engine} since={engine.retained_since} compact={compact} />
+      ),
+  },
+  'engine-experts': {
+    note: ({ memory }, drawn) =>
+      memory.is_unified &&
+      ['gpu-cache', 'host-ram'].every((id) => drawn.some((reading) => reading.id === id))
+        ? 'Unified memory: GPU cache and host RAM are separate parts of one pool.'
+        : null,
+  },
+}
+
+/** Whose numbers a panel shows, or would. */
+function sourceOf(resolution: EnginePanelResolution, multiEngine: boolean, timed: boolean): Source {
+  if (resolution.status === 'aggregate') return engineSource(resolution)
   if (!('engine' in resolution)) return NO_SOURCE
-  return { source: engineModelLabel(resolution.engine) ?? engineDescription(resolution.engine) }
+  const { engine } = resolution
+  const source = engineSource({ status: 'resolved', engine, multiEngine })
+  const partly = timed && resolution.status === 'resolved' ? timedRequests(engine) : null
+  return partly
+    ? {
+        ...source,
+        // First, or a narrow header cuts off what the figures leave out.
+        source: `${partly.note}, ${source.source}`,
+        sourceTitle: `${source.sourceTitle ?? source.source}. ${partly.why}`,
+      }
+    : source
 }
 
 function EngineNotice({
@@ -256,15 +298,19 @@ interface ReadingsProps {
   panel: DashboardPanel
   described: Described
   source: Source
+  note?: Adornment['note']
 }
 
-function Readings({ panel, described, source }: ReadingsProps) {
-  const readings = useMemo(() => resolveReadings(described, panel.series), [described, panel.series])
+function Readings({ panel, described, source, note }: ReadingsProps) {
+  const readings = useMemo(
+    () => resolveReadings(described, shownSeries(panel)),
+    [described, panel],
+  )
   const notice = noticeOf(described) ?? unreported(readings, source.source)
   return notice ? (
     <Unfilled source={source}>{notice}</Unfilled>
   ) : (
-    <DrawnReadings panel={panel} described={described} source={source} readings={readings} />
+    <DrawnReadings panel={panel} described={described} source={source} note={note} readings={readings} />
   )
 }
 
@@ -272,11 +318,12 @@ function DrawnReadings({
   panel,
   described,
   source,
+  note,
   readings,
 }: ReadingsProps & { readings: readonly SeriesReading[] }) {
   const store = useMetricsStore()
   const lost = useConnectionLost()
-  const at = useLatestSnapshot()?.timestamp_ms
+  const snapshot = useLatestSnapshot()
   const box = usePanelSize()
   const { description } = described
 
@@ -287,64 +334,80 @@ function DrawnReadings({
     [lost, readings, store],
   )
 
-  const { form, figures, insteadOf, lacks } = drawnForm(panel.form, description, readings, box)
+  const { form, figures, headed, figure, insteadOf, lacks, crowd, counts } = drawnForm(
+    panelTitle(panel),
+    panel.form,
+    description,
+    readings,
+    box,
+  )
   const drawn = readingsFor(form, readings)
-  const headed = figures === 'one' ? [spokesman(form, drawn, readings)] : drawn
 
   usePanelHeader({
     ...source,
     ...(form === 'heatmap' || form === 'cells'
       ? { source: `Busiest of ${drawn.length}`, detail: source.source }
       : { detail: headed.length === 1 ? headed[0].detail : null }),
+    verdict: missedTarget(drawn),
     figures,
     readings: headed,
     keys: form === 'stacked' ? 'part' : 'line',
     several: figures !== 'one' && readings.length > 1,
     excursions: outside,
-    at,
+    at: snapshot?.timestamp_ms,
     form,
     insteadOf,
     lacks,
+    crowd,
   })
 
   const panelBox = box.width > 0 && box.height > 0 ? box : UNMEASURED_PANEL
-  const size = bodyBox(panelBox, figures)
-  if (isTrendForm(form)) {
-    return (
-      <TrendPlot
-        form={form}
-        readings={readings}
-        window={panel.window}
-        size={size}
-        whole={partsWhole(described)}
-        bands={description.source === 'host' ? description.family?.bands : undefined}
-        label={chartLabel(panel, headed)}
-      />
-    )
+  const body = bodyBox(panelBox, figures, figure)
+  const sentence =
+    note && snapshot && panelBox.width >= NOTE_FROM.width && panelBox.height >= NOTE_FROM.height
+      ? note(snapshot, drawn)
+      : null
+  const size = {
+    width: body.width,
+    height: body.height - (counts.length > 0 ? COUNTS_PX : 0) - (sentence ? NOTE_PX : 0),
   }
-  const Form = VALUE_FORMS[form]
+  const Form = isTrendForm(form) ? null : VALUE_FORMS[form]
   return (
-    <Form
-      readings={drawn}
-      size={size}
-      panel={panelBox}
-      window={panel.window}
-      outside={outside}
-    />
+    <div className="flex h-full flex-col">
+      <div style={{ height: size.height }}>
+        {Form ? (
+          <Form
+            readings={drawn}
+            size={size}
+            panel={panelBox}
+            window={panel.window}
+            outside={outside}
+          />
+        ) : (
+          <TrendPlot
+            form={form as TrendForm}
+            readings={readings}
+            window={panel.window}
+            size={size}
+            whole={partsWhole(described)}
+            bands={description.source === 'host' ? description.family?.bands : undefined}
+            label={chartLabel(panel, headed)}
+          />
+        )}
+      </div>
+      {counts.length > 0 && <CountsLine readings={counts} outside={outside} />}
+      {sentence && (
+        <p className="pt-2 text-xs text-ink-2" style={{ height: NOTE_PX }}>
+          {sentence}
+        </p>
+      )}
+    </div>
   )
 }
 
-/** The reading the header has where it has one: the busiest of many alike, the
- *  sum of a stack, or the only one. */
-function spokesman(
-  form: string,
-  drawn: readonly SeriesReading[],
-  readings: readonly SeriesReading[],
-): SeriesReading {
-  if (form === 'stacked') return readings.find(({ headline }) => headline) ?? drawn[0]
-  const value = ({ now }: SeriesReading) => (now.state === 'value' ? now.value : -Infinity)
-  return drawn.reduce((most, reading) => (value(reading) > value(most) ? reading : most))
-}
+/** Two lines under the form, in a panel that can spare them. */
+const NOTE_PX = 40
+const NOTE_FROM = { width: 240, height: 240 }
 
 /** The type's own sentence in place of every form. */
 function noticeOf({ description, subject }: Described): ReactNode {
@@ -368,7 +431,7 @@ function unreported(readings: readonly SeriesReading[], source: string | null): 
   )
 }
 
-/** "GPU Power, last 5 min, GPU Power 142 W". */
+/** "GPU power, last 5 min, GPU power 142 W". */
 function chartLabel(panel: DashboardPanel, readings: readonly SeriesReading[]): string {
   const now = readings.map((reading) => {
     const { value, unit } = readingText(reading)

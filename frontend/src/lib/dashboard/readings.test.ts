@@ -9,6 +9,7 @@ import {
   type EngineSubject,
   type GpuSubject,
 } from './descriptions'
+import { defaultSeries } from './forms'
 import { overlaid, partsWhole, resolveReadings, type Described, type SeriesReading } from './readings'
 
 const GPU: GpuMetrics = {
@@ -77,7 +78,7 @@ function engine(
 function read(
   type: DescribedPanelType,
   subject: GpuSubject | MetricsSnapshot | EngineSubject,
-  selection?: string[],
+  selection: readonly string[] = defaultSeries(type, undefined),
 ): SeriesReading[] {
   return resolveReadings(
     { description: PANEL_DESCRIPTIONS[type], subject } as Described,
@@ -201,7 +202,7 @@ describe('reading an engine', () => {
     const onGpu = (experts_total: number) =>
       byId(read('engine-experts', engine({ experts_on_gpu: 0, experts_total })), 'on-gpu')
 
-    expect(onGpu(960)).toMatchObject({ max: 960, detail: 'of 960 experts' })
+    expect(onGpu(960)).toMatchObject({ max: 960, detail: 'of 960' })
     expect(onGpu(0).max).toBeNull()
   })
 
@@ -235,7 +236,7 @@ describe('reading a latency', () => {
   it('follows the dashboard’s statistic, value and line together', () => {
     expect(ttft({})).toMatchObject({ label: 'TTFT', now: value(210), history: `${KEY}:ttft` })
     expect(ttft({ statistic: 'p95' })).toMatchObject({
-      label: 'TTFT',
+      label: 'TTFT p95',
       now: value(400),
       history: `${KEY}:ttftP95`,
     })
@@ -249,9 +250,17 @@ describe('reading a latency', () => {
     })
   })
 
+  it('names the percentile that is not reported', () => {
+    const without: MetricGroup[] = ['TtftTail', 'TtftMean']
+    expect(ttft({ statistic: 'p99', without })).toMatchObject({
+      label: 'TTFT p99',
+      now: NOT_REPORTED,
+    })
+  })
+
   it('is not reported in the mean when only percentiles are', () => {
     expect(ttft({ without: ['TtftMean'] })).toMatchObject({
-      label: 'TTFT',
+      label: 'TTFT mean',
       now: NOT_REPORTED,
       history: null,
     })
@@ -313,7 +322,7 @@ describe('reading goodput', () => {
     const slo = { ...DEFAULT_SLO, ttftMs: 100 }
     const readings = read('engine-slo-goodput', engine(metrics, { slo }))
 
-    expect(byId(readings, 'ttft')).toMatchObject({ label: 'TTFT ≤ 100ms', now: value(50) })
+    expect(byId(readings, 'ttft')).toMatchObject({ label: 'TTFT ≤ 100 ms', now: value(50) })
     // The worst of TTFT, ITL and E2E; TPOT is not one of the combined three.
     expect(byId(readings, 'combined')).toMatchObject({ label: 'Combined', now: value(50) })
   })
@@ -404,5 +413,16 @@ describe('a panel’s notice and device', () => {
     expect(device({}, false)).toBe('NVIDIA GB10')
     expect(device({}, true)).toBe('GPU 1 · NVIDIA GB10')
     expect(device({ name: null }, true)).toBe('GPU 1')
+  })
+
+  it('names the memory its scale ends at, and what the machine is sold with beside that', () => {
+    const device = (memory: object) => PANEL_DESCRIPTIONS.memory.device?.({ memory } as never)
+    const GIB = 1024 ** 3
+    // A DGX Spark, whose firmware keeps a part of the pool to itself.
+    const spark = { total_bytes: 121.7 * GIB, display_total_bytes: 128 * GIB, is_unified: true }
+    expect(device(spark)).toBe('121.7 GB usable of 128 GB, unified')
+    expect(device({ ...spark, total_bytes: 128 * GIB })).toBe('128 GB unified')
+    // Beside a graphics card the other size is the card's own memory.
+    expect(device({ ...spark, total_bytes: 15.5 * GIB, is_unified: false })).toBe('15.5 GB')
   })
 })

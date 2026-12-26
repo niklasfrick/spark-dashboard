@@ -85,6 +85,8 @@ export function SloSettingsControl({
           {...props}
           kind="quiet"
           square
+          // The icon, not the room around it, ends where the panel's words do.
+          className="-mr-2"
           disabled={disabled}
           aria-label="Edit SLO thresholds"
           title={

@@ -1,3 +1,4 @@
+import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { CELL_MIN, cellGrid } from '../panels/mode'
 import { Value } from './Value'
@@ -88,8 +89,8 @@ function Gauge({
   /** The digits its figure has room for: the most of any gauge beside it, so
    *  that all of them are one size. */
   digits: number
-  /** Whether it may name its limits under the arc. One of several does not, or
-   *  its arc would be smaller than its neighbour's. */
+  /** It has the panel to itself, so it may name its limits under the arc and
+   *  the middle of its scale over it, where one of several has its name. */
   lists?: boolean
 }) {
   const { now, max } = reading
@@ -101,13 +102,16 @@ function Gauge({
 
   const drawn = height - (listed ? LIMIT_LINES_PX : 0)
   // An arc of 240 degrees is one and a half radii high.
+  // A scale in another unit than its value says so at every number.
+  const [, unit] = scaleNumber(max ?? 0, reading).split(' ')
+  const side = numbers ? NUMBERS_SIDE_PX + (unit ? textWidth(unit) + 8 : 0) : 4
   const ends = numbers ? NUMBERS_ENDS_PX : 4
   const radius = Math.max(
     20,
     Math.floor(
       half
         ? Math.min(width / 2 - 2, drawn - 2)
-        : Math.min(width / 2 - (numbers ? NUMBERS_SIDE_PX : 4), (drawn - ends) / 1.5),
+        : Math.min(width / 2 - side, (drawn - ends) / 1.5),
     ),
   )
   const thickness = Math.max(8, Math.round(radius * 0.15))
@@ -176,7 +180,7 @@ function Gauge({
         )}
         {limits.map((limit) => (
           <path
-            key={limit.name}
+            key={limit.value}
             d={`M${at(radius - thickness, angle(limit.value)).join(' ')}L${at(radius + 4, angle(limit.value)).join(' ')}`}
             className="stroke-ink-2"
             strokeWidth={1.5}
@@ -200,11 +204,13 @@ function Gauge({
             />
           </>
         )}
-        {numbers && <ArcNumbers reading={reading} radius={radius} thickness={thickness} at={at} />}
+        {numbers && (
+          <ArcNumbers reading={reading} radius={radius} thickness={thickness} at={at} half={lists} />
+        )}
         {listed &&
-          limits.map(({ name, value: limit }, i) => (
+          limits.map(({ name = 'target', value: limit }, i) => (
             <text
-              key={name}
+              key={limit}
               x={x}
               y={y + radius * 0.5 + 24 + i * 16}
               textAnchor="middle"
@@ -234,15 +240,18 @@ function ArcNumbers({
   radius,
   thickness,
   at,
+  half,
 }: {
   reading: SeriesReading
   radius: number
   thickness: number
   at: (radius: number, degrees: number) => string[]
+  /** The middle of a scale without limits. */
+  half: boolean
 }) {
   const max = reading.max ?? 0
   const limits = limitMarks(reading).map(({ value }) => value)
-  const values = limits.length > 0 ? [0, ...limits, max] : [0, max / 2, max]
+  const values = limits.length > 0 || !half ? [0, ...limits, max] : [0, max / 2, max]
   const turn = (value: number) => (shareOfScale(value, reading) * 2 - 1) * 120
 
   const shown: number[] = []

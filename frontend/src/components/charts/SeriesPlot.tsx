@@ -3,11 +3,12 @@ import type { TrendForm } from '@/lib/dashboard/forms'
 import { beyondLimit } from '@/lib/dashboard/limits'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
+import { sampleInterval } from '@/lib/samples'
 import { binned, columnLength, type Bin } from './bins'
 import { clockTime } from './clock'
 import { NOTE_HEIGHT, placeNote, textWidth } from './labels'
 import type { PlotBox } from './layout'
-import { highest, honestLine, roundingStep, sampleInterval, sliceLength, type Run } from './line'
+import { highest, honestLine, roundingStep, sliceLength, type Run } from './line'
 import { Excess, Ground, Line, OnTime, Pointer, ScaleNumbers, type Drawing } from './marks'
 import { betweenPath, boxesPath } from './paths'
 import { useReadingLine } from './readingLine'
@@ -128,15 +129,11 @@ function Columns({
   const boxes = (some: Bin[], top: (bin: Bin) => number, bottom: (bin: Bin) => number) =>
     boxesPath(some, length, COLUMN_GAP_PX, across, top, bottom)
   const height = ({ mean }: Bin) => y(mean)
-  const beyond = (limit: number) =>
-    closed.filter(({ mean }) => beyondLimit(mean, limit, limits?.below))
+  const beyond = (limit: number) => closed.filter(({ mean }) => beyondLimit(mean, limit))
   const running = ({ start }: Bin) => since !== null && start + length > since
-  /** What stands above the limit. A column under a lower limit has nothing
-   *  there, so that is all of it. */
+  /** What stands above the limit. */
   const excess = (some: Bin[], limit: number, split = 0) =>
-    boxes(some, height, ({ mean }) =>
-      limits?.below ? plot.height : Math.max(y(mean), y(limit) - split),
-    )
+    boxes(some, height, ({ mean }) => Math.max(y(mean), y(limit) - split))
 
   const beyondWarning = limits ? beyond(limits.warning) : []
   return (
@@ -146,7 +143,7 @@ function Columns({
           <path
             d={boxes(
               closed,
-              ({ mean }) => y(limits && !limits.below ? Math.min(mean, limits.warning) : mean),
+              ({ mean }) => y(limits ? Math.min(mean, limits.warning) : mean),
               () => plot.height,
             )}
             className="fill-mark"
@@ -226,8 +223,7 @@ function PeakNote({
     solid,
   )
   // The note covers a limit line it lies on, with the ground it stands on.
-  const inRange =
-    at && limits && at.y + NOTE_HEIGHT / 2 > y(limits.warning) !== (limits.below ?? false)
+  const inRange = at && limits && at.y + NOTE_HEIGHT / 2 > y(limits.warning)
   return (
     <g data-t={peak.timestamp}>
       <circle cy={ring.y} r={3.5} className="fill-plot stroke-ink" strokeWidth={1.5} />

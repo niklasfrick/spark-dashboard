@@ -75,8 +75,8 @@ export function excessPath(
 }
 
 /** Every stretch of a line beyond a limit. */
-export const beyondAll = (runs: readonly Run[], limit: number, below?: boolean): EdgePoint[][] =>
-  runs.flatMap((run) => beyond(run, limit, below))
+export const beyondAll = (runs: readonly Run[], limit: number): EdgePoint[][] =>
+  runs.flatMap((run) => beyond(run, limit))
 
 /** One box per bin, `gapPx` narrower than its slice of time. */
 export function boxesPath(

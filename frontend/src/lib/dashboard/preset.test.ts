@@ -58,6 +58,14 @@ describe('the default preset', () => {
     }
   })
 
+  it('opens on one figure, the live decode rate, at the size of the largest panel', () => {
+    const [first, ...rest] = readingOrder(defaultDashboardDocument().pages[0])
+    const area = ({ geometry: { w, h } }: DashboardPanel) => w * h
+
+    expect(first).toMatchObject({ type: 'engine-decode-throughput', series: ['live'] })
+    expect(area(first)).toBe(Math.max(...rest.map(area)))
+  })
+
   it('places no log panel', () => {
     // A stock install would otherwise open on a prominent panel explaining that
     // the log viewer is not enabled — the deployment default — which reads as a

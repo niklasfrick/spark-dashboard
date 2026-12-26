@@ -230,16 +230,16 @@ describe('the panel palette', () => {
     // what is there rather than below it. No drag has to be aimed at anything.
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
 
-    screen.getByRole('region', { name: 'GPU Power' })
+    screen.getByRole('region', { name: 'GPU power' })
     expect(gridSubstitute.geometry().get('gpu-power')).toEqual({ x: 6, y: 0, w: 3, h: 3 })
   })
 
   it('closes once a panel is placed, so the page it landed on is visible', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
 
     expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
   })
@@ -256,18 +256,18 @@ describe('the panel palette', () => {
     expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
 
     await openPalette()
-    await userEvent.click(screen.getByRole('region', { name: 'CPU' }))
+    await userEvent.click(screen.getByRole('region', { name: 'CPU utilization' }))
 
     expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
     // Dismissing chose nothing: the page is the page it was.
-    expect(screen.queryByRole('region', { name: 'GPU Power' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'GPU power' })).not.toBeInTheDocument()
   })
 
   it('adds a second panel of a type without colliding with the first', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Power')
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
+    await addPanelOfType('GPU power')
 
     expect(gridSubstitute.geometry().get('gpu-power')).toEqual({ x: 6, y: 0, w: 3, h: 3 })
     expect(gridSubstitute.geometry().get('gpu-power-2')).toEqual({ x: 9, y: 0, w: 3, h: 3 })
@@ -276,32 +276,32 @@ describe('the panel palette', () => {
   it('says so, and adds nothing, when the page has no room', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(fullPage()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/no room for .GPU Power./i)
-    expect(screen.queryByRole('region', { name: 'GPU Power' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/no room for .GPU power./i)
+    expect(screen.queryByRole('region', { name: 'GPU power' })).not.toBeInTheDocument()
   })
 
   it('keeps an added panel only once the layout is saved', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
 
     // Discarding is the undo: nothing was written, and the panel is gone.
     await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
     await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
 
     expect(configurationWrites(fetchMock)).toEqual([])
-    expect(screen.queryByRole('region', { name: 'GPU Power' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'GPU power' })).not.toBeInTheDocument()
   })
 
   it('writes the added panel, and a reload comes back to it', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
     await saveAndReload(fetchMock)
 
-    screen.getByRole('region', { name: 'GPU Power' })
+    screen.getByRole('region', { name: 'GPU power' })
     expect(gridSubstitute.geometry().get('gpu-power')).toEqual({ x: 6, y: 0, w: 3, h: 3 })
   })
 })
@@ -310,40 +310,40 @@ describe('removing a panel', () => {
   it('takes it off the page, and the save writes it out of the document', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await configure('CPU')
+    await configure('CPU utilization')
     await userEvent.click(within(settings()).getByRole('button', { name: 'Remove panel' }))
 
-    expect(screen.queryByRole('region', { name: 'CPU' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'CPU utilization' })).not.toBeInTheDocument()
     // The settings had nothing left to configure and closed with the panel.
     noSettings()
 
     await saveAndReload(fetchMock)
 
-    expect(screen.queryByRole('region', { name: 'CPU' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'CPU utilization' })).not.toBeInTheDocument()
   })
 
   it('is one click on the frame’s X, and the save writes it out', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU utilization' }))
 
-    expect(screen.queryByRole('region', { name: 'CPU' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'CPU utilization' })).not.toBeInTheDocument()
 
     await saveAndReload(fetchMock)
 
-    expect(screen.queryByRole('region', { name: 'CPU' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'CPU utilization' })).not.toBeInTheDocument()
   })
 
-  it('offers the X only while the page is being edited', async () => {
+  it('offers the removal only while the page is being edited', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await openPage(fetchMock)
 
-    expect(screen.queryByRole('button', { name: 'Remove CPU' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove CPU utilization' })).not.toBeInTheDocument()
   })
 })
 
 describe('a panel’s settings', () => {
-  const gear = () => screen.getByRole('button', { name: 'Configure CPU' })
+  const gear = () => screen.getByRole('button', { name: 'Configure CPU utilization' })
 
   it('open as a dialog named for the panel, with the title field ready to type in', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
@@ -351,19 +351,19 @@ describe('a panel’s settings', () => {
     expect(gear()).toHaveAttribute('aria-haspopup', 'dialog')
     expect(gear()).toHaveAttribute('aria-expanded', 'false')
 
-    await configure('CPU')
+    await configure('CPU utilization')
 
-    expect(screen.getByRole('dialog', { name: 'CPU settings' })).toBe(settings())
+    expect(screen.getByRole('dialog', { name: 'CPU utilization settings' })).toBe(settings())
     expect(gear()).toHaveAttribute('aria-expanded', 'true')
     expect(within(settings()).getByLabelText('Title')).toHaveFocus()
     // Outside the panel, so nothing the panel clips can cut it off.
-    expect(screen.getByRole('region', { name: 'CPU' }).contains(settings())).toBe(false)
+    expect(screen.getByRole('region', { name: 'CPU utilization' }).contains(settings())).toBe(false)
   })
 
   it('close on Done, and the operator goes on from the gear', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await configure('CPU')
+    await configure('CPU utilization')
     await userEvent.click(within(settings()).getByRole('button', { name: 'Done' }))
 
     noSettings()
@@ -374,7 +374,7 @@ describe('a panel’s settings', () => {
   it('close on Escape, and the operator goes on from the gear', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await configure('CPU')
+    await configure('CPU utilization')
     await userEvent.type(within(settings()).getByLabelText('Title'), 'Load')
     await userEvent.keyboard('{Escape}')
 
@@ -387,18 +387,18 @@ describe('a panel’s settings', () => {
   it('close on a click anywhere off them, such as another panel’s X', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Power')
-    await configure('CPU')
-    await userEvent.click(screen.getByRole('button', { name: 'Remove GPU Power' }))
+    await addPanelOfType('GPU power')
+    await configure('CPU utilization')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove GPU power' }))
 
     noSettings()
-    screen.getByRole('region', { name: 'CPU' })
+    screen.getByRole('region', { name: 'CPU utilization' })
   })
 
   it('are not open again when the next session begins', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await configure('CPU')
+    await configure('CPU utilization')
     // Discarded from the keyboard, so no pointer went down outside them.
     screen.getByRole('button', { name: 'Discard' }).focus()
     await userEvent.keyboard('{Enter}')
@@ -426,15 +426,15 @@ describe('undoing a removal', () => {
   it('names the removed panel in the edit bar and offers to put it back', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU utilization' }))
 
-    expect(removedLine()).toHaveTextContent('Removed “CPU”.')
+    expect(removedLine()).toHaveTextContent('Removed “CPU utilization”.')
   })
 
   it('restores a renamed, pinned panel on its own cells, and the save keeps all of it', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await editPage(fetchMock, snapshot(1000, [10, 90]))
-    await configure('GPU Power')
+    await configure('GPU power')
     await userEvent.type(within(settings()).getByLabelText('Title'), 'Node 3 power')
     await userEvent.selectOptions(within(settings()).getByLabelText('Source'), 'gpu:1')
     await userEvent.click(within(settings()).getByRole('radio', { name: 'Line' }))
@@ -464,7 +464,7 @@ describe('undoing a removal', () => {
   it('leaves the session unchanged, so Discard needs no second click', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await editPage(fetchMock)
-    await userEvent.click(screen.getByRole('button', { name: 'Remove GPU Power' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove GPU power' }))
     await userEvent.click(undo())
     await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
 
@@ -475,37 +475,37 @@ describe('undoing a removal', () => {
   it('puts back only the latest removal', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await editPage(fetchMock)
-    await userEvent.click(screen.getByRole('button', { name: 'Remove GPU Power' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove GPU power' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU utilization' }))
 
-    expect(removedLine()).toHaveTextContent('Removed “CPU”.')
+    expect(removedLine()).toHaveTextContent('Removed “CPU utilization”.')
 
     await userEvent.click(undo())
 
-    screen.getByRole('region', { name: 'CPU' })
-    expect(screen.queryByRole('region', { name: 'GPU Power' })).not.toBeInTheDocument()
+    screen.getByRole('region', { name: 'CPU utilization' })
+    expect(screen.queryByRole('region', { name: 'GPU power' })).not.toBeInTheDocument()
     expect(removedLine()).not.toBeInTheDocument()
   })
 
   it('says why when the space it left has been filled', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
-    await addPanelOfType('GPU Power')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU utilization' }))
+    await addPanelOfType('GPU power')
     act(() => gridSubstitute.moved([{ id: 'gpu-power', x: 0, y: 0, w: 12, h: 8 }]))
     await userEvent.click(undo())
 
-    expect(screen.getByRole('alert')).toHaveTextContent('No room for “CPU” on this page')
+    expect(screen.getByRole('alert')).toHaveTextContent('No room for “CPU utilization” on this page')
     expect(screen.getByRole('alert')).toHaveTextContent(
       'It needs an empty area 6 columns wide and 3 rows tall',
     )
-    expect(screen.queryByRole('region', { name: 'CPU' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'CPU utilization' })).not.toBeInTheDocument()
   })
 
   it('is gone once the layout is saved', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await editPage(fetchMock)
-    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU utilization' }))
     await userEvent.click(saveLayout())
     await waitFor(() => expect(configurationWrites(fetchMock)).toHaveLength(1))
     await userEvent.click(await screen.findByRole('button', { name: 'Edit layout' }))
@@ -516,13 +516,13 @@ describe('undoing a removal', () => {
   it('is gone once the session is discarded', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(twoPanels()) })
     await editPage(fetchMock)
-    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU utilization' }))
     await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
     await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
     await userEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
 
     expect(removedLine()).not.toBeInTheDocument()
-    screen.getByRole('region', { name: 'CPU' })
+    screen.getByRole('region', { name: 'CPU utilization' })
   })
 })
 
@@ -531,7 +531,7 @@ describe('a refusal', () => {
 
   /**
    * A full page whose bottom rows are a 3×3 Memory panel beside a 9×3 CPU one:
-   * removing Memory frees room for a GPU Power panel (3×3) and none for Logs
+   * removing Memory frees room for a GPU power panel (3×3) and none for Logs
    * (6×4).
    */
   function fullWithSmallGap(): unknown[] {
@@ -556,11 +556,11 @@ describe('a refusal', () => {
   it('gives way to the Undo line once a panel is removed', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(fullPage()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Power')
-    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
+    await addPanelOfType('GPU power')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove CPU utilization' }))
 
     expect(alert()).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Removed “CPU”.')
+    expect(screen.getByRole('status')).toHaveTextContent('Removed “CPU utilization”.')
   })
 
   it('is cleared by an addition that fits', async () => {
@@ -570,10 +570,10 @@ describe('a refusal', () => {
     await addPanelOfType('Logs')
 
     // The space Memory left is 3×3, too small for Logs and no smaller than the
-    // page needs for GPU Power.
+    // page needs for GPU power.
     expect(alert()).toHaveTextContent('No room for “Logs”')
 
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
 
     expect(alert()).not.toBeInTheDocument()
     expect(gridSubstitute.geometry().get('gpu-power')).toEqual({ x: 0, y: 5, w: 3, h: 3 })
@@ -618,7 +618,7 @@ describe('renaming a panel', () => {
   it('puts the operator’s own words in the header, and keeps them', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await configure('CPU')
+    await configure('CPU utilization')
     await userEvent.type(within(settings()).getByLabelText('Title'), 'CPU load, node 3')
 
     screen.getByRole('region', { name: 'CPU load, node 3' })
@@ -635,7 +635,7 @@ describe('renaming a panel', () => {
     await configure('CPU load, node 3')
     await userEvent.clear(within(settings()).getByLabelText('Title'))
 
-    screen.getByRole('region', { name: 'CPU' })
+    screen.getByRole('region', { name: 'CPU utilization' })
 
     await userEvent.click(saveLayout())
     await waitFor(() => expect(configurationWrites(fetchMock)).toHaveLength(1))
@@ -646,7 +646,7 @@ describe('renaming a panel', () => {
 })
 
 describe('pinning a panel to one target', () => {
-  const gpuPanel = () => screen.getByRole('region', { name: 'GPU Utilization' })
+  const gpuPanel = () => screen.getByRole('region', { name: 'GPU utilization' })
 
   /** A GPU panel that follows the page, on a page of its own. */
   function followingGpuPanel(): unknown[] {
@@ -660,7 +660,7 @@ describe('pinning a panel to one target', () => {
     // Following the page, which starts on the primary GPU.
     expect(gpuPanel()).toHaveTextContent('10')
 
-    await configure('GPU Utilization')
+    await configure('GPU utilization')
     await userEvent.selectOptions(within(settings()).getByLabelText('Source'), 'gpu:1')
 
     expect(gpuPanel()).toHaveTextContent('90')
@@ -670,7 +670,7 @@ describe('pinning a panel to one target', () => {
   it('keeps the pin across a save and a reload', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(followingGpuPanel()) })
     await editPage(fetchMock, snapshot(1000, [10, 90]))
-    await configure('GPU Utilization')
+    await configure('GPU utilization')
     await userEvent.selectOptions(within(settings()).getByLabelText('Source'), 'gpu:1')
 
     await saveAndReload(fetchMock)
@@ -688,7 +688,7 @@ describe('pinning a panel to one target', () => {
 
     expect(gpuPanel()).toHaveTextContent('90')
 
-    await configure('GPU Utilization')
+    await configure('GPU utilization')
     await userEvent.selectOptions(within(settings()).getByLabelText('Source'), 'follow')
 
     expect(gpuPanel()).toHaveTextContent('10')
@@ -704,7 +704,7 @@ describe('pinning a panel to one target', () => {
 
     expect(gpuPanel()).not.toHaveTextContent('10')
 
-    await configure('GPU Utilization')
+    await configure('GPU utilization')
     await userEvent.selectOptions(within(settings()).getByLabelText('Source'), 'gpu:0')
 
     expect(gpuPanel()).toHaveTextContent('10')
@@ -713,7 +713,7 @@ describe('pinning a panel to one target', () => {
   it('offers nothing to pin on a panel that covers the whole host', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock, snapshot(1000))
-    await configure('CPU')
+    await configure('CPU utilization')
 
     expect(within(settings()).queryByLabelText('Source')).not.toBeInTheDocument()
   })
@@ -730,8 +730,8 @@ describe('a panel’s own time window', () => {
   it('is written for that panel alone', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Clock')
-    await configure('GPU Clock')
+    await addPanelOfType('GPU clock')
+    await configure('GPU clock')
     await userEvent.click(within(settings()).getByRole('radio', { name: '15 min' }))
     await userEvent.click(saveLayout())
 
@@ -754,7 +754,7 @@ describe('a panel’s own time window', () => {
     })
 
     const spans = screen
-      .getAllByTestId('chart-series-GPU Util')
+      .getAllByTestId('chart-series-GPU utilization')
       .map((chart) => chart.getAttribute('data-values'))
 
     expect(spans).toEqual(['22', '11,22'])

@@ -1,7 +1,7 @@
 import '@/index.css'
 import { afterEach, describe, expect, it } from 'vitest'
 import { page as browserPage } from 'vitest/browser'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AlarmList, type Alarm } from '@/components/AlarmList'
 
@@ -19,7 +19,7 @@ const ALARMS: Alarm[] = Array.from({ length: 6 }, (_, index) => ({
 const desktop = { width: window.innerWidth, height: window.innerHeight }
 afterEach(() => browserPage.viewport(desktop.width, desktop.height))
 
-function renderIn(width: number | string, onJump: (panelId: string) => void = () => {}) {
+function renderIn(width: number | string, onJump: (alarm: Alarm) => void = () => {}) {
   return render(
     <div data-testid="room" style={{ width, display: 'flex' }}>
       <AlarmList alarms={ALARMS} onJump={onJump} />
@@ -30,7 +30,7 @@ function renderIn(width: number | string, onJump: (panelId: string) => void = ()
 describe('more alarms than the header has room for', () => {
   it('keeps the worst in view and counts the rest behind a button', async () => {
     const jumped: string[] = []
-    renderIn(500, (panelId) => jumped.push(panelId))
+    renderIn(500, ({ panelId }) => jumped.push(panelId))
 
     const more = await screen.findByRole('button', { name: /more$/ })
     const shown = screen.getAllByRole('button').filter((button) => button !== more)
@@ -48,16 +48,20 @@ describe('more alarms than the header has room for', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('shows them all, a thumb high and across the screen, on a phone', async () => {
+  it('takes two lines of a phone, a thumb high each, and counts the rest', async () => {
     await browserPage.viewport(390, 844)
     renderIn('100%')
 
-    await waitFor(() => expect(screen.getAllByRole('button')).toHaveLength(ALARMS.length))
+    await screen.findByRole('button', { name: '4 more' })
     const room = screen.getByTestId('room').getBoundingClientRect()
-    for (const button of screen.getAllByRole('button')) {
-      const box = button.getBoundingClientRect()
-      expect(box.height).toBe(44)
-      expect(box.width).toBeCloseTo(room.width, 0)
-    }
+    const [worst, second, more, ...others] = screen
+      .getAllByRole('button')
+      .map((button) => button.getBoundingClientRect())
+    expect(others).toEqual([])
+    expect(worst.width).toBeCloseTo(room.width, 0)
+    expect(second.top).toBe(more.top)
+    expect(more.right).toBeCloseTo(room.right, 0)
+    expect(room.height).toBe(2 * 44 + 4)
+    for (const { height } of [worst, second, more]) expect(height).toBe(44)
   })
 })

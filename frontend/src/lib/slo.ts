@@ -25,14 +25,13 @@ export interface SloThresholds {
 }
 
 /**
- * A threshold as it reads on a goodput tile's label. Seconds once the value is
- * a clean multiple of one, milliseconds below that — so the default "5s" stays
- * "5s" while a tuned 2500ms reads "2.5s" and an 800ms one stays in ms.
+ * A threshold as it reads in a goodput's name, in seconds from one second on
+ * and in milliseconds below: "5 s", "2.5 s", "800 ms".
  */
 export function formatSloThreshold(ms: number): string {
-  if (ms < 1000) return `${ms}ms`
+  if (ms < 1000) return `${ms} ms`
   const seconds = ms / 1000
-  return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)}s`
+  return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)} s`
 }
 
 /**

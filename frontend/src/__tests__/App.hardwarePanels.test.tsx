@@ -143,12 +143,12 @@ describe('the hardware panels on a grid page', () => {
     receive(makeSnapshot(1000))
 
     // The four GPU panels show the primary GPU's current values.
-    expect(within(region('GPU Utilization')).getByText('76')).toBeInTheDocument()
-    expect(within(region('GPU Temp')).getByText('61')).toBeInTheDocument()
-    expect(within(region('GPU Power')).getByText('220')).toBeInTheDocument()
-    expect(within(region('GPU Clock')).getByText('2100')).toBeInTheDocument()
+    expect(within(region('GPU utilization')).getByText('76')).toBeInTheDocument()
+    expect(within(region('GPU temperature')).getByText('61')).toBeInTheDocument()
+    expect(within(region('GPU power')).getByText('220')).toBeInTheDocument()
+    expect(within(region('GPU clock')).getByText('2100')).toBeInTheDocument()
 
-    expect(within(region('CPU')).getByText('25')).toBeInTheDocument()
+    expect(within(region('CPU utilization')).getByText('25')).toBeInTheDocument()
 
     // Memory: what is used of the pool, stacked from the product's parts.
     const memory = region('Memory')
@@ -176,20 +176,20 @@ describe('the hardware panels on a grid page', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000))
 
-    for (const panel of ['GPU Utilization', 'GPU Temp', 'GPU Power', 'GPU Clock']) {
+    for (const panel of ['GPU utilization', 'GPU temperature', 'GPU power', 'GPU clock']) {
       expect(within(region(panel)).getByText('NVIDIA Alpha 0'), panel).toBeInTheDocument()
     }
-    expect(within(region('CPU')).getByText('Grace CPU')).toBeInTheDocument()
+    expect(within(region('CPU utilization')).getByText('Grace CPU')).toBeInTheDocument()
     // The memory pool's size stands in for a device name, and says whether the
     // GPU is drawing from the same pool.
-    expect(within(region('Memory')).getByText('128 GB Unified')).toBeInTheDocument()
+    expect(within(region('Memory')).getByText('128 GB unified')).toBeInTheDocument()
     expect(within(region('Disk I/O')).getByText('nvme0n1')).toBeInTheDocument()
     expect(within(region('Network')).getByText('enp1s0')).toBeInTheDocument()
 
     // In the header, under the name of the metric — not buried in the body,
     // where it would read as another value.
-    const cpu = region('CPU')
-    expect(within(cpu).getByRole('heading', { name: 'CPU' }).parentElement).toContainElement(
+    const cpu = region('CPU utilization')
+    expect(within(cpu).getByRole('heading', { name: 'CPU utilization' }).parentElement).toContainElement(
       within(cpu).getByText('Grace CPU'),
     )
   })
@@ -210,7 +210,7 @@ describe('the hardware panels on a grid page', () => {
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, [makeGpu(0), makeGpu(1, { name: 'NVIDIA Beta 1' })]))
 
-    expect(region('GPU Utilization')).toHaveTextContent('NVIDIA Beta 1')
+    expect(region('GPU utilization')).toHaveTextContent('NVIDIA Beta 1')
   })
 
   it('waits quietly before the first snapshot, then fills in when it arrives', async () => {
@@ -226,7 +226,7 @@ describe('the hardware panels on a grid page', () => {
     // The first snapshot must not trip the changed-hook-count trap.
     receive(makeSnapshot(1000))
     expect(screen.queryByText('Waiting for metrics')).not.toBeInTheDocument()
-    expect(within(region('GPU Utilization')).getByText('76')).toBeInTheDocument()
+    expect(within(region('GPU utilization')).getByText('76')).toBeInTheDocument()
   })
 
   it('serves a pinned GPU panel from that GPU’s own series on a multi-GPU host', async () => {
@@ -254,13 +254,13 @@ describe('the hardware panels on a grid page', () => {
 
     // The following panel resolves to the primary GPU; the pinned one to GPU 1
     // — both value and chart series, so the label and the data agree.
-    const following = region('GPU Utilization')
+    const following = region('GPU utilization')
     expect(within(following).getByText('11')).toBeInTheDocument()
-    expect(charted(following, 'GPU Util')).toBe('11')
+    expect(charted(following, 'GPU utilization')).toBe('11')
 
     const pinned = region('Second GPU')
     expect(within(pinned).getByText('77')).toBeInTheDocument()
-    expect(charted(pinned, 'GPU Util')).toBe('77')
+    expect(charted(pinned, 'GPU utilization')).toBe('77')
 
     // With several GPUs, each panel names the one it shows.
     expect(within(following).getByText(/^GPU 0\b/)).toBeInTheDocument()
@@ -287,7 +287,7 @@ describe('the hardware panels on a grid page', () => {
     // The missing target is named, never silently substituted — and the
     // neighbor still renders, so the page did not break.
     expect(
-      within(region('GPU Temp')).getByText('GPU 3 is not on this host. Pick another source in the panel settings.'),
+      within(region('GPU temperature')).getByText('GPU 3 is not on this host. Pick another source in the panel settings.'),
     ).toBeInTheDocument()
     expect(within(region('Memory')).getByText('64.0')).toBeInTheDocument()
   })
@@ -323,22 +323,22 @@ describe('the hardware panels the palette offered before anything rendered them'
 
     // VRAM: the used share, and the two figures it is a share of — a
     // percentage alone does not say whether the next model fits.
-    const vram = region('GPU Memory')
-    expect(reads('GPU Memory')).toBe('50')
+    const vram = region('GPU memory')
+    expect(reads('GPU memory')).toBe('50')
     expect(within(vram).getByText(/24\.0 GB \/ 48\.0 GB/)).toBeInTheDocument()
 
     // Fan: the speed as a percentage of its maximum.
-    expect(within(region('GPU Fan')).getByText('30')).toBeInTheDocument()
+    expect(within(region('GPU fan')).getByText('30')).toBeInTheDocument()
 
     // Events: what the driver reported, how serious, and how long ago.
-    const events = region('GPU Events')
+    const events = region('GPU events')
     expect(within(events).getByText('Thermal throttling active')).toBeInTheDocument()
     expect(within(events).getByText('Thermal')).toBeInTheDocument()
     expect(within(events).getByRole('cell', { name: '0s' })).toBeInTheDocument()
 
     // Cores: every core's own load, not just the aggregate, under the busiest
     // one's.
-    const cores = region('CPU Cores')
+    const cores = region('CPU cores')
     expect(within(cores).getByText('Busiest of 2')).toBeInTheDocument()
     expect(within(cores).getByText('95')).toBeInTheDocument()
     expect(charted(cores, 'Core 0')).toBe('10')
@@ -355,10 +355,10 @@ describe('the hardware panels the palette offered before anything rendered them'
     await configurationSettles(fetchMock)
     receive(makeSnapshot(1000, undefined, [THROTTLING]))
 
-    for (const panel of ['GPU Memory', 'GPU Fan', 'GPU Events']) {
+    for (const panel of ['GPU memory', 'GPU fan', 'GPU events']) {
       expect(within(region(panel)).getByText('NVIDIA Alpha 0'), panel).toBeInTheDocument()
     }
-    expect(region('CPU Cores')).toHaveTextContent('Grace CPU')
+    expect(region('CPU cores')).toHaveTextContent('Grace CPU')
   })
 
   it('waits quietly before the first snapshot, then fills in when it arrives', async () => {
@@ -373,7 +373,7 @@ describe('the hardware panels the palette offered before anything rendered them'
     // The first snapshot must not trip the changed-hook-count trap.
     receive(makeSnapshot(1000, undefined, [THROTTLING]))
     expect(screen.queryByText('Waiting for metrics')).not.toBeInTheDocument()
-    expect(reads('GPU Memory')).toBe('50')
+    expect(reads('GPU memory')).toBe('50')
   })
 
   it('says so rather than drawing a zero when the device reports neither', async () => {
@@ -395,9 +395,9 @@ describe('the hardware panels the palette offered before anything rendered them'
     )
 
     expect(
-      within(region('GPU Memory')).getByText('This GPU does not report its own memory pool.'),
+      within(region('GPU memory')).getByText('This GPU does not report its own memory pool.'),
     ).toBeInTheDocument()
-    expect(within(region('GPU Fan')).getByText('This GPU has no fan to report.')).toBeInTheDocument()
+    expect(within(region('GPU fan')).getByText('This GPU has no fan to report.')).toBeInTheDocument()
   })
 
   it('says so rather than drawing a zero when the GPU reports no utilization, temperature or power', async () => {
@@ -421,9 +421,9 @@ describe('the hardware panels the palette offered before anything rendered them'
     )
 
     for (const [panel, notice] of [
-      ['GPU Utilization', 'This GPU does not report its utilization.'],
-      ['GPU Temp', 'This GPU does not report its temperature.'],
-      ['GPU Power', 'This GPU does not report its power draw.'],
+      ['GPU utilization', 'This GPU does not report its utilization.'],
+      ['GPU temperature', 'This GPU does not report its temperature.'],
+      ['GPU power', 'This GPU does not report its power draw.'],
     ]) {
       expect(within(region(panel)).getByText(notice)).toBeInTheDocument()
       expect(within(region(panel)).queryByText('0'), panel).not.toBeInTheDocument()
@@ -462,7 +462,7 @@ describe('the hardware panels the palette offered before anything rendered them'
 
     // Each panel shows the events of the GPU it resolved to — never the
     // neighbour's, which would read as this GPU throttling.
-    const first = region('GPU Events')
+    const first = region('GPU events')
     expect(within(first).getByText('Thermal throttling active')).toBeInTheDocument()
     expect(within(first).queryByText('Power brake engaged')).not.toBeInTheDocument()
 
@@ -490,7 +490,7 @@ describe('the hardware panels the palette offered before anything rendered them'
     // A healthy GPU reports nothing, which is the common case and has to read
     // as good news rather than as a panel that failed to load.
     expect(
-      within(region('GPU Events')).getByText('Nothing reported in the last 5 minutes.'),
+      within(region('GPU events')).getByText('Nothing reported in the last 5 minutes.'),
     ).toBeInTheDocument()
   })
 
@@ -507,7 +507,7 @@ describe('the hardware panels the palette offered before anything rendered them'
     receive({ ...snapshot, cpu: { ...snapshot.cpu, per_core: [] } })
 
     expect(
-      within(region('CPU Cores')).getByText('This host reports no per-core load.'),
+      within(region('CPU cores')).getByText('This host reports no per-core load.'),
     ).toBeInTheDocument()
   })
 })
@@ -638,7 +638,7 @@ describe('the GPU power gauge', () => {
   }
 
   /** What the gauge says it draws: the value and the end of its scale. */
-  const gauge = () => within(region('GPU Power')).getByRole('img').getAttribute('aria-label')
+  const gauge = () => within(region('GPU power')).getByRole('img').getAttribute('aria-label')
 
   const gb10 = (power_watts: number) =>
     makeGpu(0, { name: 'NVIDIA GB10', power_watts, power_limit_watts: 120 })
@@ -647,13 +647,13 @@ describe('the GPU power gauge', () => {
     await openPowerPanel()
 
     receive(makeSnapshot(1000, [gb10(60)]))
-    expect(gauge()).toBe('GPU Power 60 W of 120')
+    expect(gauge()).toBe('GPU power 60 W of 120')
 
     receiveLater(makeSnapshot(2000, [gb10(110)]))
-    expect(gauge()).toBe('GPU Power 110 W of 120')
+    expect(gauge()).toBe('GPU power 110 W of 120')
 
     receiveLater(makeSnapshot(3000, [gb10(60)]))
-    expect(gauge()).toBe('GPU Power 60 W of 120')
+    expect(gauge()).toBe('GPU power 60 W of 120')
   })
 
   // A GPU with no power limit, as the collector sends it: the highest draw it
@@ -668,17 +668,17 @@ describe('the GPU power gauge', () => {
     await openPowerPanel()
 
     receive(makeSnapshot(1000, [unrated(40, 80)]))
-    expect(gauge()).toBe('GPU Power 40 W of 80')
+    expect(gauge()).toBe('GPU power 40 W of 80')
 
     receiveLater(makeSnapshot(2000, [unrated(80, 80)]))
-    expect(gauge()).toBe('GPU Power 80 W of 80')
+    expect(gauge()).toBe('GPU power 80 W of 80')
 
     receiveLater(makeSnapshot(3000, [unrated(40, 80)]))
-    expect(gauge()).toBe('GPU Power 40 W of 80')
-    expect(within(region('GPU Power')).getByText(/80 W peak/)).toBeInTheDocument()
+    expect(gauge()).toBe('GPU power 40 W of 80')
+    expect(within(region('GPU power')).getByText(/80 W peak/)).toBeInTheDocument()
   })
 
-  const warned = () => within(region('GPU Power')).queryByText(/\babove \d+ W/i) !== null
+  const warned = () => within(region('GPU power')).queryByText(/\babove \d+ W/i) !== null
 
   it('warns near the power limit, and never near the highest draw it has seen', async () => {
     // A share of a peak that moves with the draw says nothing about what is
@@ -701,7 +701,7 @@ describe('the GPU power gauge', () => {
 
     act(() => MockWebSocket.instances[0].close())
 
-    expect(reads('GPU Power')).toBe('115')
+    expect(reads('GPU power')).toBe('115')
     expect(warned()).toBe(false)
   })
 
@@ -712,8 +712,8 @@ describe('the GPU power gauge', () => {
     receiveLater(makeSnapshot(2000, [unrated(60, null)]))
     receiveLater(makeSnapshot(3000, [unrated(9.16, null)]))
 
-    const panel = region('GPU Power')
+    const panel = region('GPU power')
     expect(within(panel).queryByRole('img', { name: /W of/ })).not.toBeInTheDocument()
-    expect(reads('GPU Power')).toBe('9')
+    expect(reads('GPU power')).toBe('9')
   })
 })

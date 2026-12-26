@@ -17,7 +17,7 @@ import type { EngineMetrics, EngineSnapshot, MetricsSnapshot } from '../types/me
 
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
+vi.mock('@/components/charts/TrendPlot', () => import('@/test/trendPlot'))
 
 const ALPHA = 'http://localhost:8000'
 const BETA = 'http://localhost:8001'
@@ -264,7 +264,7 @@ describe('the retention control', () => {
     await openPage(configuration)
     receive(snapshot([engine(ALPHA, 'Qwen/Qwen3-8B'), engine(BETA, 'meta-llama/Llama-3-8B')]))
 
-    expect(within(requestsPanel()).getByText('1800')).toBeInTheDocument()
+    expect(within(requestsPanel()).getByText('1,800')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Retained since/ })).not.toBeInTheDocument()
   })
 

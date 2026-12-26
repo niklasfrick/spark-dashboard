@@ -39,13 +39,7 @@ export function Ground({
     <>
       <rect x={left} width={right - left} height={height} className="fill-plot" />
       {limits && edge !== null && (
-        <rect
-          x={left}
-          y={limits.below ? 0 : edge}
-          width={right - left}
-          height={limits.below ? edge : height - edge}
-          className="fill-band"
-        />
+        <rect x={left} y={edge} width={right - left} height={height - edge} className="fill-band" />
       )}
       {limits ? (
         <LimitLines left={left} right={right} y={y} limits={limits} />
@@ -228,8 +222,8 @@ export function Excess({
   limits: Limits
   since: number | null
 } & Omit<Drawing, 'plot'>) {
-  const beyondWarning = cutAt(beyondAll(runs, limits.warning, limits.below), since)
-  const beyondCritical = cutAt(beyondAll(runs, limits.critical, limits.below), since)
+  const beyondWarning = cutAt(beyondAll(runs, limits.warning), since)
+  const beyondCritical = cutAt(beyondAll(runs, limits.critical), since)
   return (
     <>
       <path

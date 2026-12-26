@@ -16,7 +16,7 @@ import type { EngineSnapshot, GpuMetrics, MetricsSnapshot } from '../types/metri
 // which is exactly the state a fresh install is in.
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
+vi.mock('@/components/charts/TrendPlot', () => import('@/test/trendPlot'))
 
 const GIB = 1_073_741_824
 const MIB = 1_048_576
@@ -154,13 +154,13 @@ function receive(snapshot: MetricsSnapshot) {
 
 /** Every panel the preset places, by the name its frame carries. */
 const PRESET_PANELS = [
-  'GPU Utilization',
-  'GPU Power',
-  'GPU Temp',
-  'Decode Throughput',
+  'GPU utilization',
+  'GPU power',
+  'GPU temperature',
+  'Decode throughput',
   'Latency',
   'Requests',
-  'CPU',
+  'CPU utilization',
   'Memory',
   'Disk I/O',
   'Network',
@@ -188,8 +188,8 @@ describe('the default preset on the hosts it ships to', () => {
     }
 
     // Live values, not placeholders, on both halves of the page.
-    expect(within(screen.getByRole('region', { name: 'GPU Utilization' })).getByText('70')).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Decode Throughput' })).getByText('812.0')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'GPU utilization' })).getByText('70')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Decode throughput' })).getByText('812.0')).toBeInTheDocument()
     expect(screen.queryByText('No inference engine is running on this host. This panel fills when one starts.')).not.toBeInTheDocument()
     expect(screen.queryByText('No GPU on this host.')).not.toBeInTheDocument()
     expect(screen.queryByText('This panel is not available yet.')).not.toBeInTheDocument()
@@ -205,7 +205,7 @@ describe('the default preset on the hosts it ships to', () => {
       expect(screen.getByRole('region', { name }), name).toBeInTheDocument()
     }
 
-    const utilization = screen.getByRole('region', { name: 'GPU Utilization' })
+    const utilization = screen.getByRole('region', { name: 'GPU utilization' })
     expect(within(utilization).getByText('70')).toBeInTheDocument()
     // With several GPUs the panel says which one it is showing, so no panel is
     // read as the whole host.
@@ -218,12 +218,12 @@ describe('the default preset on the hosts it ships to', () => {
     receive(makeSnapshot([makeGpu(0)], []))
 
     // The hardware the machine does have is on screen and reading correctly…
-    expect(within(screen.getByRole('region', { name: 'GPU Utilization' })).getByText('70')).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'CPU' })).getByText('25')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'GPU utilization' })).getByText('70')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'CPU utilization' })).getByText('25')).toBeInTheDocument()
 
     // …and the engine band says what is missing in plain words, keeping its
     // slots rather than reflowing the arrangement around them.
-    for (const name of ['Decode Throughput', 'Latency', 'Requests']) {
+    for (const name of ['Decode throughput', 'Latency', 'Requests']) {
       expect(
         within(screen.getByRole('region', { name })).getByText('No inference engine is running on this host. This panel fills when one starts.'),
         name,

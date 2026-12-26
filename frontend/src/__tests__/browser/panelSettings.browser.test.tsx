@@ -160,8 +160,8 @@ describe('a panel’s settings in a real layout engine', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
     await atRest(container)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Configure CPU' }))
-    await screen.findByRole('dialog', { name: 'CPU settings' })
+    await userEvent.click(screen.getByRole('button', { name: 'Configure CPU utilization' }))
+    await screen.findByRole('dialog', { name: 'CPU utilization settings' })
 
     const item = await measuredPanel(container, 'memory')
     act(() => dragPanelBy(item, 0, 10))

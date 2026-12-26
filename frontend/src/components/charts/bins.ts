@@ -2,6 +2,7 @@
  *  one has closed it never changes. */
 
 import type { DataPoint } from '@/lib/metricsHistoryStore'
+import { firstFrom } from '@/lib/samples'
 
 const COLUMN_SECONDS = [2, 5, 10, 15, 20, 30, 60]
 /** Whole divisions of a minute, so cells line up with the clock's marks. */
@@ -36,6 +37,20 @@ export function binned(data: readonly DataPoint[], length: number): Bin[] {
     count = 0
   })
   return bins
+}
+
+/** The mean of a series in one slice. Null where it has no reading there. */
+export function meanWithin(
+  data: readonly DataPoint[],
+  start: number,
+  length: number,
+): number | null {
+  const from = firstFrom(data, start)
+  const to = firstFrom(data, start + length)
+  if (from === to) return null
+  let sum = 0
+  for (let i = from; i < to; i++) sum += data[i].value
+  return sum / (to - from)
 }
 
 /** Which of the steps cut at `bands` a value falls in, from 1. */

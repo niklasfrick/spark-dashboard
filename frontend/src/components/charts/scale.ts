@@ -3,6 +3,7 @@
 import { formatReading } from '@/lib/format'
 import type { Unit } from '@/lib/dashboard/descriptions'
 import type { Limits } from '@/lib/dashboard/limits'
+import type { Reading } from '@/lib/dashboard/readings'
 
 const NICE_STEPS = [1, 1.5, 2, 3, 4, 5, 6, 8, 10]
 /** Keeps a line at its peak off the plot's top edge. */
@@ -55,11 +56,8 @@ const SMALLEST = ['KB', 'KB/s', 'ms']
 function writtenIn(unit: Unit, peak: number): { worth: number; name: string } {
   if (unit === 'mib') return { worth: 1024, name: '' }
   if (!scalesItsUnit(unit)) return { worth: 1, name: '' }
-  const { unit: written } = formatReading(peak, unit)
-  return {
-    worth: WORTH[written.split('/')[0]] ?? 1,
-    name: SMALLEST.includes(written) ? '' : written,
-  }
+  const { unit: name } = formatReading(peak, unit)
+  return { worth: WORTH[name.split('/')[0]] ?? 1, name }
 }
 
 /** Whether two values of this unit can be written in different ones: 900 KB/s
@@ -76,30 +74,39 @@ const TICK_NUMBER = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3
  * without any at its half and its top.
  *
  * A scale without a full scale can change its unit as the peak moves, so its
- * top label carries the unit whenever that is not the smallest one.
+ * top label carries the unit whenever that is not the smallest one. One whose
+ * full scale fixes the unit leaves it to the values shown beside it, `beside`,
+ * and carries it while one of those is written in another.
  */
 export function scaleOf(
   peak: number,
   { unit, max, limits }: { unit: Unit; max: number | null; limits: Limits | null },
+  beside: readonly Reading[] = [],
 ): Scale {
   const reach = Math.max(peak, limits?.warning ?? 0, limits?.critical ?? 0)
   const { worth, name } = writtenIn(unit, max ?? reach)
   const top = max ?? niceTop(reach / worth, unit === 'count') * worth
   const label = (value: number) => TICK_NUMBER.format(value / worth)
+  const apart = beside.some(
+    (now) => name !== '' && now.state === 'value' && formatReading(now.value, unit).unit !== name,
+  )
 
   if (limits) {
+    // Either can be the only one with room for its label.
+    const named = (value: number) => label(value) + (apart ? ` ${name}` : '')
     const marked = [
-      { value: limits.warning, label: label(limits.warning), limit: 'warning' as const },
-      { value: limits.critical, label: label(limits.critical), limit: 'critical' as const },
-    ].sort((a, b) => a.value - b.value)
+      { value: limits.warning, label: named(limits.warning), limit: 'warning' as const },
+      { value: limits.critical, label: named(limits.critical), limit: 'critical' as const },
+    ]
     return { top, ticks: [{ value: 0, label: '0' }, ...marked] }
   }
+  const names = apart || (max === null && name !== '' && !SMALLEST.includes(name))
   return {
     top,
     ticks: [
       { value: 0, label: '0' },
       { value: top / 2, label: label(top / 2) },
-      { value: top, label: label(top) + (max === null && name ? ` ${name}` : '') },
+      { value: top, label: label(top) + (names ? ` ${name}` : '') },
     ],
   }
 }

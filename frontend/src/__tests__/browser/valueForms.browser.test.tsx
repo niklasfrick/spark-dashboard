@@ -23,13 +23,22 @@ const one = [
     limits: { warning: 240, critical: 285 },
   }),
 ]
-const five = ['Combined', 'TTFT ≤ 500ms', 'ITL ≤ 50ms', 'TPOT ≤ 50ms', 'E2E ≤ 30s'].map((label) =>
+/** Its scale is written in another unit than its value. */
+const small = [
+  makeReading({
+    unit: 'bytes',
+    now: { state: 'value', value: 900 * 1024 ** 2 },
+    max: 128 * 1024 ** 3,
+    limits: { warning: 102.4 * 1024 ** 3, critical: 121.6 * 1024 ** 3 },
+  }),
+]
+const five = ['Combined', 'TTFT ≤ 500 ms', 'ITL ≤ 50 ms', 'TPOT ≤ 50 ms', 'E2E ≤ 30 s'].map((label) =>
   makeReading({
     id: label,
     label,
     unit: 'percent-tenths',
     now: { state: 'value', value: 88.1 },
-    limits: { warning: 99, critical: 90, below: true },
+    targets: [90, 99],
     history: null,
   }),
 )
@@ -43,15 +52,18 @@ describe('a form of current values', () => {
     ['figure', one],
     ['gauge', one],
     ['level', one],
+    ['figure', small],
+    ['gauge', small],
+    ['level', small],
     ['figure', five],
     ['gauge', five],
     ['level', five],
   ] as const)('keeps a %s inside the box it was picked for', (chosen, readings) => {
     const type = readings.length === 1 ? 'gpu-power' : 'engine-slo-goodput'
     for (const panel of SIZES) {
-      const { form, figures } = drawnForm(chosen, PANEL_DESCRIPTIONS[type], readings, panel)
+      const { form, figures, figure } = drawnForm('GPU power', chosen, PANEL_DESCRIPTIONS[type], readings, panel)
       if (form !== chosen) continue
-      const size = bodyBox(panel, figures)
+      const size = bodyBox(panel, figures, figure)
       const Form = FORMS[form as keyof typeof FORMS]
       const props: ValueFormProps = {
         readings,

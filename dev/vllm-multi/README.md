@@ -176,13 +176,13 @@ override).
 With `spark-dashboard` running (via `systemctl start spark-dashboard` or
 the dev loop in `dev/dev.sh`), open the dashboard and:
 
-1. Add the **All Engines** panel (*Edit layout*, *Add panel*). It should show
+1. Add the **All engines** panel (*Edit layout*, *Add panel*). It should show
    `3/3 running`.
 2. **Page config** should list each of the three engines by its distinct model
    name (`llama-3.2-1b`, `qwen2.5-3b`, `gemma-4-e2b`), beside *Automatic* and
    *All models*.
 3. Sending a request to one port moves the panels showing that engine (active
-   requests, throughput), while the All Engines panel aggregates across all
+   requests, throughput), while the All engines panel aggregates across all
    three. Pin a panel to an engine, or choose it in Page config, to watch it.
 
 ## Tear down

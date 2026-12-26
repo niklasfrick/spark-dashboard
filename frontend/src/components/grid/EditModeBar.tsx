@@ -2,7 +2,7 @@ import { Pencil, Undo2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Clock } from '@/components/Clock'
 import { Button } from '@/components/ui/controls'
-import { useEngineRotation } from '@/hooks/useEngineRotation'
+import type { EngineRotation } from '@/hooks/useEngineRotation'
 import { GRID_MAX_ROWS, type PanelSize } from '@/lib/dashboard/grid'
 import type { PanelType } from '@/lib/dashboard/panels'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
@@ -52,6 +52,8 @@ interface EditModeBarProps {
    * and mid-session the document under the unsaved panels must hold still.
    */
   tools?: ReactNode
+  /** This browser's engine rotation, whose control is shown beside `tools`. */
+  rotation: EngineRotation
   /** The alarms or the lost connection. The header shows them itself while the
    *  page is only being read. */
   status?: ReactNode
@@ -85,6 +87,7 @@ export function EditModeBar({
   refused,
   removed,
   tools,
+  rotation,
   status,
   paletteOpen,
   onBegin,
@@ -93,10 +96,6 @@ export function EditModeBar({
   onSave,
   onDiscard,
 }: EditModeBarProps) {
-  // Called in both modes: it owns the rotation clock, which holds the page on
-  // its target while an edit freezes it.
-  const rotation = useEngineRotation()
-
   if (!editing) {
     return (
       <>

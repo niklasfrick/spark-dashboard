@@ -2,7 +2,7 @@ import { useLayoutEffect, type CSSProperties, type RefObject } from 'react'
 import { placePopover, VIEWPORT_MARGIN } from '@/lib/popoverPlacement'
 
 /** The height there is to show a popover in, set on it by `useAnchoredPosition`. */
-export const POPOVER_MAX_HEIGHT = 'var(--popover-max-height)'
+const POPOVER_MAX_HEIGHT = 'var(--popover-max-height)'
 
 /**
  * What every popover placed by `useAnchoredPosition` wears, beside its width.

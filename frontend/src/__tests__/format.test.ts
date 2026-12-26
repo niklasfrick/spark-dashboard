@@ -549,12 +549,12 @@ describe('coverageNote', () => {
           { group: 'PrefixCache', included: 2 },
         ],
       }),
-    ).toBe('2 of 3 engines')
+    ).toBe('2 of 3 reporting')
   })
 
   it('counts the engines of a single group', () => {
     expect(coverageNote({ running: 4, groups: [{ group: 'Throughput', included: 1 }] })).toBe(
-      '1 of 4 engines',
+      '1 of 4 reporting',
     )
   })
 
@@ -567,7 +567,7 @@ describe('coverageNote', () => {
           { group: 'PrefixCache', included: 1 },
         ],
       }),
-    ).toBe('KV cache 2 of 3, prefix cache 1 of 3 engines')
+    ).toBe('KV cache 2 of 3, prefix cache 1 of 3 reporting')
   })
 
   it('names every group, the complete ones too, and starts as a sentence', () => {
@@ -579,7 +579,7 @@ describe('coverageNote', () => {
           { group: 'ActiveRequests', included: 2 },
         ],
       }),
-    ).toBe('Throughput 3 of 3, active requests 2 of 3 engines')
+    ).toBe('Throughput 3 of 3, active requests 2 of 3 reporting')
   })
 
   it('names the tile-grain latency groups one by one', () => {
@@ -591,7 +591,7 @@ describe('coverageNote', () => {
           { group: 'TpotMean', included: 1 },
         ],
       }),
-    ).toBe('TTFT mean 2 of 2, TPOT mean 1 of 2 engines')
+    ).toBe('TTFT mean 2 of 2, TPOT mean 1 of 2 reporting')
   })
 })
 
@@ -610,7 +610,7 @@ describe('formatReading', () => {
     expect(formatReading(4_200, 'ms')).toEqual({ value: '4.20', unit: 's' })
     expect(formatReading(3, 'count')).toEqual({ value: '3', unit: '' })
     expect(formatReading(6.52, 'per-step')).toEqual({ value: '6.5', unit: '/step' })
-    expect(formatReading(3.417, 'tokens-per-draft')).toEqual({ value: '3.42', unit: 'tok/draft' })
+    expect(formatReading(3.417, 'tokens-per-draft')).toEqual({ value: '3.42', unit: '/draft' })
   })
 
   it('writes four digits and more in groups of three, without tenths', () => {

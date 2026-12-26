@@ -10,23 +10,31 @@ import { readingText, reservedDigits, reservedWidth } from './forms/figure'
 import { NotReported, Value } from './forms/Value'
 import type { PanelHeader as Header } from './panelFrame'
 import {
+  EACH_MIN_PX,
   FIGURES_BESIDE_PX,
+  FIGURES_GAP_PX,
   FRAME,
-  NARROW_PX,
+  HEADER_GAP_PX,
   SMALL_FIGURES_PX,
+  besideFigure,
+  controlsWidth,
   eachFigurePx,
+  eachWidths,
+  headerFigure,
   panelDensity,
+  saysUnit,
   type Density,
 } from './panels/mode'
 
 /** Room a title keeps beside several figures, which shrink to leave it. */
 const TITLE_MIN_PX = 190
-/** Between two of several figures. */
-const FIGURES_GAP_PX = 18
-const EACH_MIN_PX = 18
 
-/** Under this panel width a state says what it is and not for how long. */
+/** Under this panel width a state says what it is, and not of which series or
+ *  for how long. */
 const DURATION_MIN_PX = 300
+
+/** The least a value shrinks to beside the buttons of edit mode. */
+const EDITED_MIN_PX = 20
 
 /**
  * The top of a panel: its name, then what it is read from or, while a value is
@@ -57,22 +65,33 @@ export function PanelHeader({
   const worst = outside[0]
   const critical = worst?.state.level === 'critical'
 
-  const narrow = size.width > 0 && size.width < NARROW_PX
-  const beside =
-    figures === 'one' ? !narrow : small || size.width >= FIGURES_BESIDE_PX || size.width === 0
+  const roomy = size.width === 0 || size.width >= DURATION_MIN_PX
+  const frameButtons = controls ? controlsWidth(size) + HEADER_GAP_PX : 0
+  const one = figures === 'one' && readings.length > 0 ? headerFigure(title, readings[0], size) : null
+  // Edit mode has less room beside the title, and nothing may move for it. The
+  // value shrinks into what there is, or waits until the buttons are gone.
+  const px =
+    one && !one.under && controls
+      ? besideFigure(title, readings[0], size, EDITED_MIN_PX, frameButtons)
+      : one?.px
+  const beside = one
+    ? !one.under
+    : small || size.width >= FIGURES_BESIDE_PX || size.width === 0
   const values =
-    figures === 'one' && readings.length > 0 ? (
-      <HeaderValue reading={readings[0]} size={frame.figure} outside={outside} critical={critical} />
+    one ? (
+      px && (
+        <HeaderValue reading={readings[0]} size={px} outside={outside} critical={critical} />
+      )
     ) : figures === 'each' && readings.length > 0 ? (
       <HeaderValues
         readings={readings}
         density={density}
         keys={keys}
-        room={size.width - 2 * frame.padX - (beside ? TITLE_MIN_PX : 0)}
+        room={size.width - 2 * frame.padX - (beside ? TITLE_MIN_PX + frameButtons : 0)}
       />
     ) : null
   // In a small panel several values share a line under the title.
-  const under = values !== null && (!beside || (small && figures === 'each'))
+  const under = Boolean(values) && (!beside || (small && figures === 'each'))
 
   // The fill reaches the panel's edges and into the gap below, out of space
   // the header has in every state.
@@ -90,40 +109,51 @@ export function PanelHeader({
         padding: `${frame.padY}px ${frame.padX}px ${bleed}px`,
       }}
     >
-      <div className="flex items-start justify-between gap-2.5">
+      <div
+        className="flex items-start justify-between"
+        style={{ gap: HEADER_GAP_PX, minHeight: one && !one.under ? one.px : undefined }}
+      >
         <div className={cn('min-w-0 flex-1', small && 'flex items-center gap-[5px]')}>
           {small && worst && <StateIcon level={worst.state.level} />}
           <h3
-            className={cn('truncate', TITLE_SIZE[density])}
-            style={{ lineHeight: `${frame.title}px` }}
+            className="truncate"
+            style={{ lineHeight: `${frame.title}px`, fontSize: frame.titlePx }}
           >
             {title}
           </h3>
-          <Source header={header} density={density} hidden={small || worst !== undefined} />
+          <Source
+            header={header}
+            density={density}
+            hidden={small || worst !== undefined}
+            roomy={roomy}
+          />
           {worst && (
             <StateLine
               worst={worst}
-              named={header?.several === true}
+              // The plate below says which.
+              named={header?.several === true && roomy}
               at={header?.at}
               density={density}
-              timed={size.width === 0 || size.width >= DURATION_MIN_PX}
+              timed={roomy}
             />
           )}
         </div>
-        {!small && header?.actions}
+        {/* As high as the titles whatever their own height, and gone while the
+            panel is edited, when the frame's own buttons need the room. */}
+        {!small && !controls && header?.actions && (
+          <div
+            className="flex shrink-0 items-center"
+            style={{ height: frame.title + frame.subtitle }}
+          >
+            {header.actions}
+          </div>
+        )}
         {!under && values}
         {controls}
       </div>
       {under && <div className={small ? 'mt-0.5' : 'mt-1.5'}>{values}</div>}
     </div>
   )
-}
-
-const TITLE_SIZE: Record<Density, string> = {
-  small: 'text-[13px]',
-  medium: 'text-sm',
-  wide: 'text-[15px]',
-  large: 'text-lg',
 }
 
 const SUBTITLE_SIZE = (density: Density) => (density === 'large' ? 'text-sm' : 'text-xs')
@@ -134,13 +164,16 @@ function Source({
   header,
   density,
   hidden,
+  roomy,
 }: {
   header: Header | null
   density: Density
   hidden: boolean
+  /** Both the verdict and the name fit. */
+  roomy: boolean
 }) {
   if (!header?.source) return null
-  const { source, detail, sourceTitle = source, logo, warning } = header
+  const { source, detail, sourceTitle = source, verdict, logo, warning } = header
   return (
     <p
       title={sourceTitle}
@@ -150,7 +183,8 @@ function Source({
       )}
       style={hidden ? undefined : { lineHeight: `${FRAME[density].subtitle}px` }}
     >
-      {logo && (
+      {/* The mark stands before the name it goes with, or not at all. */}
+      {logo && !verdict && (
         <img
           src={logo.url}
           alt={logo.alt}
@@ -165,8 +199,12 @@ function Source({
       {/* One line that truncates as a whole, with the source on its own in it
           to be found by. */}
       <span className="truncate">
-        <span>{source}</span>
-        {detail && <span>, {detail}</span>}
+        {verdict && <span>{verdict}</span>}
+        <span className={verdict && !roomy ? 'sr-only' : undefined}>
+          {verdict && ', '}
+          <span>{source}</span>
+          {detail && <span>, {detail}</span>}
+        </span>
       </span>
     </p>
   )
@@ -220,7 +258,7 @@ function HeaderValue({
   return (
     // The room of the longest value the scale has, so the title beside it does
     // not move with the digits.
-    <div className="flex shrink-0 justify-end" style={{ minWidth: reservedWidth(reading, size) }}>
+    <div className="flex shrink-0 justify-end" style={{ minWidth: `min(100%, ${reservedWidth(reading, size)}px)` }}>
       <Value reading={reading} size={size} level={critical ? null : level} inherit={critical} />
     </div>
   )
@@ -243,11 +281,7 @@ function HeaderValues({
   const lost = useConnectionLost()
   const small = density === 'small'
   const step = eachFigurePx(density)
-  const oneUnit = readings.every(
-    (reading) => readingText(reading).unit === readingText(readings[0]).unit,
-  )
-  const says = (i: number) => !oneUnit || i === readings.length - 1
-  const widths = (px: number) => readings.map((reading, i) => reservedWidth(reading, px, says(i) ? 0.36 : 0))
+  const widths = (px: number) => eachWidths(readings, px)
   const wide = (px: number) =>
     widths(px).reduce((sum, width) => sum + width, FIGURES_GAP_PX * (readings.length - 1))
   let px = step
@@ -286,7 +320,7 @@ function HeaderValues({
                   >
                     {value}
                   </b>
-                  {unit && says(i) && (
+                  {unit && saysUnit(readings, i) && (
                     <span className="text-xs text-ink-2">{unit}</span>
                   )}
                 </>

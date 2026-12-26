@@ -505,7 +505,7 @@ describe('gpuSeries', () => {
   })
 
   it('charts a GPU’s own memory and fan on both key shapes', () => {
-    // The two series behind the GPU Memory and GPU Fan panels (#110), which
+    // The two series behind the GPU memory and GPU fan panels (#110), which
     // resolve their keys through `gpuSeries` like every other GPU panel.
     const store = new MetricsHistoryStore()
     store.ingest(makeSnapshot(1000))
