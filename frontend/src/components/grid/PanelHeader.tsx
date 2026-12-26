@@ -19,6 +19,12 @@ import {
   type Density,
 } from './panels/mode'
 
+/** Room a title keeps beside several figures, which shrink to leave it. */
+const TITLE_MIN_PX = 190
+/** Between two of several figures. */
+const FIGURES_GAP_PX = 18
+const EACH_MIN_PX = 18
+
 /** Under this panel width a state says what it is and not for how long. */
 const DURATION_MIN_PX = 300
 
@@ -43,12 +49,11 @@ export function PanelHeader({
   /** The frame's own buttons, in edit mode. */
   controls?: ReactNode
 }) {
-  const lost = useConnectionLost()
   const density = panelDensity(size)
   const frame = FRAME[density]
   const small = density === 'small'
   const { figures = 'none', readings = [], keys = 'line' } = header ?? {}
-  const outside = lost ? [] : (header?.excursions ?? [])
+  const outside = header?.excursions ?? []
   const worst = outside[0]
   const critical = worst?.state.level === 'critical'
 
@@ -59,14 +64,19 @@ export function PanelHeader({
     figures === 'one' && readings.length > 0 ? (
       <HeaderValue reading={readings[0]} size={frame.figure} outside={outside} critical={critical} />
     ) : figures === 'each' && readings.length > 0 ? (
-      <HeaderValues readings={readings} density={density} keys={keys} spread={!beside} />
+      <HeaderValues
+        readings={readings}
+        density={density}
+        keys={keys}
+        room={size.width - 2 * frame.padX - (beside ? TITLE_MIN_PX : 0)}
+      />
     ) : null
   // In a small panel several values share a line under the title.
   const under = values !== null && (!beside || (small && figures === 'each'))
 
   // The fill reaches the panel's edges and into the gap below, out of space
   // the header has in every state.
-  const bleed = Math.round(frame.gap * 0.6)
+  const bleed = Math.floor(frame.gap / 2)
   return (
     <div
       data-panel-header
@@ -130,7 +140,7 @@ function Source({
   hidden: boolean
 }) {
   if (!header?.source) return null
-  const { source, sourceTitle = source, logo, warning } = header
+  const { source, detail, sourceTitle = source, logo, warning } = header
   return (
     <p
       title={sourceTitle}
@@ -152,7 +162,12 @@ function Source({
         />
       )}
       {warning && <TriangleAlert aria-label={warning} className="size-3.5 text-ink" />}
-      <span className="truncate">{source}</span>
+      {/* One line that truncates as a whole, with the source on its own in it
+          to be found by. */}
+      <span className="truncate">
+        <span>{source}</span>
+        {detail && <span>, {detail}</span>}
+      </span>
     </p>
   )
 }
@@ -217,37 +232,49 @@ function HeaderValues({
   readings,
   density,
   keys,
-  spread,
+  room,
 }: {
   readings: readonly SeriesReading[]
   density: Density
   keys: 'line' | 'part'
-  spread: boolean
+  /** The width they share, in px. Nothing or less is unmeasured. */
+  room: number
 }) {
   const lost = useConnectionLost()
   const small = density === 'small'
-  const px = eachFigurePx(density)
+  const step = eachFigurePx(density)
   const oneUnit = readings.every(
     (reading) => readingText(reading).unit === readingText(readings[0]).unit,
   )
+  const says = (i: number) => !oneUnit || i === readings.length - 1
+  const widths = (px: number) => readings.map((reading, i) => reservedWidth(reading, px, says(i) ? 0.36 : 0))
+  const wide = (px: number) =>
+    widths(px).reduce((sum, width) => sum + width, FIGURES_GAP_PX * (readings.length - 1))
+  let px = step
+  while (!small && room > 0 && px > EACH_MIN_PX && wide(px) > room) px -= 2
+  const reserved = widths(px)
   return (
     <dl
-      className={cn(
-        small ? 'flex items-center gap-3' : spread ? 'grid auto-cols-fr grid-flow-col gap-2' : 'flex gap-[18px]',
-      )}
-      style={small ? { height: SMALL_FIGURES_PX } : undefined}
+      className={cn('flex', small && 'items-center gap-3')}
+      style={small ? { height: SMALL_FIGURES_PX } : { gap: FIGURES_GAP_PX, width: wide(px) }}
     >
       {readings.map((reading, i) => {
         const { value, unit } = readingText(reading)
         return (
-          <div key={reading.id} className={cn('min-w-0', small && 'flex items-baseline gap-1.5')}>
+          <div
+            key={reading.id}
+            className={cn('min-w-0', small && 'flex items-baseline gap-1.5')}
+            // The room of its longest value, so the one after it stays put.
+            style={small ? undefined : { flex: `0 1 ${reserved[i]}px` }}
+          >
             <dt className="flex items-center gap-1.5 truncate text-xs text-ink-2">
               <SeriesKey index={i} kind={keys} />
               {reading.label}
             </dt>
             <dd
               className="flex items-baseline gap-1 whitespace-nowrap"
-              style={{ minHeight: px, lineHeight: `${px}px` }}
+              // The step's own height, which the body below was measured against.
+              style={{ minHeight: step, lineHeight: `${step}px` }}
             >
               {reading.now.state === 'not-reported' ? (
                 <NotReported />
@@ -259,7 +286,7 @@ function HeaderValues({
                   >
                     {value}
                   </b>
-                  {unit && (!oneUnit || i === readings.length - 1) && (
+                  {unit && says(i) && (
                     <span className="text-xs text-ink-2">{unit}</span>
                   )}
                 </>

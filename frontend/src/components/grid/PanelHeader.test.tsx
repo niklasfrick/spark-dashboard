@@ -1,10 +1,10 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { ConnectionLostContext } from '@/hooks/useConnectionLost'
 import type { ElementSize } from '@/hooks/useElementSize'
 import { makeReading } from '@/test/readings'
 import { PanelHeader } from './PanelHeader'
 import type { PanelHeader as Header } from './panelFrame'
+import { eachFigurePx } from './panels/mode'
 
 const MEDIUM = { width: 320, height: 240 }
 const SMALL = { width: 150, height: 110 }
@@ -26,12 +26,8 @@ function header(level?: 'warning' | 'critical'): Header {
   }
 }
 
-function show(value: Header | null, size: ElementSize = MEDIUM, lost = false) {
-  return render(
-    <ConnectionLostContext.Provider value={lost}>
-      <PanelHeader title="GPU temperature" header={value} size={size} />
-    </ConnectionLostContext.Provider>,
-  )
+function show(value: Header | null, size: ElementSize = MEDIUM) {
+  return render(<PanelHeader title="GPU temperature" header={value} size={size} />)
 }
 
 const shown = (text: string) => !screen.getByText(text).closest('.sr-only')
@@ -76,13 +72,6 @@ describe('PanelHeader', () => {
     expect(screen.getByText('Temperature above 70 °C for 1 min 31 s')).toBeInTheDocument()
   })
 
-  it('gives up every state while the connection is lost', () => {
-    const { container } = show(header('critical'), MEDIUM, true)
-    expect(shown('GPU 0')).toBe(true)
-    expect(container.querySelector('[data-critical], [data-state]')).toBeNull()
-    expect(screen.getByText('75')).toBeInTheDocument()
-  })
-
   it('names each of several values, and writes a unit they share once', () => {
     const rate = (id: string, value: number) =>
       makeReading({ id, label: id, unit: 'bytes-per-sec', max: null, now: { state: 'value', value } })
@@ -101,5 +90,20 @@ describe('PanelHeader', () => {
     rerender(<PanelHeader title="Disk" header={pair(900 * 1024)} size={MEDIUM} />)
     expect(screen.getByText('MB/s')).toBeInTheDocument()
     expect(screen.getByText('KB/s')).toBeInTheDocument()
+  })
+  it('shrinks several values rather than push the title out', () => {
+    const wide = (id: string) =>
+      makeReading({ id, label: id, unit: 'tokens-per-sec', max: null, now: { state: 'value', value: 12_345 } })
+    const readings = ['Live', 'Avg', 'Per-Req Avg'].map(wide)
+    const px = (width: number) => {
+      const size = { width, height: 350 }
+      const { container, unmount } = show({ source: 'vLLM', figures: 'each', readings }, size)
+      const { fontSize } = container.querySelector('b')!.style
+      unmount()
+      return parseFloat(fontSize)
+    }
+    expect(px(1200)).toBe(eachFigurePx('large'))
+    expect(px(620)).toBeLessThan(px(1200))
+    expect(px(620)).toBeGreaterThanOrEqual(18)
   })
 })
