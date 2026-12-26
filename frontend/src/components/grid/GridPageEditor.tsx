@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { LiveMotionContext } from '@/hooks/useLiveMotion'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PageSelectionProvider } from '@/hooks/PageSelectionProvider'
-import { useElementSize } from '@/hooks/useElementSize'
 import type { SaveOutcome } from '@/lib/dashboard/client'
 import {
   addPanel,
@@ -18,10 +19,9 @@ import {
 import { readGeometry } from '@/lib/dashboard/grid'
 import { defaultPanelSize, defaultPanelTitle, type PanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPage, type DashboardPanel } from '@/lib/dashboard/schema'
+import { PHONE } from './breakpoint'
 import { EditModeBar, type Refusal } from './EditModeBar'
 import { EmptyPageHint } from './EmptyPageHint'
-import { EngineRotationControl } from './EngineRotationControl'
-import { isNarrow } from './breakpoint'
 import { GridPage, type GridEditing, type PanelChrome } from './GridPage'
 
 /** What the page last had no room for: a drop the grid would not take, a panel
@@ -50,16 +50,20 @@ interface GridPageEditorProps {
   page: DashboardPage
   /** Nothing can be written on this instance; the standing banner says why. */
   readOnly: boolean
+  /** Where in the header this page's controls go, once it is there. */
+  controls: Element | null
+  /** The alarms, for the edit bar, which takes the whole header. */
+  status?: ReactNode
   onSave: (panels: DashboardPanel[]) => Promise<SaveOutcome['status']>
   /**
    * The page's Page config control. Its writes are immediate and not part of
    * the edit session, so it is handed in whole and only placed here.
    */
-  pageConfig?: ReactNode
+  tools?: ReactNode
   /**
-   * Whether a session is open, for the page list in the header. The session is a
-   * working copy that dies with this component, so switching pages while one is
-   * open would throw it away — the header withholds that until it is settled.
+   * Whether a session is open, for the header, which is the edit bar while one
+   * is. The session is a working copy that dies with this component, so
+   * switching pages would throw it away, and the edit bar offers no other page.
    */
   onEditingChange?: (editing: boolean) => void
 }
@@ -84,31 +88,29 @@ interface GridPageEditorProps {
 export function GridPageEditor({
   page,
   readOnly,
+  controls,
+  status,
   onSave,
-  pageConfig,
+  tools,
   onEditingChange,
 }: GridPageEditorProps) {
   const [session, setSession] = useState<EditSession | null>(null)
   const [saving, setSaving] = useState(false)
-  const [containerRef, { width }] = useElementSize<HTMLDivElement>()
-  // Below the breakpoint the grid stacks into one column derived from the
-  // desktop arrangement, which is not an arrangement anyone authored and must
-  // never be saved as one. The session goes on editing the desktop arrangement
-  // there: adding, removing, Undo and each panel's settings never touch the
-  // column, and the grid records nothing the column does. Only moving and
+  // On a phone the page is one column, which is derived from the desktop
+  // arrangement: nobody authored it, and it must never be saved as one. The
+  // session goes on editing the desktop arrangement there: adding, removing,
+  // Undo and each panel's settings never touch the column. Only moving and
   // resizing wait for a wider screen. So a session works at any width, crosses
-  // the breakpoint either way intact, and saves the same document wherever it
-  // is saved.
-  const narrow = isNarrow(width)
-
+  // over either way intact, and saves the same document wherever it is saved.
+  const phone = useMediaQuery(PHONE)
   const editing = session !== null
   // Told rather than derived: the header is a sibling of this component, and
   // the session it needs to know about is deliberately private to it.
   useEffect(() => {
     onEditingChange?.(editing)
     // A page reached with the back button unmounts the editor and takes the
-    // session with it. Without this the header would stay locked against a
-    // session that no longer exists, with no button left on screen to end it.
+    // session with it. Without this the header would stay an edit bar with
+    // nothing in it.
     return () => onEditingChange?.(false)
   }, [editing, onEditingChange])
 
@@ -276,61 +278,53 @@ export function GridPageEditor({
   const removedTitle = session?.removed ? panelTitle(session.removed.panel) : null
 
   return (
-    <div
-      ref={containerRef}
-      // Inline rather than Tailwind, for the same reason `GridPage` measures
-      // itself inline: the height it hands down is what the grid divides into
-      // rows, so the column has to hold up in the browser test project too,
-      // which runs no Tailwind build.
-      style={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}
-    >
-      {/* The page's selection lives here rather than in the grid, so the edit
-          bar's engine rotation steps the same selection every following panel
-          reads. It is per page because this editor is keyed by page id: a page
-          opened at another id starts from its own source — or the host's
-          defaults — again.
+    // The page's selection lives here rather than in the grid, so the edit
+    // bar's engine rotation steps the same selection every following panel
+    // reads. It is per page because this editor is keyed by page id: a page
+    // opened at another id starts from its own source, or the host's defaults,
+    // again.
+    //
+    // Everything inside holds still while the page is being edited: no engine
+    // rotation, no chart or log redrawing under a panel in flight, and no
+    // target appearing in a panel's settings' own lists while the operator is
+    // choosing between them.
+    <PageSelectionProvider source={page.source}>
+      <LiveMotionContext.Provider value={session === null}>
+        {controls &&
+          createPortal(
+            <EditModeBar
+              pageName={page.name}
+              editing={editing}
+              dirty={dirty}
+              readOnly={readOnly}
+              saving={saving}
+              narrow={phone}
+              refused={refused}
+              removed={removedTitle}
+              tools={tools}
+              status={status}
+              paletteOpen={session?.paletteOpen ?? false}
+              onBegin={() => begin(false)}
+              onAdd={add}
+              onUndoRemove={undoRemove}
+              onSave={() => void save()}
+              onDiscard={() => setSession(null)}
+            />,
+            controls,
+          )}
 
-          Everything inside holds still while the page is being edited: no
-          engine rotation, no counting, no chart or log redrawing under a panel
-          in flight — and no target appearing in a panel's settings' own lists
-          while the operator is choosing between them. */}
-      <PageSelectionProvider source={page.source}>
-        <LiveMotionContext.Provider value={session === null}>
-          <EditModeBar
-            editing={session !== null}
-            dirty={dirty}
-            readOnly={readOnly}
-            saving={saving}
-            narrow={narrow}
-            refused={refused}
-            removed={removedTitle}
-            rotation={<EngineRotationControl />}
-            pageConfig={pageConfig}
-            paletteOpen={session?.paletteOpen ?? false}
-            onBegin={() => begin(false)}
-            onAdd={add}
-            onUndoRemove={undoRemove}
-            onSave={() => void save()}
-            onDiscard={() => setSession(null)}
+        <div style={{ height: '100%', position: 'relative' }}>
+          <GridPage
+            page={shown}
+            editing={session ? editingApi : undefined}
+            chrome={session ? chrome : undefined}
+            reveal={session?.arrived}
           />
-
-          <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
-            <GridPage
-              page={shown}
-              editing={session ? editingApi : undefined}
-              chrome={session ? chrome : undefined}
-              reveal={session?.arrived}
-            />
-            {shown.panels.length === 0 && (
-              <EmptyPageHint
-                editing={editing}
-                readOnly={readOnly}
-                onAddPanels={() => begin(true)}
-              />
-            )}
-          </div>
-        </LiveMotionContext.Provider>
-      </PageSelectionProvider>
-    </div>
+          {shown.panels.length === 0 && (
+            <EmptyPageHint editing={editing} readOnly={readOnly} onAddPanels={() => begin(true)} />
+          )}
+        </div>
+      </LiveMotionContext.Provider>
+    </PageSelectionProvider>
   )
 }

@@ -47,12 +47,16 @@ export function readingOrder(content: DashboardPage): string[] {
     .map((panel) => panel.id)
 }
 
+/** Between two panels in the column, as between any two on the grid. */
+const COLUMN_GAP = 6
+
 /**
- * The page is one full-width column, top to bottom in reading order, and no
- * row between two panels is empty.
+ * The page is one full-width column, top to bottom in reading order, with the
+ * grid's own gap between two panels and nothing more. The tab key goes through
+ * it in the same order.
  *
- * Width and order are read off where the panels are drawn rather than off the
- * engine's numbers, so a panel still on its way into the stack does not pass.
+ * All of it is read off where the panels are drawn: the engine keeps the cells
+ * of the desktop arrangement the whole time.
  */
 export function expectReadingOrderStack(container: HTMLElement, content: DashboardPage): void {
   const grid = container.querySelector('.grid-stack')!.getBoundingClientRect()
@@ -65,15 +69,9 @@ export function expectReadingOrderStack(container: HTMLElement, content: Dashboa
     expect(Math.round(box.width), `${id} spans the page`).toBe(Math.round(grid.width))
   }
 
-  const stacked = drawn.sort((a, b) => a.box.top - b.box.top).map(({ id }) => id)
-  expect(stacked).toEqual(readingOrder(content))
-
-  // Each panel starts on the row the one above it ends on.
-  const cells = panelGeometry(container)
-  let row = 0
-  for (const id of stacked) {
-    expect(cells.get(id), id).toMatchObject({ x: 0, y: row, w: 1 })
-    row += cells.get(id)!.h
+  expect(drawn.map(({ id }) => id)).toEqual(readingOrder(content))
+  for (const [index, { id, box }] of drawn.entries()) {
+    if (index > 0) expect(box.top - drawn[index - 1].box.bottom, id).toBeCloseTo(COLUMN_GAP, 0)
   }
 }
 

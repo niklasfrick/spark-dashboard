@@ -348,7 +348,7 @@ describe('the log panel', () => {
     act(() => socketFor(ALPHA).close())
 
     expect(
-      within(region('Engine Logs')).getByText(/Log viewer not enabled on this server/),
+      within(region('Engine Logs')).getByText(/Restart the dashboard with/),
     ).toBeInTheDocument()
     // Nothing to retry: the route does not exist on this deployment.
     act(() => vi.advanceTimersByTime(30_000))
@@ -390,7 +390,7 @@ describe('the log panel', () => {
     })
 
     const following = within(region('Following Logs'))
-    fireEvent.change(following.getByPlaceholderText('Filter lines containing...'), {
+    fireEvent.change(following.getByRole('searchbox', { name: 'Filter lines' }), {
       target: { value: 'error' },
     })
 
@@ -398,14 +398,21 @@ describe('the log panel', () => {
     // other keeps showing everything from the same buffer.
     expect(following.getByText('ERROR: cuda out of memory')).toBeInTheDocument()
     expect(following.queryByText('INFO: all good')).not.toBeInTheDocument()
+    expect(following.getByText('1 of 2')).toBeInTheDocument()
+
+    // The same text can say which lines to leave out.
+    fireEvent.click(following.getByRole('button', { name: 'Hide matches' }))
+    expect(following.queryByText('ERROR: cuda out of memory')).not.toBeInTheDocument()
+    expect(following.getByText('INFO: all good')).toBeInTheDocument()
 
     const pinned = within(region('Pinned Logs'))
     expect(pinned.getByText('INFO: all good')).toBeInTheDocument()
 
     // Pause is per panel too.
-    fireEvent.click(following.getByText('⏵ Live'))
-    expect(following.getByText('⏸ Paused')).toBeInTheDocument()
-    expect(pinned.getByText('⏵ Live')).toBeInTheDocument()
+    fireEvent.click(following.getByRole('button', { name: 'Pause' }))
+    expect(following.getByText('Paused.')).toBeInTheDocument()
+    expect(following.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
+    expect(pinned.getByRole('button', { name: 'Pause' })).toBeInTheDocument()
   })
 
   it('streams an engine that is not serving, which is when logs matter most', () => {
@@ -440,7 +447,7 @@ describe('the log panel', () => {
     )
 
     expect(sockets()).toHaveLength(0)
-    expect(within(region('Engine Logs')).getByText(`No engine at ${BETA} — repoint this panel.`))
+    expect(within(region('Engine Logs')).getByText(`No engine at ${BETA}. Pick another source in the panel settings.`))
       .toBeInTheDocument()
   })
 
@@ -448,7 +455,7 @@ describe('the log panel', () => {
     render(<Page engines={[]} panels={[logPanel('logs', 'Engine Logs')]} />)
 
     expect(sockets()).toHaveLength(0)
-    expect(within(region('Engine Logs')).getByText('No inference engine running.')).toBeInTheDocument()
+    expect(within(region('Engine Logs')).getByText('No inference engine is running on this host. This panel fills when one starts.')).toBeInTheDocument()
   })
 
   it('names the engine it is streaming on a host running several', () => {
@@ -459,6 +466,6 @@ describe('the log panel', () => {
       />,
     )
 
-    expect(within(region('Engine Logs')).getByText('vLLM localhost:8000')).toBeInTheDocument()
+    expect(within(region('Engine Logs')).getByText('Qwen3-8B, vLLM localhost:8000')).toBeInTheDocument()
   })
 })

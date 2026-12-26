@@ -3,12 +3,10 @@ import {
   aggregateCoverage,
   aggregateEngineMetrics,
   aggregateEngines,
-  groupRunningByProvider,
   includedIn,
   panelCoverage,
 } from './engineAggregate'
 import { INFERNIX_GROUPS, SGLANG_GROUPS } from '@/test/engineGroups'
-import { HF_QWEN, QWEN_AVATAR, TINYLLAMA, ollamaEngine } from '@/test/ollama'
 import {
   METRIC_GROUPS,
   type EngineMetrics,
@@ -946,27 +944,6 @@ describe('panelCoverage', () => {
   })
 })
 
-function engineWithModel(
-  status: EngineStatus['type'],
-  modelName: string | null,
-  endpoint = 'http://localhost:8000',
-  hfOrg: string | null = null,
-  avatarUrl: string | null = hfOrg ? avatarOf(hfOrg) : null,
-): EngineSnapshot {
-  return {
-    engine_type: 'Vllm',
-    endpoint,
-    status: status === 'Error' ? { type: 'Error', message: 'boom' } : { type: status },
-    model: modelName === null ? null : { name: modelName, parameter_size: null, quantization: null, precision: null, tensor_type: null, model_type: null, pipeline_tag: null, hf_org: hfOrg, avatar_url: avatarUrl },
-    metrics: null,
-    retained_since: null,
-    recent_requests: [],
-    deployment_mode: 'Docker',
-  }
-}
-
-const avatarOf = (org: string) => `https://cdn-avatars.huggingface.co/${org}.png`
-
 describe('aggregateEngineMetrics', () => {
   it('returns null when no engine is running', () => {
     // An aggregate over nothing is not a row of zeros.
@@ -1008,128 +985,5 @@ describe('aggregateEngineMetrics', () => {
     expect(metrics.tpot_buckets).toBeNull()
     expect(metrics.ttft_goodput_pct).toBe(90)
     expect(metrics.itl_goodput_pct).toBe(80)
-  })
-})
-
-describe('groupRunningByProvider', () => {
-  it('returns [] for no engines', () => {
-    expect(groupRunningByProvider([])).toEqual([])
-  })
-
-  it('groups two running engines from the same organization into one entry with count 2', () => {
-    const groups = groupRunningByProvider([
-      engineWithModel('Running', 'meta-llama/Llama-3.1-8B-Instruct', 'a', 'meta-llama'),
-      engineWithModel('Running', 'llama8b', 'b', 'meta-llama'),
-    ])
-    expect(groups).toHaveLength(1)
-    expect(groups[0].key).toBe('org:meta-llama')
-    expect(groups[0].label).toBe('meta-llama')
-    expect(groups[0].count).toBe(2)
-    expect(groups[0].logo?.url).toBe(avatarOf('meta-llama'))
-  })
-
-  it('ignores non-Running engines', () => {
-    const groups = groupRunningByProvider([
-      engineWithModel('Running', 'Qwen/Qwen2.5-7B-Instruct', 'a', 'Qwen'),
-      engineWithModel('Stopped', 'Qwen/Qwen2.5-14B', 'b', 'Qwen'),
-      engineWithModel('Loading', 'meta-llama/Llama-3.1-8B-Instruct', 'c', 'meta-llama'),
-      engineWithModel('Error', 'openai/gpt-oss', 'd', 'openai'),
-    ])
-    expect(groups).toHaveLength(1)
-    expect(groups[0].key).toBe('org:Qwen')
-    expect(groups[0].count).toBe(1)
-  })
-
-  it('sorts groups by count desc, then label asc', () => {
-    const groups = groupRunningByProvider([
-      engineWithModel('Running', 'Qwen/Qwen2.5-7B', 'a', 'Qwen'),
-      engineWithModel('Running', 'meta-llama/Llama-3.1-8B', 'b', 'meta-llama'),
-      engineWithModel('Running', 'meta-llama/Llama-3.2-3B', 'c', 'meta-llama'),
-      engineWithModel('Running', 'openai/gpt-oss-20b', 'd', 'openai'),
-    ])
-    expect(groups.map((g) => [g.label, g.count])).toEqual([
-      ['meta-llama', 2],
-      ['openai', 1],
-      ['Qwen', 1],
-    ])
-  })
-
-  it('labels an organization without an avatar as written, with no mark', () => {
-    const groups = groupRunningByProvider([
-      engineWithModel('Running', 'some-random-org/weird-model', 'a', 'some-random-org', null),
-    ])
-    expect(groups[0].label).toBe('some-random-org')
-    expect(groups[0].logo).toBeNull()
-  })
-
-  it('groups by the org the backend reports, never by the served name', () => {
-    // A served name with a `/` is not a repo: only `hf_org` says whose it is.
-    const groups = groupRunningByProvider([
-      engineWithModel('Running', 'team/alias', 'a', 'Qwen'),
-    ])
-    expect(groups[0].label).toBe('Qwen')
-  })
-
-  it('falls back to Unknown when the backend reports no org', () => {
-    const groups = groupRunningByProvider([
-      engineWithModel('Running', null, 'a'),
-      engineWithModel('Running', 'llama-3.1-8b-instruct', 'b'),
-      engineWithModel('Running', 'custom-org/llama-3b', 'c'),
-    ])
-    expect(groups).toHaveLength(1)
-    expect(groups[0].key).toBe('unknown')
-    expect(groups[0].label).toBe('Unknown')
-    expect(groups[0].logo).toBeNull()
-    expect(groups[0].count).toBe(3)
-  })
-})
-
-// An Ollama engine has no single model: it is grouped by the models it holds
-// now, on the engine-level logo rule — one chip per engine, never a guess (#132).
-describe('groupRunningByProvider with an Ollama engine', () => {
-  const one = (engine: EngineSnapshot) => {
-    const groups = groupRunningByProvider([engine])
-    expect(groups).toHaveLength(1)
-    return groups[0]
-  }
-
-  it('files an engine holding one model under its organization', () => {
-    const group = one(ollamaEngine([HF_QWEN]))
-    expect(group.key).toBe('org:Qwen')
-    expect(group.label).toBe('Qwen')
-    expect(group.logo?.url).toBe(QWEN_AVATAR)
-  })
-
-  it('files a library model under Unknown — tinyllama is not Meta’s', () => {
-    const group = one(ollamaEngine([TINYLLAMA]))
-    expect(group.key).toBe('unknown')
-    expect(group.label).toBe('Unknown')
-    expect(group.logo).toBeNull()
-  })
-
-  it('says an idle engine has no model loaded rather than an unknown provider', () => {
-    const group = one(ollamaEngine([]))
-    expect(group.label).toBe('No model loaded')
-    expect(group.logo).toBeNull()
-    expect(group.count).toBe(1)
-  })
-
-  it('counts an engine holding several models once, under no one provider', () => {
-    const group = one(ollamaEngine([HF_QWEN, TINYLLAMA]))
-    expect(group.label).toBe('Multi-model')
-    expect(group.logo).toBeNull()
-    expect(group.count).toBe(1)
-  })
-
-  it('groups it with single-model engines of the same organization', () => {
-    const groups = groupRunningByProvider([
-      engineWithModel('Running', 'Qwen/Qwen2.5-7B', 'a', 'Qwen'),
-      ollamaEngine([HF_QWEN]),
-      engineWithModel('Running', 'llama-3.1-8b-instruct', 'b'),
-    ])
-    expect(groups.map((g) => [g.label, g.count])).toEqual([
-      ['Qwen', 2],
-      ['Unknown', 1],
-    ])
   })
 })

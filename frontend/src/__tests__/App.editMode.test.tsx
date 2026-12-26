@@ -10,7 +10,7 @@ import {
 } from '../test/configurationServer'
 import { gridSubstitute } from '../test/gridSubstitute'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
-import { GRID_COLUMNS, GRID_MAX_ROWS } from '../lib/dashboard/grid'
+import { GRID_MAX_ROWS } from '../lib/dashboard/grid'
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 import type { MetricsSnapshot } from '../types/metrics'
 
@@ -141,8 +141,8 @@ describe('entering and leaving edit mode', () => {
 
     expect(gridSubstitute.options().staticGrid).toBe(false)
     expect(gridSubstitute.acceptsLayoutChanges()).toBe(true)
-    // The row cap becomes the engine's business for the session, which is what
-    // makes running out of room a state rather than a scrollbar.
+    // The engine holds the row cap, which is what makes running out of room a
+    // state rather than a scrollbar.
     expect(gridSubstitute.options().maxRow).toBe(GRID_MAX_ROWS)
   })
 
@@ -154,10 +154,6 @@ describe('entering and leaving edit mode', () => {
     await userEvent.click(discard())
 
     expect(gridSubstitute.options().staticGrid).toBe(true)
-    // The cap is off — as the row count a page can never reach, one per cell,
-    // and never as zero, which the library reads as a cap of none and compacts
-    // the whole page into.
-    expect(gridSubstitute.options().maxRow).toBe(GRID_COLUMNS * GRID_MAX_ROWS)
     expect(editLayout()).toBeInTheDocument()
   })
 })
@@ -254,7 +250,7 @@ describe('discarding a session that holds changes', () => {
     act(() => gridSubstitute.moved([{ id: 'mem', x: 0, y: 4, w: 12, h: 4 }]))
     await userEvent.click(discard())
 
-    expect(discardQuestion()).toHaveTextContent('Discard your unsaved changes to this page?')
+    expect(discardQuestion()).toHaveTextContent('Discard your changes?')
     // Still editing, with the change still on the page.
     expect(saveLayout()).toBeInTheDocument()
     expect(placement('mem')).toEqual({ x: 0, y: 4, w: 12, h: 4 })
@@ -401,7 +397,7 @@ describe('a page being edited holds still', () => {
 describe('a page with no panels', () => {
   const noPanelsSentence = () => screen.queryByText('This page has no panels.')
   const addPanels = () => screen.getByRole('button', { name: 'Add panels' })
-  const palette = () => screen.getByRole('region', { name: 'Panel palette' })
+  const palette = () => screen.getByRole('dialog', { name: 'Panel palette' })
 
   it('says so and offers to add panels, instead of showing a black screen', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument([]) })
@@ -423,7 +419,7 @@ describe('a page with no panels', () => {
 
     screen.getByRole('region', { name: 'GPU Power' })
     expect(noPanelsSentence()).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Panel palette' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
   })
 
   it('points at the palette rather than offering to begin, once a session is open', async () => {
@@ -435,7 +431,7 @@ describe('a page with no panels', () => {
     expect(screen.queryByRole('button', { name: 'Add panels' })).not.toBeInTheDocument()
     expect(screen.getByText(/Choose “Add panel” above/)).toBeInTheDocument()
     // The palette is the bar's own button, closed until it is asked for.
-    expect(screen.queryByRole('region', { name: 'Panel palette' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add panel' })).toBeInTheDocument()
   })
 

@@ -2,19 +2,19 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { page as browserPage } from 'vitest/browser'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { GridPageEditor } from '@/components/grid/GridPageEditor'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { FOLLOW } from '@/lib/dashboard/bindings'
 import { GRID_MAX_ROWS, type PanelGeometry } from '@/lib/dashboard/grid'
 import type { PanelType } from '@/lib/dashboard/panels'
 import { DEFAULT_TIME_WINDOW, type DashboardPage } from '@/lib/dashboard/schema'
 import { dragPanelBy, measuredPanel } from '@/test/gridEngine'
+import { EditorUnderHeader } from '@/test/EditorUnderHeader'
 
 // A panel's settings, opened from the gear on its frame, in a real layout
 // engine. They used to be a row inserted above the grid, which took its height
 // from the grid: the row height is the grid's height divided by its rows, so
 // opening them resized every panel on the page (48 px of grid at 1440 × 900).
-// Now they are a dialog beside the gear, and the grid must not move at all.
+// Now they are a dialog beside the panel, and the grid must not move at all.
 //
 // Both questions are about real geometry, which jsdom measures as 0×0. The
 // browser project runs no Tailwind build, so the harness lays the page out
@@ -57,7 +57,7 @@ function Harness() {
           boxSizing: 'border-box',
         }}
       >
-        <GridPageEditor page={CONTENT} readOnly={false} onSave={async () => 'saved' as const} />
+        <EditorUnderHeader page={CONTENT} readOnly={false} onSave={async () => 'saved' as const} />
       </div>
     </MetricsStoreProvider>
   )
@@ -115,15 +115,14 @@ afterAll(async () => {
 })
 
 describe('a panel’s settings in a real layout engine', () => {
-  it('open beside the gear without moving the grid, whole on screen from the bottom-right cell', async () => {
+  it('open beside the panel without moving the grid, whole on screen from the bottom-right cell', async () => {
     const { container } = render(<Harness />)
     await waitFor(() => expect(container.querySelectorAll('.grid-stack-item')).toHaveLength(4))
     await userEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
     await atRest(container)
     const before = geometry(container)
 
-    const gear = screen.getByRole('button', { name: 'Configure Network' })
-    await userEvent.click(gear)
+    await userEvent.click(screen.getByRole('button', { name: 'Configure Network' }))
     const dialog = await screen.findByRole('dialog', { name: 'Network settings' })
     await frames()
 
@@ -137,11 +136,11 @@ describe('a panel’s settings in a real layout engine', () => {
     expect(box.right).toBeLessThanOrEqual(window.innerWidth)
     expect(box.bottom).toBeLessThanOrEqual(window.innerHeight)
 
-    // …beside the gear it was opened from rather than somewhere on the page…
-    const anchor = gear.getBoundingClientRect()
-    expect(Math.abs(box.right - anchor.right)).toBeLessThanOrEqual(8)
-    expect(Math.min(Math.abs(box.top - anchor.bottom), Math.abs(anchor.top - box.bottom)))
-      .toBeLessThanOrEqual(8)
+    // …beside the panel, close to it and off it, so the operator sees what a
+    // choice does…
+    const panel = screen.getByRole('region', { name: 'Network' }).getBoundingClientRect()
+    expect(panel.left - box.right).toBeGreaterThanOrEqual(0)
+    expect(panel.left - box.right).toBeLessThanOrEqual(8)
 
     // …and Done, at its bottom, is what a click there lands on.
     const done = within(dialog).getByRole('button', { name: 'Done' })

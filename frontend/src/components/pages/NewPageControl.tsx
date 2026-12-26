@@ -1,19 +1,16 @@
+import { Plus } from 'lucide-react'
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
-import { ANCHORED_POPOVER, useAnchoredPosition } from '@/hooks/useAnchoredPosition'
-import { useDismissablePopover } from '@/hooks/useDismissablePopover'
+import { Button, Field, MENU_ROW, Segmented, TextInput } from '@/components/ui/controls'
+import { Popover } from '@/components/ui/Popover'
 import { newPageName } from '@/lib/dashboard/pages'
 import type { DashboardPage } from '@/lib/dashboard/schema'
 import { STARTING_LAYOUTS, type StartingLayout } from '@/lib/dashboard/startingLayouts'
-import { ADD_PAGE_BUTTON_SIZE } from './tabFit'
 
 interface NewPageControlProps {
   /** The pages there are, for the name a new page gets when none is typed. */
   pages: readonly DashboardPage[]
   /** Nothing can be written on this instance; the standing banner says why. */
   readOnly: boolean
-  /** A layout edit is open, so the page list must hold still until it is settled. */
-  locked: boolean
   /** A page write is in flight; a second one would race it. */
   busy: boolean
   /** Makes the page and lands on it. Resolves to whether it was stored. */
@@ -23,9 +20,13 @@ interface NewPageControlProps {
 }
 
 /** What a page can start from: each starting layout, then nothing. The first is preselected. */
-const CHOICES: ReadonlyArray<{ label: string; layout: StartingLayout | null }> = [
-  ...STARTING_LAYOUTS.map((layout) => ({ label: `${layout.name} layout`, layout })),
-  { label: 'Empty page', layout: null },
+const CHOICES: ReadonlyArray<{ value: string; label: string; layout: StartingLayout | null }> = [
+  ...STARTING_LAYOUTS.map((layout) => ({
+    value: layout.name,
+    label: `${layout.name} layout`,
+    layout,
+  })),
+  { value: '', label: 'Empty page', layout: null },
 ]
 
 /**
@@ -40,73 +41,36 @@ const CHOICES: ReadonlyArray<{ label: string; layout: StartingLayout | null }> =
  * at birth (`lib/dashboard/pages`): a page named here keeps a readable address
  * for life, while one renamed later keeps its automatic id. The name is
  * optional and Standard is preselected, so Enter alone still makes a page.
- *
- * Like any dialog here it renders into the body, placed against the viewport,
- * so on a phone it is not cut off at the header's edge.
  */
-export function NewPageControl({ pages, readOnly, locked, busy, onCreate, row = false }: NewPageControlProps) {
-  const { open, setOpen, toggle, containerRef, popoverRef } =
-    useDismissablePopover<HTMLButtonElement>()
-  useAnchoredPosition(open, containerRef, popoverRef)
-
-  const close = () => {
-    setOpen(false)
-    containerRef.current?.focus()
-  }
-
-  const reason = readOnly
-    ? 'This dashboard is read-only, so pages cannot be added.'
-    : locked
-      ? 'Save or discard your layout changes to add a page.'
-      : null
-
+export function NewPageControl({ pages, readOnly, busy, onCreate, row = false }: NewPageControlProps) {
   return (
-    <>
-      <button
-        ref={containerRef}
-        type="button"
-        onClick={toggle}
-        aria-label="Add page"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title="Add page"
-        // Sized inline, border and padding included: the strip reserves exactly
-        // this width for it, and must hold where no stylesheet has loaded.
-        style={{
-          width: row ? '100%' : ADD_PAGE_BUTTON_SIZE,
-          height: row ? 44 : ADD_PAGE_BUTTON_SIZE,
-          padding: 0,
-          boxSizing: 'border-box',
-        }}
-        className="flex items-center justify-center rounded-md border border-white/[0.08] text-sm leading-none text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors"
-      >
-        <span aria-hidden>{row ? '+ Add page' : '+'}</span>
-      </button>
-
-      {open &&
-        createPortal(
-          <div
-            ref={popoverRef}
-            role="dialog"
-            aria-label="New page"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') containerRef.current?.focus()
-            }}
-            style={{ ...ANCHORED_POPOVER, width: '16rem' }}
-            className="z-50 rounded-md border border-white/[0.08] bg-[#0d0d10]/95 backdrop-blur-sm shadow-xl p-3 text-[11px] text-zinc-200"
-          >
-            <NewPageForm
-              pages={pages}
-              reason={reason}
-              busy={busy}
-              onCreate={async (layout, name) => {
-                if (await onCreate(layout, name)) close()
-              }}
-            />
-          </div>,
-          document.body,
-        )}
-    </>
+    <Popover
+      label="New page"
+      width={280}
+      trigger={(props) =>
+        row ? (
+          <button type="button" {...props} className={MENU_ROW}>
+            <Plus aria-hidden />
+            Add page
+          </button>
+        ) : (
+          <Button {...props} kind="quiet" square aria-label="Add page" title="Add page">
+            <Plus aria-hidden />
+          </Button>
+        )
+      }
+    >
+      {(close) => (
+        <NewPageForm
+          pages={pages}
+          readOnly={readOnly}
+          busy={busy}
+          onCreate={async (layout, name) => {
+            if (await onCreate(layout, name)) close()
+          }}
+        />
+      )}
+    </Popover>
   )
 }
 
@@ -116,88 +80,50 @@ export function NewPageControl({ pages, readOnly, locked, busy, onCreate, row = 
  */
 function NewPageForm({
   pages,
-  reason,
+  readOnly,
   busy,
   onCreate,
-}: {
-  pages: readonly DashboardPage[]
-  /** Why nothing can be made right now, or null when it can. */
-  reason: string | null
-  busy: boolean
+}: Pick<NewPageControlProps, 'pages' | 'readOnly' | 'busy'> & {
   onCreate: (layout: StartingLayout | null, name: string) => Promise<void>
 }) {
   const [name, setName] = useState('')
   const [chosen, setChosen] = useState(CHOICES[0])
-  const blocked = reason !== null
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        if (!blocked && !busy) void onCreate(chosen.layout, name)
+        if (!readOnly && !busy) void onCreate(chosen.layout, name)
       }}
-      className="flex flex-col gap-2"
+      className="flex flex-col gap-3"
     >
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-        New page
-      </div>
+      <h2 className="text-lg font-bold">New page</h2>
 
-      {reason && <p className="text-amber-300/90 leading-snug">{reason}</p>}
+      {readOnly && <p>This dashboard is read-only, so pages cannot be added.</p>}
 
-      <label className="flex flex-col gap-1 text-zinc-500">
-        <span>Name</span>
-        <input
-          type="text"
+      <Field label="Name">
+        <TextInput
           value={name}
           // The name it gets when none is typed, which is also what its
           // address is made from.
           placeholder={newPageName(pages, chosen.layout)}
-          disabled={blocked}
+          disabled={readOnly}
           autoFocus
           onChange={(event) => setName(event.target.value)}
-          className="w-full bg-white/[0.03] border border-white/[0.06] rounded-md px-2 py-1 text-zinc-200 placeholder:text-zinc-600 disabled:opacity-50"
         />
-      </label>
+      </Field>
 
-      <fieldset disabled={blocked} className="flex flex-col gap-1">
-        <legend className="mb-1 text-zinc-500">Start from</legend>
-        {CHOICES.map((choice) => {
-          const selected = choice === chosen
-          return (
-            <label
-              key={choice.label}
-              className={`flex items-center gap-2 px-2 py-1.5 rounded border transition-colors ${
-                blocked
-                  ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
-                  : selected
-                    ? 'border-[#76B900]/50 bg-[#76B900]/10 text-zinc-100 cursor-pointer'
-                    : 'border-white/[0.08] text-zinc-300 hover:bg-white/[0.06] cursor-pointer'
-              }`}
-            >
-              <input
-                type="radio"
-                name="new-page-start"
-                checked={selected}
-                onChange={() => setChosen(choice)}
-                className="accent-[#76B900]"
-              />
-              {choice.label}
-            </label>
-          )
-        })}
-      </fieldset>
+      <Segmented
+        label="Start from"
+        value={chosen.value}
+        options={CHOICES}
+        disabled={readOnly}
+        onChange={(value) => setChosen(CHOICES.find((choice) => choice.value === value)!)}
+      />
 
-      <button
-        type="submit"
-        disabled={blocked || busy}
-        className={`w-full px-2 py-1.5 rounded border transition-colors ${
-          blocked || busy
-            ? 'border-white/[0.04] text-zinc-600 cursor-not-allowed'
-            : 'bg-[#76B900]/20 hover:bg-[#76B900]/30 border-[#76B900]/40 text-[#cfe98a]'
-        }`}
-      >
+      <Button type="submit" kind="primary" disabled={readOnly || busy}>
         Create page
-      </button>
+      </Button>
     </form>
   )
 }

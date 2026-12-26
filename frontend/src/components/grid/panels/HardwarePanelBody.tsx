@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useElementSize } from '@/hooks/useElementSize'
-import { usePanelDevice } from '../panelDevice'
+import { usePanelHeader } from '../panelFrame'
 import { gaugeSizePx, hardwarePanelMode } from './mode'
 
 interface HardwarePanelBodyProps {
@@ -40,7 +40,7 @@ export function HardwarePanelBody({
 }: HardwarePanelBodyProps) {
   const [ref, size] = useElementSize<HTMLDivElement>()
   const mode = hardwarePanelMode(size)
-  usePanelDevice(device)
+  usePanelHeader({ source: device ?? null })
 
   return (
     <div

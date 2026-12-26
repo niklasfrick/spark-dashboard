@@ -1,6 +1,5 @@
-import { MetricTile, TILE_GRID } from '@/components/engines/EnginePanelPrimitives'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
-import { formatAge, formatTps, formatTtft } from '@/lib/format'
+import { formatAge, formatReading } from '@/lib/format'
 import {
   newestFirst,
   requestSummary,
@@ -8,10 +7,14 @@ import {
   timelineSpan,
   type TimelineAxis,
 } from '@/lib/inferenceTimeline'
-import { EnginePanelBody } from './EnginePanelBody'
-import { engineIdentity } from './engineLabel'
-import { PanelList } from './PanelList'
+import { TIME_WINDOW_SECONDS } from '@/types/events'
+import { usePanelHeader, usePanelSize } from '../panelFrame'
+import { engineSource } from './engineLabel'
+import { panelDensity } from './mode'
+import { NotReported } from '../forms/Value'
+import { PanelFacts } from './PanelFacts'
 import { EnginePanelNotice, PanelNotice } from './PanelNotice'
+import { PanelTable, type Column } from './PanelTable'
 import { useEngineRequests } from './useEnginePanel'
 import type { InferenceRequestData } from '@/types/metrics'
 import type { PanelContentProps } from '../panelRegistry'
@@ -39,79 +42,96 @@ import type { PanelContentProps } from '../panelRegistry'
 export function InferenceTimelinePanel({ panel }: PanelContentProps) {
   const { target, requests } = useEngineRequests(panel)
   const snapshot = useLatestSnapshot()
+  const small = panelDensity(usePanelSize()) === 'small'
   // The aggregate renders here too: requests compose by interleaving, so the
-  // combined timeline is every engine's requests on one axis — the identity
-  // row says so, exactly as it does on the metric panels.
+  // combined timeline is every engine's requests on one axis, and the header
+  // says so, exactly as it does on the metric panels.
+  const shown = target.status === 'resolved' || target.status === 'aggregate' ? target : null
+  usePanelHeader(shown && engineSource(shown))
   if (target.status !== 'resolved' && target.status !== 'aggregate') {
     return <EnginePanelNotice resolution={target} />
+  }
+
+  const { count, medianTps, medianTtftMs } = requestSummary(requests)
+  if (count === 0) {
+    return (
+      <PanelNotice state="No requests">
+        No requests finished in the last {TIME_WINDOW_SECONDS[panel.window] / 60} minutes.
+      </PanelNotice>
+    )
   }
 
   // The newest sample anchors the axis, not wall clock: the bars then hold
   // still between snapshots rather than creeping leftward every frame.
   const axis = timelineAxis(snapshot?.timestamp_ms ?? 0, panel.window)
-  const { count, medianTps, medianTtftMs } = requestSummary(requests)
+  const columns: Column<InferenceRequestData>[] = [
+    { head: 'When', cell: (request) => <Bar request={request} axis={axis} />, fill: true },
+    {
+      head: 'tok/s',
+      cell: (request) => formatReading(request.tokens_per_sec, 'tokens-per-sec').value,
+      numeric: true,
+    },
+    { head: 'First token', cell: (request) => inMs(request.ttft_ms), numeric: true, from: 320 },
+    {
+      head: 'Took',
+      cell: (request) => inMs(Math.max(0, request.end_ms - request.start_ms)),
+      numeric: true,
+      from: 420,
+    },
+    {
+      head: 'Ago',
+      cell: (request) => formatAge(request.end_ms, axis.to),
+      numeric: true,
+      from: 500,
+    },
+  ]
 
   return (
-    <EnginePanelBody
-      identity={engineIdentity(target)}
-      // One row; the requests themselves take the rest of the box.
-      tileRows={1}
-      tiles={
-        <div className={`${TILE_GRID} grid-cols-3`}>
-          <MetricTile label="Requests" value={String(count)} />
-          {/* Medians, because one cold start drags a mean far enough to
-              misreport the engine — and the bars below already show it. */}
-          <MetricTile label="Med tok/s" value={formatTps(medianTps)} />
-          <MetricTile label="Med TTFT" value={formatTtft(medianTtftMs)} unit="ms" />
-        </div>
-      }
-      chart={
-        count === 0 ? (
-          <PanelNotice>No requests finished in the last {panel.window}.</PanelNotice>
-        ) : (
-          <PanelList label="Inference requests">
-            {newestFirst(requests).map((request, i) => (
-              <RequestRow
-                key={`${request.start_ms}-${request.end_ms}-${i}`}
-                request={request}
-                axis={axis}
-              />
-            ))}
-          </PanelList>
-        )
-      }
-    />
+    <div className="flex h-full min-h-0 flex-col gap-2.5">
+      {/* Medians, because one cold start drags a mean far enough to misreport
+          the engine, and the bars below already show it. */}
+      {!small && (
+        <PanelFacts
+          facts={[
+            { name: 'Requests', value: <b>{count}</b> },
+            { name: 'Median tok/s', value: <Median value={medianTps} unit="tokens-per-sec" /> },
+            { name: 'Median first token', value: <Median value={medianTtftMs} unit="ms" /> },
+          ]}
+        />
+      )}
+      <div className="min-h-0 flex-1">
+        <PanelTable
+          label="Inference requests"
+          columns={columns}
+          rows={newestFirst(requests)}
+          rowKey={(request, index) => `${request.start_ms}-${request.end_ms}-${index}`}
+        />
+      </div>
+    </div>
   )
 }
 
-function RequestRow({
-  request,
-  axis,
-}: {
-  request: InferenceRequestData
-  axis: TimelineAxis
-}) {
-  const { leftPercent, widthPercent } = timelineSpan(request, axis)
-  const seconds = Math.max(0, request.end_ms - request.start_ms) / 1000
+function Median({ value, unit }: { value: number | null; unit: 'tokens-per-sec' | 'ms' }) {
+  if (value === null) return <NotReported />
+  if (unit === 'ms') return <b>{inMs(value)}</b>
+  return <b>{formatReading(value, unit).value}</b>
+}
 
+/** "350 ms", or "2.40 s". */
+function inMs(value: number): string {
+  const reading = formatReading(value, 'ms')
+  return `${reading.value} ${reading.unit}`
+}
+
+/** One request where it happened in the window. */
+function Bar({ request, axis }: { request: InferenceRequestData; axis: TimelineAxis }) {
+  const { leftPercent, widthPercent } = timelineSpan(request, axis)
   return (
-    <li
-      className="flex items-center gap-1.5 min-w-0 shrink-0"
-      title={`${seconds.toFixed(1)}s · ${formatTps(request.tokens_per_sec)} tok/s · TTFT ${formatTtft(request.ttft_ms)}ms · ${formatAge(request.end_ms, axis.to)} ago`}
-    >
-      <span className="relative flex-1 min-w-0 h-2 rounded-sm bg-white/[0.04]">
-        <span
-          className="absolute inset-y-0 rounded-sm"
-          style={{
-            left: `${leftPercent}%`,
-            width: `${widthPercent}%`,
-            backgroundColor: 'var(--mark)',
-          }}
-        />
-      </span>
-      <span className="shrink-0 w-12 text-right font-mono tabular-nums text-[10px] text-zinc-400">
-        {formatTps(request.tokens_per_sec)}
-      </span>
-    </li>
+    <span className="relative block h-2 bg-plot">
+      <span
+        className="absolute inset-y-0 min-w-0.5 bg-mark"
+        style={{ left: `${leftPercent}%`, width: `${widthPercent}%` }}
+      />
+    </span>
   )
 }

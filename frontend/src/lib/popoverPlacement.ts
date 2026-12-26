@@ -31,6 +31,9 @@ export interface PopoverPlacement {
 /** Between the trigger and the popover. */
 export const POPOVER_GAP = 4
 
+/** Between a panel and the settings beside it: the gap of the grid. */
+export const BESIDE_GAP = 6
+
 /** Kept clear between the popover and the viewport's edges. */
 export const VIEWPORT_MARGIN = 8
 
@@ -71,6 +74,27 @@ export function placePopover(
   )
 
   return { top, left }
+}
+
+/**
+ * Beside a panel, so the operator sees what a setting changes in it: to its
+ * right, or to its left, with top edges aligned. A panel as wide as the page has
+ * no room on either side, and then it goes where any popover does.
+ */
+export function placeBeside(
+  panel: AnchorBox,
+  popover: BoxSize,
+  viewport: BoxSize,
+): PopoverPlacement {
+  const right = panel.right + BESIDE_GAP
+  const left = panel.left - BESIDE_GAP - popover.width
+  const fitsRight = right + popover.width <= viewport.width - VIEWPORT_MARGIN
+  if (!fitsRight && left < VIEWPORT_MARGIN) return placePopover(panel, popover, viewport)
+
+  return {
+    top: clamp(panel.top, VIEWPORT_MARGIN, viewport.height - VIEWPORT_MARGIN - popover.height),
+    left: fitsRight ? right : left,
+  }
 }
 
 /** `value` within `[min, max]`, with `min` winning when the range is empty. */

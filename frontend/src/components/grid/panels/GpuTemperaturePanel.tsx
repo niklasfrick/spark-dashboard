@@ -14,7 +14,7 @@ export function GpuTemperaturePanel({ panel }: PanelContentProps) {
   if (resolution.status !== 'resolved') return <GpuPanelNotice resolution={resolution} />
 
   const value = resolution.gpu.temperature_celsius
-  if (value === null) return <PanelNotice>This GPU does not report its temperature.</PanelNotice>
+  if (value === null) return <PanelNotice state="Not reported">This GPU does not report its temperature.</PanelNotice>
 
   const label = gpuLabel(resolution, 'GPU Temp')
 

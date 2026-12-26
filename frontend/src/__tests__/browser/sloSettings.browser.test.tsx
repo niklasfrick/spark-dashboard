@@ -3,7 +3,6 @@ import { page as browserPage } from 'vitest/browser'
 import { act, render, screen, waitFor, within, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
-import { isNarrow, NARROW_CELL_HEIGHT } from '@/components/grid/breakpoint'
 import { GridPage } from '@/components/grid/GridPage'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { useMetricsStore } from '@/hooks/useMetricsStore'
@@ -205,7 +204,7 @@ function Harness({
         }}
       >
         <div style={{ height: notice, flexShrink: 0 }} />
-        <div style={{ flex: 1, minHeight: 0 }}>
+        <div data-testid="scroller" style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <GridPage page={content} />
         </div>
       </div>
@@ -243,8 +242,7 @@ async function renderSettled(
 
 /**
  * Waits for the grid to have the row height its container gives it — fitted to
- * the viewport on desktop, the fixed legible height in the collapsed column —
- * and for no panel to be moving to it.
+ * the viewport on desktop — and for no panel to be moving to it.
  *
  * Both, because the library writes a row height before the container has been
  * measured — the fallback — and a panel is as tall as its rows at that one too.
@@ -252,11 +250,13 @@ async function renderSettled(
 async function atRest(container: HTMLElement): Promise<void> {
   await waitFor(() => {
     const grid = container.querySelector<HTMLElement>('.grid-stack')!
-    const { width, height } = grid.parentElement!.getBoundingClientRect()
-    const rowHeight = isNarrow(width)
-      ? `${NARROW_CELL_HEIGHT}px`
-      : `${Math.floor(height / GRID_MAX_ROWS)}px`
-    expect(grid.style.getPropertyValue('--gs-cell-height')).toBe(rowHeight)
+    const { height } = grid.parentElement!.getBoundingClientRect()
+    // On a phone the engine's rows draw nothing.
+    if (window.innerWidth > 640) {
+      expect(grid.style.getPropertyValue('--gs-cell-height')).toBe(
+        `${Math.floor(height / GRID_MAX_ROWS)}px`,
+      )
+    }
     for (const item of container.querySelectorAll('.grid-stack-item')) {
       expect(item.getAnimations()).toEqual([])
     }
@@ -401,10 +401,10 @@ describe('the SLO settings dialog in a real layout engine', () => {
       expectUsable(opened)
 
       // Where the dialog sits relative to the cog, before and after a scroll of
-      // the stacked column — the one place the grid scrolls by design.
+      // the stacked column, which is what a phone scrolls.
       const offset = () => opened.getBoundingClientRect().top - cog().getBoundingClientRect().bottom
       const before = offset()
-      const column = cog().closest<HTMLElement>('.grid-stack')!.parentElement!
+      const column = screen.getByTestId('scroller')
       const from = column.scrollTop
       column.scrollTop = from >= 60 ? from - 60 : from + 60
       expect(column.scrollTop).not.toBe(from)

@@ -3,12 +3,13 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { page as browserPage, userEvent } from 'vitest/browser'
 import { render, screen } from '@testing-library/react'
 import { AppHeader } from '@/components/AppHeader'
+import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { PageBar } from '@/components/pages/PageBar'
 import { DASHBOARD_SCHEMA_VERSION } from '@/lib/dashboard/schema'
 
 // What the mobile menu needs a real engine for: the size of its button, the tab
-// order that `inert` gives it and the page behind it, and the New page dialog landing on screen and on
-// top. The rest is `App.mobileMenu.test.tsx`.
+// order that `inert` gives it and the page behind it, and the New page dialog landing
+// on screen and on top. The rest is `App.mobileMenu.test.tsx`.
 
 let restoreViewport = { width: 0, height: 0 }
 
@@ -30,16 +31,16 @@ function renderHeader() {
     ],
   }
   render(
-    <>
+    <MetricsStoreProvider>
       <AppHeader
-        status="connected"
-        isStale={false}
+        status={null}
+        editing={false}
+        controlsRef={null}
         pages={(closeMenu) => (
           <PageBar
             document={document}
             activePageId="watch"
             readOnly={false}
-            editing={false}
             actions={{ busy: false, create: async () => false }}
             closeMenu={closeMenu}
           />
@@ -48,7 +49,7 @@ function renderHeader() {
       <main>
         <button type="button">Below the header</button>
       </main>
-    </>,
+    </MetricsStoreProvider>,
   )
 }
 

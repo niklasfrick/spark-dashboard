@@ -74,7 +74,7 @@ async function createPage() {
   await userEvent.click(within(dialog()).getByRole('button', { name: 'Create page' }))
 }
 
-const config = () => screen.getByRole('region', { name: 'Page configuration' })
+const config = () => screen.getByRole('dialog', { name: 'Page configuration' })
 
 async function openConfig() {
   await userEvent.click(screen.getByRole('button', { name: 'Page config' }))
@@ -443,7 +443,7 @@ describe('renaming a page', () => {
     expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
     expect(savedPages(fetchMock)[0]).toMatchObject({ id: 'watch', name: 'Training View' })
     // The write landed, so the popover's job is done.
-    expect(screen.queryByRole('region', { name: 'Page configuration' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Page configuration' })).not.toBeInTheDocument()
   })
 
   it('keeps the page’s URL working, which is what a kiosk display is pointed at', async () => {
@@ -779,20 +779,13 @@ describe('a dashboard that cannot be written', () => {
 })
 
 describe('a layout being edited', () => {
-  it('holds the page list still, so unsaved work cannot be navigated away from', async () => {
+  it('takes the page list away, so unsaved work cannot be navigated away from', async () => {
     await openPage(serveConfiguration({ document: twoPages() }))
     await userEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
 
-    await userEvent.click(within(tabs()).getByRole('link', { name: 'Wall Display' }))
-
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
-    expect(window.location.pathname).toBe('/pages/watch')
-
-    await openNewPage()
-    expect(
-      within(dialog()).getByText('Save or discard your layout changes to add a page.'),
-    ).toBeInTheDocument()
-    expect(within(dialog()).getByRole('button', { name: 'Create page' })).toBeDisabled()
+    expect(screen.getByRole('heading', { name: 'Editing Watch' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add page' })).not.toBeInTheDocument()
     // Renaming and deleting live in the page config, which a session withholds.
     expect(screen.queryByRole('button', { name: 'Page config' })).not.toBeInTheDocument()
   })

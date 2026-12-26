@@ -48,6 +48,7 @@ function Bar({
       {/* The app's main area pads the page by 12 px at this width. */}
       <div data-testid="bar" style={{ padding: 12 }}>
         <EditModeBar
+          pageName="Overview"
           editing={editing}
           dirty={dirty}
           readOnly={false}
@@ -55,7 +56,7 @@ function Bar({
           narrow={narrow}
           refused={refused}
           removed={removed}
-          pageConfig={
+          tools={
             <PageConfig
               page={PAGE}
               position={0}
@@ -117,7 +118,7 @@ describe('the edit bar on a 390 px screen', () => {
   it('keeps the palette on screen, though its button is mid-row', async () => {
     render(<Bar editing dirty removed="GPU utilisation" />)
     await userEvent.click(screen.getByRole('button', { name: 'Add panel' }))
-    const palette = screen.getByRole('region', { name: 'Panel palette' }).getBoundingClientRect()
+    const palette = screen.getByRole('dialog', { name: 'Panel palette' }).getBoundingClientRect()
 
     expect(palette.left).toBeGreaterThanOrEqual(0)
     expect(palette.right).toBeLessThanOrEqual(window.innerWidth)

@@ -3,7 +3,9 @@
  * behind every saturated colour on the page.
  */
 
+import { formatReading } from '@/lib/format'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
+import type { SeriesReading } from './readings'
 
 /** The values a series is judged by, in the series' own unit. */
 export interface Limits {
@@ -59,4 +61,62 @@ export function limitState(
     }
   }
   return null
+}
+
+/** A reading outside its limits now. */
+export interface Excursion {
+  reading: SeriesReading
+  state: LimitState
+}
+
+/** The readings outside their limits, worst first. `history` gives the samples
+ *  kept under a series key, as far back as there are any. */
+export function excursions(
+  readings: readonly SeriesReading[],
+  history: (key: string) => readonly DataPoint[],
+): Excursion[] {
+  const found = readings.flatMap((reading): Excursion[] => {
+    const { limits, now } = reading
+    // A series that has gone silent is not outside its limits now, whatever its
+    // last samples were.
+    if (!limits || now.state !== 'value') return []
+    const state = limitState(reading.history ? history(reading.history) : [], limits, now.value)
+    return state ? [{ reading, state }] : []
+  })
+  return [
+    ...found.filter(({ state }) => state.level === 'critical'),
+    ...found.filter(({ state }) => state.level === 'warning'),
+  ]
+}
+
+/** An excursion in words: "Above 70 °C", "Critical, above 90 %". `named` says
+ *  which series, on a panel that shows several. */
+export function excursionSentence({ reading, state }: Excursion, named: boolean): string {
+  const { label, unit, limits, now } = reading
+  const critical = state.level === 'critical'
+  // A count has no limit worth naming: that there are any is the news.
+  if (unit === 'count' && now.state === 'value') {
+    const count = `${now.value} ${label.toLowerCase()}`
+    return critical ? `Critical, ${count}` : count
+  }
+  const where = `${limits?.below ? 'below' : 'above'} ${formatLimit(limits![state.level], unit)}`
+  if (named) return critical ? `${label} critical, ${where}` : `${label} ${where}`
+  return critical ? `Critical, ${where}` : `${where[0].toUpperCase()}${where.slice(1)}`
+}
+
+/** A limit as it is written: "70 °C", "102.4 GB", "99 %". */
+export function formatLimit(limit: number, unit: SeriesReading['unit']): string {
+  const { value, unit: symbol } = formatReading(limit, unit)
+  return `${value.replace(/\.0$/, '')} ${symbol}`.trimEnd()
+}
+
+/** As far back as the history reaches. */
+const HISTORY_MS = 900_000
+
+/** How long a state has held: "4 s", "1 min 31 s". */
+export function formatHeld(ms: number): string {
+  if (ms >= HISTORY_MS) return `over ${HISTORY_MS / 60_000} min`
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds} s`
+  return `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`
 }

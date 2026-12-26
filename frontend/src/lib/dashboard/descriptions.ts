@@ -77,8 +77,8 @@ interface SeriesTraits {
   id: string
   label: string
   unit: Unit
-  /** Speaks for the panel where there is room for one value: the header of a
-   *  stack, the first line of a figure. */
+  /** Gives a stack its header value and its limits: what its parts, or the
+   *  first of them, add up to. */
   headline?: true
   /** Shown only above zero, or to say it is not reported: the count appearing
    *  at all is the signal. */

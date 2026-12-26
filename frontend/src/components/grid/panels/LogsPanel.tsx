@@ -1,6 +1,7 @@
 import { LogConsole } from '@/components/LogConsole'
 import { useLogStream } from '@/hooks/useLogStream'
-import { engineLabel } from './engineLabel'
+import { usePanelHeader } from '../panelFrame'
+import { engineSource } from './engineLabel'
 import { EnginePanelNotice, PanelNotice } from './PanelNotice'
 import { useEngineTarget, type ResolvedEngineTarget } from './useEnginePanel'
 import type { PanelContentProps } from '../panelRegistry'
@@ -29,8 +30,8 @@ export function LogsPanel({ panel }: PanelContentProps) {
   // stream for a following log panel, and the way to one is a pin.
   if (target.status === 'aggregate') {
     return (
-      <PanelNotice>
-        This page shows all models. Logs are per-engine — pin this panel to one engine.
+      <PanelNotice state="All models">
+        This page shows all models, and a log is one engine’s. Pick a source in the panel settings.
       </PanelNotice>
     )
   }
@@ -43,6 +44,6 @@ export function LogsPanel({ panel }: PanelContentProps) {
 }
 
 function EngineLogs({ target }: { target: ResolvedEngineTarget }) {
-  const stream = useLogStream(target.engine.endpoint)
-  return <LogConsole stream={stream} label={engineLabel(target)} />
+  usePanelHeader(engineSource(target))
+  return <LogConsole stream={useLogStream(target.engine.endpoint)} />
 }

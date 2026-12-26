@@ -13,7 +13,7 @@ export function GpuUtilizationPanel({ panel }: PanelContentProps) {
   if (resolution.status !== 'resolved') return <GpuPanelNotice resolution={resolution} />
 
   const value = resolution.gpu.utilization_percent
-  if (value === null) return <PanelNotice>This GPU does not report its utilization.</PanelNotice>
+  if (value === null) return <PanelNotice state="Not reported">This GPU does not report its utilization.</PanelNotice>
 
   const label = gpuLabel(resolution, 'GPU Util')
 

@@ -1,0 +1,292 @@
+import { TriangleAlert } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { StateIcon } from '@/components/ui/StateIcon'
+import { useConnectionLost } from '@/hooks/useConnectionLost'
+import type { ElementSize } from '@/hooks/useElementSize'
+import { excursionSentence, formatHeld, type Excursion } from '@/lib/dashboard/limits'
+import type { SeriesReading } from '@/lib/dashboard/readings'
+import { cn } from '@/lib/utils'
+import { readingText, reservedDigits, reservedWidth } from './forms/figure'
+import { NotReported, Value } from './forms/Value'
+import type { PanelHeader as Header } from './panelFrame'
+import {
+  FIGURES_BESIDE_PX,
+  FRAME,
+  NARROW_PX,
+  SMALL_FIGURES_PX,
+  eachFigurePx,
+  panelDensity,
+  type Density,
+} from './panels/mode'
+
+/** Under this panel width a state says what it is and not for how long. */
+const DURATION_MIN_PX = 300
+
+/**
+ * The top of a panel: its name, then what it is read from or, while a value is
+ * outside its limits, which one and since when; and the values the form below
+ * leaves to it. A critical value fills all of it.
+ *
+ * Its height is `FRAME`'s, the same in every state, so nothing under it moves
+ * when a limit is crossed.
+ */
+export function PanelHeader({
+  title,
+  header,
+  size,
+  controls,
+}: {
+  title: string
+  /** Null while the content has nothing to say. */
+  header: Header | null
+  size: ElementSize
+  /** The frame's own buttons, in edit mode. */
+  controls?: ReactNode
+}) {
+  const lost = useConnectionLost()
+  const density = panelDensity(size)
+  const frame = FRAME[density]
+  const small = density === 'small'
+  const { figures = 'none', readings = [], keys = 'line' } = header ?? {}
+  const outside = lost ? [] : (header?.excursions ?? [])
+  const worst = outside[0]
+  const critical = worst?.state.level === 'critical'
+
+  const narrow = size.width > 0 && size.width < NARROW_PX
+  const beside =
+    figures === 'one' ? !narrow : small || size.width >= FIGURES_BESIDE_PX || size.width === 0
+  const values =
+    figures === 'one' && readings.length > 0 ? (
+      <HeaderValue reading={readings[0]} size={frame.figure} outside={outside} critical={critical} />
+    ) : figures === 'each' && readings.length > 0 ? (
+      <HeaderValues readings={readings} density={density} keys={keys} spread={!beside} />
+    ) : null
+  // In a small panel several values share a line under the title.
+  const under = values !== null && (!beside || (small && figures === 'each'))
+
+  // The fill reaches the panel's edges and into the gap below, out of space
+  // the header has in every state.
+  const bleed = Math.round(frame.gap * 0.6)
+  return (
+    <div
+      data-panel-header
+      data-critical={critical || undefined}
+      className={cn(
+        'shrink-0 transition-colors duration-200 ease-out motion-reduce:transition-none',
+        critical && 'bg-crit text-on-crit',
+      )}
+      style={{
+        margin: `-${frame.padY}px -${frame.padX}px ${frame.gap - bleed}px`,
+        padding: `${frame.padY}px ${frame.padX}px ${bleed}px`,
+      }}
+    >
+      <div className="flex items-start justify-between gap-2.5">
+        <div className={cn('min-w-0 flex-1', small && 'flex items-center gap-[5px]')}>
+          {small && worst && <StateIcon level={worst.state.level} />}
+          <h3
+            className={cn('truncate', TITLE_SIZE[density])}
+            style={{ lineHeight: `${frame.title}px` }}
+          >
+            {title}
+          </h3>
+          <Source header={header} density={density} hidden={small || worst !== undefined} />
+          {worst && (
+            <StateLine
+              worst={worst}
+              named={header?.several === true}
+              at={header?.at}
+              density={density}
+              timed={size.width === 0 || size.width >= DURATION_MIN_PX}
+            />
+          )}
+        </div>
+        {!small && header?.actions}
+        {!under && values}
+        {controls}
+      </div>
+      {under && <div className={small ? 'mt-0.5' : 'mt-1.5'}>{values}</div>}
+    </div>
+  )
+}
+
+const TITLE_SIZE: Record<Density, string> = {
+  small: 'text-[13px]',
+  medium: 'text-sm',
+  wide: 'text-[15px]',
+  large: 'text-lg',
+}
+
+const SUBTITLE_SIZE = (density: Density) => (density === 'large' ? 'text-sm' : 'text-xs')
+
+/** What the numbers are read from. Out of sight it still names them to a screen
+ *  reader. */
+function Source({
+  header,
+  density,
+  hidden,
+}: {
+  header: Header | null
+  density: Density
+  hidden: boolean
+}) {
+  if (!header?.source) return null
+  const { source, sourceTitle = source, logo, warning } = header
+  return (
+    <p
+      title={sourceTitle}
+      className={cn(
+        hidden ? 'sr-only' : 'flex min-w-0 items-center gap-1 text-ink-2',
+        SUBTITLE_SIZE(density),
+      )}
+      style={hidden ? undefined : { lineHeight: `${FRAME[density].subtitle}px` }}
+    >
+      {logo && (
+        <img
+          src={logo.url}
+          alt={logo.alt}
+          referrerPolicy="no-referrer"
+          className="size-3.5 shrink-0 rounded-[2px] object-cover grayscale"
+          onError={(event) => {
+            event.currentTarget.style.display = 'none'
+          }}
+        />
+      )}
+      {warning && <TriangleAlert aria-label={warning} className="size-3.5 text-ink" />}
+      <span className="truncate">{source}</span>
+    </p>
+  )
+}
+
+function StateLine({
+  worst,
+  named,
+  at,
+  density,
+  timed,
+}: {
+  worst: Excursion
+  named: boolean
+  at: number | undefined
+  density: Density
+  timed: boolean
+}) {
+  const { since } = worst.state
+  const held =
+    timed && since !== null && at !== undefined ? ` for ${formatHeld(at - since)}` : ''
+  return (
+    <p
+      className={cn(
+        density === 'small' ? 'sr-only' : 'flex min-w-0 items-center gap-[5px]',
+        SUBTITLE_SIZE(density),
+      )}
+      style={density === 'small' ? undefined : { lineHeight: `${FRAME[density].subtitle}px` }}
+    >
+      {density !== 'small' && <StateIcon level={worst.state.level} />}
+      <span className="truncate tabular-nums">
+        {excursionSentence(worst, named)}
+        {held}
+      </span>
+    </p>
+  )
+}
+
+function HeaderValue({
+  reading,
+  size,
+  outside,
+  critical,
+}: {
+  reading: SeriesReading
+  size: number
+  outside: readonly Excursion[]
+  critical: boolean
+}) {
+  const level = outside.find((entry) => entry.reading.id === reading.id)?.state.level ?? null
+  return (
+    // The room of the longest value the scale has, so the title beside it does
+    // not move with the digits.
+    <div className="flex shrink-0 justify-end" style={{ minWidth: reservedWidth(reading, size) }}>
+      <Value reading={reading} size={size} level={critical ? null : level} inherit={critical} />
+    </div>
+  )
+}
+
+/** One value per line of the plot, or per part of a stack, under its mark and
+ *  its name. */
+function HeaderValues({
+  readings,
+  density,
+  keys,
+  spread,
+}: {
+  readings: readonly SeriesReading[]
+  density: Density
+  keys: 'line' | 'part'
+  spread: boolean
+}) {
+  const lost = useConnectionLost()
+  const small = density === 'small'
+  const px = eachFigurePx(density)
+  const oneUnit = readings.every(
+    (reading) => readingText(reading).unit === readingText(readings[0]).unit,
+  )
+  return (
+    <dl
+      className={cn(
+        small ? 'flex items-center gap-3' : spread ? 'grid auto-cols-fr grid-flow-col gap-2' : 'flex gap-[18px]',
+      )}
+      style={small ? { height: SMALL_FIGURES_PX } : undefined}
+    >
+      {readings.map((reading, i) => {
+        const { value, unit } = readingText(reading)
+        return (
+          <div key={reading.id} className={cn('min-w-0', small && 'flex items-baseline gap-1.5')}>
+            <dt className="flex items-center gap-1.5 truncate text-xs text-ink-2">
+              <SeriesKey index={i} kind={keys} />
+              {reading.label}
+            </dt>
+            <dd
+              className="flex items-baseline gap-1 whitespace-nowrap"
+              style={{ minHeight: px, lineHeight: `${px}px` }}
+            >
+              {reading.now.state === 'not-reported' ? (
+                <NotReported />
+              ) : (
+                <>
+                  <b
+                    className={cn(lost && 'font-normal text-ink-2')}
+                    style={{ fontSize: px, minWidth: small ? `${reservedDigits(reading)}ch` : undefined }}
+                  >
+                    {value}
+                  </b>
+                  {unit && (!oneUnit || i === readings.length - 1) && (
+                    <span className="text-xs text-ink-2">{unit}</span>
+                  )}
+                </>
+              )}
+            </dd>
+          </div>
+        )
+      })}
+    </dl>
+  )
+}
+
+/** The mark a series is drawn with. */
+export function SeriesKey({ index, kind }: { index: number; kind: 'line' | 'part' }) {
+  const step = Math.min(index, 2)
+  return (
+    <svg width="14" height="8" aria-hidden="true" className="shrink-0">
+      {kind === 'part' ? (
+        <rect width="14" height="8" style={{ fill: `var(--part-${step + 1})` }} />
+      ) : (
+        <path
+          d="M1 4h12"
+          strokeLinecap="round"
+          strokeWidth={step === 0 ? 2.25 : 1.75}
+          style={{ stroke: step === 0 ? 'var(--ink)' : `var(--series-${step + 1})` }}
+        />
+      )}
+    </svg>
+  )
+}

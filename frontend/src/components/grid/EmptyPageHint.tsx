@@ -1,4 +1,5 @@
-import { BarButton } from './BarButton'
+import { Plus } from 'lucide-react'
+import { Button } from '@/components/ui/controls'
 
 interface EmptyPageHintProps {
   /** A session is open on this page. */
@@ -10,7 +11,7 @@ interface EmptyPageHintProps {
 }
 
 /**
- * What a page with no panels says instead of a black screen.
+ * What a page with no panels says instead of an empty screen.
  *
  * One sentence of fact, then the way out, which is the only part that differs:
  * the button that starts the session where one can be started, and otherwise
@@ -25,16 +26,19 @@ export function EmptyPageHint({ editing, readOnly, onAddPanels }: EmptyPageHintP
     // The overlay lets everything through; only the button takes the pointer.
     <div className="absolute inset-0 flex items-center justify-center text-center pointer-events-none">
       <div className="flex flex-col items-center gap-3 px-4">
-        <p className="text-sm text-zinc-300">This page has no panels.</p>
+        <p className="text-lg font-bold">This page has no panels.</p>
         {editing ? (
-          <p className="text-xs text-zinc-500">Choose “Add panel” above to place the first one.</p>
+          <p className="text-ink-2">Choose “Add panel” above to place the first one.</p>
         ) : readOnly ? (
-          <p className="text-xs text-zinc-500">
+          <p className="text-ink-2">
             This dashboard is read-only, so panels cannot be added.
           </p>
         ) : (
           <div className="pointer-events-auto">
-            <BarButton onClick={onAddPanels}>Add panels</BarButton>
+            <Button kind="primary" onClick={onAddPanels}>
+              <Plus aria-hidden />
+              Add panels
+            </Button>
           </div>
         )}
       </div>

@@ -242,9 +242,9 @@ describe('a page configured for all models', () => {
     render(<AllModelsPage />)
 
     expect(
-      within(region('Engine')).getByText(/Engine identity is per-engine/),
+      within(region('Engine')).getByText(/this panel describes one engine/),
     ).toBeInTheDocument()
-    expect(within(region('Logs')).getByText(/Logs are per-engine/)).toBeInTheDocument()
+    expect(within(region('Logs')).getByText(/a log is one engine’s/)).toBeInTheDocument()
   })
 
   it('yields to a session choice, which is the operator asking for one engine now', () => {

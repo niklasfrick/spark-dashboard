@@ -116,7 +116,7 @@ async function editPage(fetchMock: FetchMock, metrics?: MetricsSnapshot) {
   await userEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
 }
 
-const palette = () => screen.getByRole('region', { name: 'Panel palette' })
+const palette = () => screen.getByRole('dialog', { name: 'Panel palette' })
 /** The open settings dialog, named for its panel. */
 const settings = () => screen.getByRole('dialog', { name: / settings$/ })
 const noSettings = () => expect(screen.queryByRole('dialog', { name: / settings$/ })).toBeNull()
@@ -214,7 +214,7 @@ describe('the panel palette', () => {
       }),
     )
 
-    expect(screen.queryByRole('region', { name: 'Panel palette' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Configure Latency' })).toBeInTheDocument()
   })
 
@@ -241,7 +241,7 @@ describe('the panel palette', () => {
     await editPage(fetchMock)
     await addPanelOfType('GPU Power')
 
-    expect(screen.queryByRole('region', { name: 'Panel palette' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
   })
 
   it('closes on Escape, and on a click anywhere off it', async () => {
@@ -253,12 +253,12 @@ describe('the panel palette', () => {
     await openPalette()
     await userEvent.keyboard('{Escape}')
 
-    expect(screen.queryByRole('region', { name: 'Panel palette' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
 
     await openPalette()
     await userEvent.click(screen.getByRole('region', { name: 'CPU' }))
 
-    expect(screen.queryByRole('region', { name: 'Panel palette' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Panel palette' })).not.toBeInTheDocument()
     // Dismissing chose nothing: the page is the page it was.
     expect(screen.queryByRole('region', { name: 'GPU Power' })).not.toBeInTheDocument()
   })
@@ -428,7 +428,7 @@ describe('undoing a removal', () => {
     await editPage(fetchMock)
     await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
 
-    expect(removedLine()).toHaveTextContent('Removed “CPU”. Undo')
+    expect(removedLine()).toHaveTextContent('Removed “CPU”.')
   })
 
   it('restores a renamed, pinned panel on its own cells, and the save keeps all of it', async () => {
@@ -437,7 +437,7 @@ describe('undoing a removal', () => {
     await configure('GPU Power')
     await userEvent.type(within(settings()).getByLabelText('Title'), 'Node 3 power')
     await userEvent.selectOptions(within(settings()).getByLabelText('Source'), 'gpu:1')
-    await userEvent.selectOptions(within(settings()).getByLabelText('Time window'), '15m')
+    await userEvent.click(within(settings()).getByRole('radio', { name: '15 min' }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove Node 3 power' }))
     expect(screen.queryByRole('region', { name: 'Node 3 power' })).not.toBeInTheDocument()
@@ -476,7 +476,7 @@ describe('undoing a removal', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove GPU Power' }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
 
-    expect(removedLine()).toHaveTextContent('Removed “CPU”. Undo')
+    expect(removedLine()).toHaveTextContent('Removed “CPU”.')
 
     await userEvent.click(undo())
 
@@ -546,8 +546,8 @@ describe('a refusal', () => {
     await addPanelOfType('Logs')
 
     expect(alert()).toHaveTextContent(
-      'No room for “Logs” on this page. It needs an empty area 6 columns wide and 4 rows tall, ' +
-        'and there is none that size — remove a panel, or make one smaller, and add it again.',
+      'No room for “Logs” on this page. It needs an empty area 6 columns wide and 4 rows tall. ' +
+        'Remove a panel, or make one smaller, and add it again.',
     )
   })
 
@@ -558,7 +558,7 @@ describe('a refusal', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove CPU' }))
 
     expect(alert()).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Removed “CPU”. Undo')
+    expect(screen.getByRole('status')).toHaveTextContent('Removed “CPU”.')
   })
 
   it('is cleared by an addition that fits', async () => {
@@ -730,7 +730,7 @@ describe('a panel’s own time window', () => {
     await editPage(fetchMock)
     await addPanelOfType('GPU Power')
     await configure('GPU Power')
-    await userEvent.selectOptions(within(settings()).getByLabelText('Time window'), '15m')
+    await userEvent.click(within(settings()).getByRole('radio', { name: '15 min' }))
     await userEvent.click(saveLayout())
 
     await waitFor(() => expect(configurationWrites(fetchMock)).toHaveLength(1))
@@ -766,7 +766,7 @@ describe('a panel’s own time window', () => {
     await addPanelOfType('Logs')
     await configure('Logs')
 
-    expect(within(settings()).queryByLabelText('Time window')).not.toBeInTheDocument()
+    expect(within(settings()).queryByRole('group', { name: 'Time window' })).not.toBeInTheDocument()
     // Its engine binding is still configurable, because logs bind like any
     // other engine panel.
     within(settings()).getByLabelText('Source')

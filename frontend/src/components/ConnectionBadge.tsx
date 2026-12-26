@@ -1,41 +1,42 @@
-import type { ConnectionStatus } from '../hooks/useMetrics'
-
-const statusConfig = {
-  connected:    { dotClass: 'bg-green-500',  label: 'Connected',       pulse: false },
-  reconnecting: { dotClass: 'bg-yellow-500', label: 'Reconnecting...', pulse: true },
-  disconnected: { dotClass: 'bg-red-500',    label: 'Disconnected',    pulse: false },
-} as const
-
-function ConnectionDot({ status, className }: { status: ConnectionStatus; className: string }) {
-  const { dotClass, pulse } = statusConfig[status]
-  return (
-    <span className={`w-2 h-2 rounded-full ${dotClass} ${pulse ? 'animate-pulse-dot' : ''} ${className}`} />
-  )
-}
+import type { ConnectionStatus } from '@/hooks/useMetrics'
+import { useLatestSnapshot } from '@/hooks/useMetricsStore'
+import { formatClock } from '@/lib/format'
+import { StateIcon } from './ui/StateIcon'
 
 /**
- * What is left of the badge on a control that hides it: nothing while connected,
- * otherwise a dot in the corner and the status in the control's accessible name.
+ * Says that the values on screen are not from now, and which moment they are
+ * from. Nothing while they arrive. A lost connection is the one thing besides a
+ * limit that gets a colour, because nothing is known about the limits then.
  */
-export function ConnectionAlert({ status }: { status: ConnectionStatus }) {
-  if (status === 'connected') return null
-  return (
-    <>
-      <ConnectionDot status={status} className="absolute right-1.5 top-2 ring-2 ring-[#08080a]" />
-      <span className="sr-only">({statusConfig[status].label})</span>
-    </>
-  )
+export function ConnectionBadge({
+  status,
+  isStale,
+}: {
+  status: ConnectionStatus
+  /** Connected, and nothing has arrived for a while. */
+  isStale: boolean
+}) {
+  if (status === 'connected' && !isStale) return null
+  return <Lost status={status} />
 }
 
-export function ConnectionBadge({ status, isStale }: { status: ConnectionStatus; isStale: boolean }) {
-  const config = statusConfig[status]
+function Lost({ status }: { status: ConnectionStatus }) {
+  const last = useLatestSnapshot()?.timestamp_ms
+  if (status === 'disconnected') return <p className="text-ink-2">Connecting.</p>
+
   return (
-    <div className="flex items-center gap-2 border border-white/[0.06] rounded-md px-2.5 py-1">
-      <ConnectionDot status={status} className="inline-block" />
-      <span className="text-sm text-zinc-400 font-normal">{config.label}</span>
-      {isStale && status === 'connected' && (
-        <span className="text-sm text-zinc-600">(stale)</span>
-      )}
-    </div>
+    <p
+      role="alert"
+      className="flex min-h-7 min-w-0 items-center gap-1.5 rounded-sm plate-crit px-2 py-1 phone:min-h-11 phone:w-full phone:px-3"
+    >
+      <StateIcon level="critical" />
+      <span className="phone:whitespace-normal">
+        {status === 'connected'
+          ? `No new values since ${last === undefined ? 'the page opened' : formatClock(last)}.`
+          : last === undefined
+            ? 'Connection lost. Reconnecting.'
+            : `Connection lost. Values are from ${formatClock(last)}. Reconnecting.`}
+      </span>
+    </p>
   )
 }

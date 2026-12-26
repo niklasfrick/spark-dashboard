@@ -20,7 +20,7 @@ export function GpuPowerPanel({ panel }: PanelContentProps) {
   if (resolution.status !== 'resolved') return <GpuPanelNotice resolution={resolution} />
 
   const { gpu } = resolution
-  if (gpu.power_watts === null) return <PanelNotice>This GPU does not report its power draw.</PanelNotice>
+  if (gpu.power_watts === null) return <PanelNotice state="Not reported">This GPU does not report its power draw.</PanelNotice>
 
   const watts = Math.round(gpu.power_watts)
   const label = gpuLabel(resolution, 'GPU Power')

@@ -250,7 +250,7 @@ describe('reading a latency', () => {
 
 describe('drawing over each other or in rows', () => {
   const shared = (type: DescribedPanelType, subject: Parameters<typeof read>[1], ids: string[]) =>
-    overlaid(read(type, subject, ids))
+    overlaid('line', read(type, subject, ids))
 
   it('overlays up to three of one unit', () => {
     expect(shared('engine-latency', engine({}), ['ttft'])).toBe(true)
@@ -265,6 +265,13 @@ describe('drawing over each other or in rows', () => {
   it('gives a series with limits a row, unless it is alone', () => {
     expect(shared('engine-cache', engine({}), ['kv', 'prefix-hit'])).toBe(false)
     expect(shared('engine-cache', engine({}), ['kv'])).toBe(true)
+  })
+
+  it('gives each of several columns a row', () => {
+    const requests = read('engine-requests', engine({}), ['active', 'queued'])
+    expect(overlaid('area', requests)).toBe(true)
+    expect(overlaid('columns', requests)).toBe(false)
+    expect(overlaid('columns', requests.slice(0, 1))).toBe(true)
   })
 })
 

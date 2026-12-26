@@ -4,7 +4,7 @@ import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart'
 import { useLatestSnapshot, useMetricSeries } from '@/hooks/useMetricsStore'
 import { formatBytes, formatGiB } from '@/lib/format'
 import { memoryParts, memoryUsedPercent } from '@/lib/memorySplit'
-import { PanelNotice } from './PanelNotice'
+import { WaitingNotice } from './PanelNotice'
 import { HardwarePanelBody } from './HardwarePanelBody'
 import type { PanelContentProps } from '../panelRegistry'
 
@@ -16,7 +16,7 @@ import type { PanelContentProps } from '../panelRegistry'
 export function MemoryPanel({ panel }: PanelContentProps) {
   const snapshot = useLatestSnapshot()
   const data = useMetricSeries('memoryUsedPercent', panel.window)
-  if (!snapshot) return <PanelNotice>Waiting for metrics</PanelNotice>
+  if (!snapshot) return <WaitingNotice />
 
   const { memory } = snapshot
   const usedPercent = memoryUsedPercent(memory) ?? 0

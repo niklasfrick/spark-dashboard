@@ -119,7 +119,7 @@ page is whatever set of panels you choose to put on it.
   still add, remove, retitle and save; moving and resizing wait for a wider
   screen
 - **A palette of every metric** — click a type and it lands in the first free
-  slot; in edit mode, the X on a panel's frame takes it off the page again, and
+  slot; in edit mode, the bin on a panel's frame takes it off the page again, and
   *Undo* in the edit bar puts the last one removed back
 - **Named pages, each with its own URL** — a training view and an idle health
   view kept side by side rather than one compromise. Point a wall display at a
@@ -748,9 +748,9 @@ panels, kept side by side rather than one being chosen permanently. They are
 switched between from the tabs in the header and added from the **+** after the
 last tab; tabs that do not fit the header move into an overflow menu rather than
 pushing it out of shape. On a screen 640 px wide or less the header is only the
-title and a menu button; the pages, **Add page** and the connection status are in
-the menu, and a dot on the button says when the connection is lost. The page in
-view is renamed, moved and deleted from its **Page config**, beside *Edit
+page's name, the time and a menu button; the pages, **Add page** and the page's own
+controls are in the menu, and a lost connection is said below the header. While a
+layout is being edited the header is the edit bar. The page in view is renamed, moved and deleted from its **Page config**, beside *Edit
 layout*. **Move left** and **Move right** swap it with the tab beside it and
 store the new order at once; the page keeps its URL.
 
@@ -809,7 +809,7 @@ page, and the page answers what it follows — which is what lets one saved
 arrangement be correct on a laptop running a single engine and on a server
 running four.
 
-You choose that answer from **Page config**, beside *Edit layout* above the panels:
+You choose that answer from **Page config**, beside *Edit layout* in the header:
 
 | Choice | What following panels show |
 | --- | --- |
@@ -835,10 +835,10 @@ gone keeps its slot and says the target is missing.
 ### Rotating between engines
 
 A wall display nobody is standing at can cycle through the engines on its own.
-**Rotate**, beside *Page config* above the panels, offers *Off*, *3 s*, *5 s*,
-*10 s* and *20 s*. While it runs, every following engine panel on the page steps
+The rotation control, beside *Page config* in the header, offers off, 3 s, 5 s,
+10 s and 20 s. While it runs, every following engine panel on the page steps
 through **all models**, then each running engine in turn, then all models again.
-The control reads *Rotating*, with a bar counting down to the next step, and each
+A bar in the control counts down to the next step, and each
 panel names the engine (or *All models*) it is showing.
 
 - **Per browser, not per instance.** The setting lives in this browser's storage:

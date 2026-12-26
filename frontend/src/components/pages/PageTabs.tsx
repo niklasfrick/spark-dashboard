@@ -1,20 +1,20 @@
-import { useLayoutEffect, useState, type ReactNode } from 'react'
-import { useDismissablePopover } from '@/hooks/useDismissablePopover'
+import { ChevronDown } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Button, Chosen, MENU_ROW } from '@/components/ui/controls'
+import { Popover } from '@/components/ui/Popover'
 import { useElementSize } from '@/hooks/useElementSize'
+import { NATURAL_ROW, useNaturalWidths } from '@/hooks/useNaturalWidths'
 import { pagePath } from '@/lib/dashboard/routes'
 import type { DashboardPage } from '@/lib/dashboard/schema'
-import { ADD_PAGE_BUTTON_SIZE, fitTabs, TAB_GAP } from './tabFit'
+import { ADD_PAGE_BUTTON_SIZE, fitRow, ROW_GAP } from '@/lib/fitRow'
+import { cn } from '@/lib/utils'
 
 interface PageTabsProps {
   pages: readonly DashboardPage[]
   /** The page being viewed. Not necessarily one of `pages` — a URL can name a
    *  page that has since been deleted. */
   activePageId: string
-  /**
-   * A layout is being edited, so leaving the page would throw the session away.
-   * The tabs stay visible and say where the operator is; they just do not go
-   * anywhere until the edit is saved or discarded.
-   */
+  /** A page write is in flight, so the tabs hold still until it has landed. */
   locked: boolean
   onSelect: (page: DashboardPage) => void
   /**
@@ -39,28 +39,11 @@ interface PageTabsProps {
  */
 export function PageTabs({ pages, activePageId, locked, onSelect, addPage }: PageTabsProps) {
   const [stripRef, strip] = useElementSize<HTMLDivElement>()
-  // The natural width of every tab, measured off a hidden copy of the whole
-  // strip. Measuring the *visible* tabs instead would be circular — hiding a tab
-  // is what removes its width, so the widths would depend on the answer they are
-  // the input to, and the strip would oscillate.
-  const [measureRef, measured] = useElementSize<HTMLDivElement>()
-  const [widths, setWidths] = useState<readonly number[]>([])
-
-  useLayoutEffect(() => {
-    const row = measureRef.current
-    if (!row) return
-
-    const next = Array.from(row.children).map((child) => (child as HTMLElement).offsetWidth)
-    setWidths((current) => (sameWidths(current, next) ? current : next))
-    // The measured row's own width stands in for everything that can change a
-    // tab's width without changing the page list — a font finishing loading,
-    // most of all.
-  }, [pages, measured.width, measureRef])
-
   const activeIndex = pages.findIndex((page) => page.id === activePageId)
+  const [measureRef, widths, natural] = useNaturalWidths(pages)
   // What the "+" costs, gap included. Nothing else on the strip may take it.
-  const reserved = addPage ? ADD_PAGE_BUTTON_SIZE + TAB_GAP : 0
-  const { visible, overflow } = fitTabs(
+  const reserved = addPage ? ADD_PAGE_BUTTON_SIZE + ROW_GAP : 0
+  const { visible, overflow } = fitRow(
     // Before the first measurement every width is missing, which reads as
     // unmeasured and shows every tab — the same thing jsdom sees.
     pages.map((_, index) => widths[index] ?? 0),
@@ -72,13 +55,15 @@ export function PageTabs({ pages, activePageId, locked, onSelect, addPage }: Pag
   if (pages.length === 0) return null
 
   return (
-    // Everything that decides a width is inline rather than Tailwind, for the
-    // reason `GridPage` measures itself inline: the widths here are the input to
-    // which tabs are shown, so they have to hold in the browser test project,
-    // which runs no Tailwind build. The gap is the constant the fit is computed
-    // from, so the strip and the arithmetic cannot drift apart. Colour, type and
-    // radius stay in classes — nothing there changes a measurement.
-    <nav aria-label="Pages" style={{ flex: 1, minWidth: 0 }}>
+    // Everything that decides a width is inline: the widths here are the input
+    // to which tabs are shown. The gap is the constant the fit is computed from,
+    // so the strip and the arithmetic cannot drift apart. The strip asks for
+    // the room every tab needs and gives way from there, so what it is given
+    // does not depend on what it shows.
+    <nav
+      aria-label="Pages"
+      style={{ flex: natural > 0 ? `0 1 ${natural + reserved}px` : '0 1 auto', minWidth: 0 }}
+    >
       <div ref={stripRef} style={ROW}>
         {/* Only the tabs are clipped. The menu button and the "+" sit outside
             this box, because the menu hangs below the row — inside, the very
@@ -89,16 +74,16 @@ export function PageTabs({ pages, activePageId, locked, onSelect, addPage }: Pag
           {/* Bare spans, not list items: a span measures its own content
               wherever it lands, while a block-level wrapper would measure the
               container it sits in and report every tab as full width. */}
-          <div ref={measureRef} aria-hidden style={MEASURING_ROW}>
-            {pages.map((page) => (
-              <span key={page.id} className={tabClass(false)}>
+          <div ref={measureRef} aria-hidden style={NATURAL_ROW}>
+            {pages.map((page, index) => (
+              <span key={page.id} className={tabClass(index === activeIndex)}>
                 {page.name}
               </span>
             ))}
           </div>
 
           {visible.length > 0 && (
-            <ul style={{ display: 'flex', alignItems: 'center', gap: TAB_GAP }}>
+            <ul style={{ display: 'flex', alignItems: 'center', gap: ROW_GAP }}>
               {visible.map((index) => (
                 <li key={pages[index].id}>
                   <PageLink
@@ -118,7 +103,7 @@ export function PageTabs({ pages, activePageId, locked, onSelect, addPage }: Pag
             pages={overflow.map((index) => pages[index])}
             activePageId={activePageId}
             // With no tab on the strip, this button is the only thing left that
-            // can say which page is showing — so it says it, instead of counting
+            // can say which page is showing, so it says it instead of counting
             // pages nobody can see.
             label={
               activeIndex >= 0 && overflow.includes(activeIndex)
@@ -141,7 +126,7 @@ export function PageTabs({ pages, activePageId, locked, onSelect, addPage }: Pag
 const ROW: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
-  gap: TAB_GAP,
+  gap: ROW_GAP,
   minWidth: 0,
 }
 
@@ -150,40 +135,23 @@ const ROW: React.CSSProperties = {
  * what does not fit is in the menu rather than sliced at the edge.
  *
  * It shrinks but does not grow, so the menu button and the "+" sit beside the
- * last tab instead of being pushed to the far end of the header. The vertical
- * padding keeps the clip off the tabs themselves — an active tab's border is
- * inside the box rather than on its boundary.
+ * last tab instead of being pushed to the far end of the header. The clip is
+ * four pixels outside the tabs, which is the room a focus ring takes.
  */
 const TABS: React.CSSProperties = {
   position: 'relative',
   flex: '0 1 auto',
   minWidth: 0,
-  paddingBlock: 2,
+  padding: 4,
+  margin: -4,
   overflow: 'hidden',
 }
 
-/** Exactly the width `fitTabs` reserved, whatever the slot holds. */
+/** Exactly the width `fitRow` reserved, whatever the slot holds. */
 const ADD_PAGE_SLOT: React.CSSProperties = {
   display: 'flex',
   flexShrink: 0,
   width: ADD_PAGE_BUTTON_SIZE,
-}
-
-/**
- * The hidden copy every width is read off. Out of flow and at its natural width,
- * so it neither pushes the real strip around nor gets squeezed by it — a
- * measuring row that the container had already narrowed would measure the answer
- * rather than the question.
- */
-const MEASURING_ROW: React.CSSProperties = {
-  position: 'absolute',
-  left: 0,
-  top: 0,
-  display: 'flex',
-  gap: TAB_GAP,
-  width: 'max-content',
-  visibility: 'hidden',
-  pointerEvents: 'none',
 }
 
 /** The pages that did not fit, behind one button, still one click away. */
@@ -204,37 +172,27 @@ function OverflowMenu({
   locked: boolean
   onSelect: (page: DashboardPage) => void
 }) {
-  const { open, setOpen, toggle, containerRef } = useDismissablePopover<HTMLDivElement>()
-
   return (
-    // `maxWidth` rather than a shrinking button: a page name can be long, and
-    // one that overran the strip would be clipped by it exactly as a tab would,
-    // or push the "+" off the end of the header.
-    <div
-      ref={containerRef}
-      // Less the gap before it too: the clipped tab box sits there even empty.
-      style={{
-        position: 'relative',
-        flexShrink: 0,
-        maxWidth: `calc(100% - ${reserved + TAB_GAP}px)`,
-      }}
-    >
-      <button
-        type="button"
-        onClick={toggle}
-        aria-haspopup="true"
-        aria-expanded={open}
-        style={{ maxWidth: '100%', boxSizing: 'border-box' }}
-        className="truncate text-[11px] px-2 py-1 rounded-md border border-white/[0.08] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors whitespace-nowrap"
-      >
-        {label}
-      </button>
-
-      {open && (
-        <ul
-          aria-label="More pages"
-          className="absolute left-0 top-full z-20 mt-1 w-52 max-h-[60vh] overflow-y-auto rounded-md border border-white/[0.08] bg-[#0d0d10] p-1 shadow-xl"
+    <Popover
+      label="More pages"
+      width={240}
+      menu
+      trigger={(props) => (
+        <Button
+          {...props}
+          kind="quiet"
+          // A page name can be long, and one that overran the strip would push
+          // the "+" off the end of the header. Less the gap before it too: the
+          // clipped tab box sits there even empty.
+          style={{ flexShrink: 0, maxWidth: `calc(100% - ${reserved + ROW_GAP}px)` }}
         >
+          <span className="truncate">{label}</span>
+          <ChevronDown aria-hidden />
+        </Button>
+      )}
+    >
+      {(close) => (
+        <ul aria-label="More pages">
           {pages.map((page) => (
             <li key={page.id}>
               <PageLink
@@ -242,15 +200,16 @@ function OverflowMenu({
                 active={page.id === activePageId}
                 locked={locked}
                 onSelect={(selected) => {
-                  setOpen(false)
+                  close()
                   onSelect(selected)
                 }}
+                row
               />
             </li>
           ))}
         </ul>
       )}
-    </div>
+    </Popover>
   )
 }
 
@@ -265,17 +224,16 @@ export function PageLink({
   active: boolean
   locked: boolean
   onSelect: (page: DashboardPage) => void
-  /** A row of the mobile menu, sized for a thumb, rather than a tab. */
+  /** A row of a menu rather than a tab. */
   row?: boolean
 }) {
   return (
     <a
       href={pagePath(page)}
-      // The current page is announced as such rather than only coloured, so the
-      // strip says where the operator is without relying on the accent green.
+      // The current page is announced as such rather than only drawn, so the
+      // strip says where the operator is without relying on sight.
       aria-current={active ? 'page' : undefined}
       aria-disabled={locked || undefined}
-      title={locked ? 'Save or discard your layout changes to switch pages.' : undefined}
       onClick={(event) => {
         // Never a full page load: the metrics socket, the history buffers and
         // the log connections all live above the router and must survive a page
@@ -285,9 +243,10 @@ export function PageLink({
         event.preventDefault()
         if (!locked) onSelect(page)
       }}
-      className={`${tabClass(active, row)} ${locked ? 'cursor-not-allowed opacity-50' : ''}`}
+      className={row ? cn(MENU_ROW, active && 'font-bold') : tabClass(active)}
     >
-      {page.name}
+      <span className={row ? 'truncate' : undefined}>{page.name}</span>
+      {row && active && <Chosen />}
     </a>
   )
 }
@@ -295,22 +254,15 @@ export function PageLink({
 /**
  * One class list, so the hidden measuring row measures the tabs that ship.
  *
- * `block` is load-bearing, not styling. An inline anchor's vertical padding and
- * border hang outside its line box, so the strip — which clips what does not fit
- * — would cut the bottom off the tab the operator is on.
- *
- * The focus ring sits on the tab's border, not outside it, for the same reason:
- * the strip would clip the side of a ring on the first or last tab.
+ * `block` is load-bearing, not styling. An inline anchor's box hangs outside its
+ * line box, so the strip, which clips what does not fit, would cut the bottom
+ * off the tab the operator is on.
  */
-function tabClass(active: boolean, row = false): string {
-  const size = row ? 'truncate px-3 py-[11px] text-sm' : 'px-2.5 py-1 text-[11px]'
-  return `block whitespace-nowrap rounded-md ${size} transition-colors focus-visible:-outline-offset-1 ${
+function tabClass(active: boolean): string {
+  return cn(
+    'block h-8 rounded-sm px-3 leading-8 whitespace-nowrap transition-colors aria-disabled:cursor-not-allowed',
     active
-      ? 'bg-[#76B900]/15 text-[#cfe98a] border border-[#76B900]/30'
-      : 'border border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]'
-  }`
-}
-
-function sameWidths(a: readonly number[], b: readonly number[]): boolean {
-  return a.length === b.length && a.every((width, index) => width === b[index])
+      ? 'bg-panel font-bold text-ink'
+      : 'text-ink-2 hovered:bg-hover hovered:text-ink pressed:bg-band',
+  )
 }

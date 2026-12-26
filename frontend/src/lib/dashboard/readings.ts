@@ -36,7 +36,7 @@ import type {
   SeriesFamily,
   Unit,
 } from './descriptions'
-import { hasHistory } from './forms'
+import { hasHistory, type PanelForm } from './forms'
 import type { Limits } from './limits'
 
 /** A series' current value, with the two ways of having none kept apart. */
@@ -64,7 +64,7 @@ export interface SeriesReading {
   /** What the value is judged by, in its own unit. Null when nothing does. */
   limits: Limits | null
   detail: string | null
-  /** Speaks for the panel where there is room for one value. */
+  /** Gives a stack its header value and its limits. */
   headline: boolean
   /** One of the description's additive parts. */
   part: boolean
@@ -123,13 +123,40 @@ export function partsWhole({ description, subject }: Described): number | null {
   return fullScale(whole?.(subject))
 }
 
-/** Whether these readings are drawn over each other in one plot: up to three of
- *  one unit, none judged by limits, so one scale and one ground serve them all.
- *  Otherwise each has a row of its own. */
-export function overlaid(plotted: readonly SeriesReading[]): boolean {
+/** The readings a form draws, of those the panel shows: a trend what has a
+ *  history, a gauge or a level what has a full scale. */
+export function readingsFor(
+  form: PanelForm,
+  readings: readonly SeriesReading[],
+): readonly SeriesReading[] {
+  switch (form) {
+    case 'figure':
+    case 'table':
+    case 'cells':
+      return readings
+    case 'gauge':
+    case 'level':
+      return readings.filter(({ max }) => max !== null)
+    case 'line':
+    case 'area':
+    case 'columns':
+    case 'heatmap':
+      return readings.filter(({ charted }) => charted)
+    case 'stacked':
+      return readings.filter(({ charted, part }) => charted && part)
+  }
+}
+
+/** Whether a trend draws these readings over each other in one plot: up to three
+ *  of one unit, none judged by limits, so one scale and one ground serve them
+ *  all. Otherwise each has a row of its own, and so has each of several columns,
+ *  which side by side would be too thin to read. */
+export function overlaid(form: PanelForm, plotted: readonly SeriesReading[]): boolean {
+  if (plotted.length <= 1) return true
   return (
+    form !== 'columns' &&
     plotted.length <= 3 &&
-    plotted.every(({ unit, limits }) => unit === plotted[0].unit && (!limits || plotted.length === 1))
+    plotted.every(({ unit, limits }) => unit === plotted[0].unit && !limits)
   )
 }
 

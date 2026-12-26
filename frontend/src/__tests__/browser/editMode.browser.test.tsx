@@ -1,13 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { page as browserPage } from 'vitest/browser'
 import { act, render, waitFor } from '@testing-library/react'
-import { GridPageEditor } from '@/components/grid/GridPageEditor'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { FOLLOW } from '@/lib/dashboard/bindings'
 import type { PanelGeometry } from '@/lib/dashboard/grid'
 import { DEFAULT_TIME_WINDOW, type DashboardPage } from '@/lib/dashboard/schema'
 import type { PanelType } from '@/lib/dashboard/panels'
 import { dragPanelBy, measuredPanel, resizePanelBy } from '@/test/gridEngine'
+import { EditorUnderHeader } from '@/test/EditorUnderHeader'
 
 // Out of room, in a real layout engine (#83). Everything about this is
 // measurement: the engine refuses a move by simulating it and keeping the old
@@ -36,11 +36,11 @@ function page(panels: Array<[string, PanelType, PanelGeometry]>): DashboardPage 
   }
 }
 
-function Harness({ content, width = 800 }: { content: DashboardPage; width?: number }) {
+function Harness({ content }: { content: DashboardPage }) {
   return (
     <MetricsStoreProvider>
-      <div style={{ width, height: 480 }}>
-        <GridPageEditor page={content} readOnly={false} onSave={async () => 'saved' as const} />
+      <div style={{ width: '100%', height: 480 }}>
+        <EditorUnderHeader page={content} readOnly={false} onSave={async () => 'saved' as const} />
       </div>
     </MetricsStoreProvider>
   )
@@ -174,12 +174,15 @@ describe('a removed panel', () => {
 })
 
 describe('a session open when the window narrows', () => {
+  const desktop = { width: window.innerWidth, height: window.innerHeight }
+  afterEach(() => browserPage.viewport(desktop.width, desktop.height))
+
   it('goes on with nothing to drag, and can still be saved', async () => {
     const content = page([
       ['top', 'cpu-utilization', { x: 0, y: 0, w: 6, h: 4 }],
       ['bottom', 'memory', { x: 6, y: 0, w: 6, h: 4 }],
     ])
-    const { container, getByRole, rerender } = render(<Harness content={content} />)
+    const { container, getByRole } = render(<Harness content={content} />)
 
     await waitFor(() => expect(container.querySelectorAll('.grid-stack-item')).toHaveLength(2))
     act(() => getByRole('button', { name: 'Edit layout' }).click())
@@ -189,7 +192,7 @@ describe('a session open when the window narrows', () => {
       )
     })
 
-    rerender(<Harness content={content} width={360} />)
+    await browserPage.viewport(360, 800)
 
     await waitFor(() => {
       // Static again, so the stacked column cannot be dragged into an

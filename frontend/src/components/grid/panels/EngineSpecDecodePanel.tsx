@@ -41,10 +41,10 @@ export function EngineSpecDecodePanel({ panel }: PanelContentProps) {
     // Under the aggregate the absence speaks for every model at once, so
     // naming one would be wrong.
     if (resolution.status === 'aggregate') {
-      return <PanelNotice>No model is using speculative decoding.</PanelNotice>
+      return <PanelNotice state="Not in use">No model is using speculative decoding.</PanelNotice>
     }
     const subject = engineLabel(resolution) ?? 'This engine'
-    return <PanelNotice>{`${subject} is not using speculative decoding.`}</PanelNotice>
+    return <PanelNotice state="Not in use">{`${subject} is not using speculative decoding.`}</PanelNotice>
   }
 
   // Configured, and nothing drafted yet: no drafted volume on either
@@ -54,10 +54,10 @@ export function EngineSpecDecodePanel({ panel }: PanelContentProps) {
   const drafted = (draftTokens ?? 0) > 0 || (drafts ?? 0) > 0
   if (!drafted && acceptanceRate === null && meanAcceptanceLength === null) {
     if (resolution.status === 'aggregate') {
-      return <PanelNotice>No model has drafted a token yet.</PanelNotice>
+      return <PanelNotice state="No drafts yet">No model has drafted a token yet.</PanelNotice>
     }
     const subject = engineLabel(resolution) ?? 'This engine'
-    return <PanelNotice>{`${subject} has drafted no tokens yet.`}</PanelNotice>
+    return <PanelNotice state="No drafts yet">{`${subject} has drafted no tokens yet.`}</PanelNotice>
   }
 
   return (

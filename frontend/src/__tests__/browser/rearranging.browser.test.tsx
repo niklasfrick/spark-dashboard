@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { page as browserPage } from 'vitest/browser'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { GridPageEditor } from '@/components/grid/GridPageEditor'
 import { useDashboardConfiguration } from '@/hooks/useDashboardConfiguration'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { withPagePanels } from '@/lib/dashboard/editing'
@@ -12,6 +12,7 @@ import {
   type FetchMock,
 } from '@/test/configurationServer'
 import { dragPanelBy, measuredPanel, panelGeometry, resizePanelBy } from '@/test/gridEngine'
+import { EditorUnderHeader } from '@/test/EditorUnderHeader'
 
 // What a real drag is worth: the geometry it leaves on disk (#87).
 //
@@ -73,15 +74,15 @@ function sideBySide(): unknown[] {
  * box below is what Tailwind would have given it. Everything under that box is
  * the real thing.
  */
-function Dashboard({ width = 1024 }: { width?: number }) {
+function Dashboard() {
   const { document: stored, readOnly, save } = useDashboardConfiguration()
   const page = stored?.pages[0]
 
   return (
     <MetricsStoreProvider>
-      <div style={{ width, height: 640 }}>
+      <div style={{ width: '100%', height: 640 }}>
         {stored && page && (
-          <GridPageEditor
+          <EditorUnderHeader
             page={page}
             readOnly={readOnly}
             onSave={(panels) => save(withPagePanels(stored, page.id, panels))}
@@ -96,8 +97,8 @@ const editLayout = () => screen.getByRole('button', { name: 'Edit layout' })
 const saveLayout = () => screen.getByRole('button', { name: 'Save layout' })
 
 /** Renders the dashboard and waits for the stored page to have been laid out. */
-async function openDashboard(panelCount: number, width?: number): Promise<HTMLElement> {
-  const { container } = render(<Dashboard width={width} />)
+async function openDashboard(panelCount: number): Promise<HTMLElement> {
+  const { container } = render(<Dashboard />)
   await waitFor(() =>
     expect(container.querySelectorAll('.grid-stack-item')).toHaveLength(panelCount),
   )
@@ -181,13 +182,16 @@ describe('a panel resized on a real grid', () => {
 })
 
 describe('a window narrow enough to stack the page', () => {
+  const desktop = { width: window.innerWidth, height: window.innerHeight }
+  afterEach(() => browserPage.viewport(desktop.width, desktop.height))
+
   it('never writes the column it derived, and gives the saved layout back on the way out', async () => {
     // The hazard this guards is silent and permanent: the single column is
     // derived from the authored layout, and a save that caught it would replace
     // every colleague's desktop arrangement with one phone's. jsdom cannot get
-    // near it — the collapse runs on measured width, which there is always 0.
+    // near it: the column is a stylesheet.
     const fetchMock = serveConfiguration({ document: storedDocument(sideBySide()) })
-    const { container, rerender } = render(<Dashboard />)
+    const { container } = render(<Dashboard />)
     await waitFor(() => expect(container.querySelectorAll('.grid-stack-item')).toHaveLength(2))
 
     act(() => editLayout().click())
@@ -200,15 +204,17 @@ describe('a window narrow enough to stack the page', () => {
     await waitFor(() => expect(configurationWrites(fetchMock)).toHaveLength(1))
 
     // A phone-width window: one column, every panel across it.
-    rerender(<Dashboard width={360} />)
+    await browserPage.viewport(360, 800)
     await waitFor(() => {
-      const stacked = panelGeometry(container)
-      expect(stacked.get('cpu')).toMatchObject({ x: 0, w: 1 })
-      expect(stacked.get('mem')).toMatchObject({ x: 0, w: 1 })
+      const [cpu, mem] = ['cpu', 'mem'].map((id) =>
+        container.querySelector(`[gs-id="${id}"]`)!.getBoundingClientRect(),
+      )
+      expect(mem.width).toBe(cpu.width)
+      expect(mem.top).toBeGreaterThan(cpu.bottom)
     })
 
     // Wide again: the layout that was saved, not the column that was displayed.
-    rerender(<Dashboard width={1024} />)
+    await browserPage.viewport(desktop.width, desktop.height)
     await waitFor(() => {
       expect(panelGeometry(container).get('mem')).toEqual({ x: 6, y: 4, w: 6, h: 4 })
     })

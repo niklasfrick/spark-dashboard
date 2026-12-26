@@ -5,6 +5,7 @@ import App from '../App'
 import { configurationResponse, serveConfiguration } from '../test/configurationServer'
 import { gridSubstitute } from '../test/gridSubstitute'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
+import { stubWindowWidth } from '../test/windowWidth'
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 
 // The header on a phone, through the application seam: what it shows, what the
@@ -12,25 +13,7 @@ import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 // that a closed menu is skipped by the tab key, is `mobileMenu.browser.test.tsx`.
 substituteWebSocket()
 
-/** A window whose width decides `max-width` queries, and can change. */
-let windowWidth = 390
-const widthListeners = new Set<() => void>()
-
-function resizeTo(width: number) {
-  windowWidth = width
-  act(() => widthListeners.forEach((listener) => listener()))
-}
-
-function matchMedia(query: string): MediaQueryList {
-  const limit = /max-width: (\d+)px/.exec(query)
-  return {
-    get matches() {
-      return limit !== null && windowWidth <= Number(limit[1])
-    },
-    addEventListener: (_type: string, listener: () => void) => widthListeners.add(listener),
-    removeEventListener: (_type: string, listener: () => void) => widthListeners.delete(listener),
-  } as unknown as MediaQueryList
-}
+let viewport: ReturnType<typeof stubWindowWidth>
 
 function page(id: string, name: string) {
   const panel = { id: 'only', type: 'memory', geometry: { x: 0, y: 0, w: 6, h: 3 } }
@@ -77,28 +60,25 @@ function expectOpen() {
 beforeEach(() => {
   MockWebSocket.instances = []
   gridSubstitute.reset()
-  windowWidth = 390
-  vi.stubGlobal('matchMedia', matchMedia)
+  viewport = stubWindowWidth(390)
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  widthListeners.clear()
   window.history.replaceState(null, '', '/')
 })
 
 describe('the mobile menu', () => {
-  it('leaves only the title and the burger in the header while it is closed', async () => {
+  it('leaves only the name of the page and the burger in the header while it is closed', async () => {
     await openApp()
 
-    expect(within(header()).getByRole('heading')).toHaveTextContent('Spark Dashboard')
+    expect(within(header()).getByRole('heading')).toHaveTextContent('Watch')
     expect(within(header()).getAllByRole('button')).toEqual([burger()])
     expect(within(header()).queryByRole('link')).not.toBeInTheDocument()
-    expect(screen.getByText('Connected')).not.toBeVisible()
   })
 
-  it('holds the pages, adding a page and the connection status', async () => {
+  it('holds the pages, adding a page and the controls of a wide header', async () => {
     await openApp()
     await openMenu()
 
@@ -110,7 +90,9 @@ describe('the mobile menu', () => {
     ])
     expect(within(menu).getByRole('link', { current: 'page' })).toHaveTextContent('Watch')
     expect(within(menu).getByRole('button', { name: 'Add page' })).toBeVisible()
-    expect(within(menu).getByText('Connected')).toBeVisible()
+    for (const name of [/ theme$/, 'Page config', 'Edit layout']) {
+      expect(within(menu).getByRole('button', { name })).toBeVisible()
+    }
   })
 
   it.each([
@@ -173,28 +155,37 @@ describe('the mobile menu', () => {
     expectClosed()
   })
 
-  it('says on the burger that the connection is lost, and only then', async () => {
+  it('says that the connection is lost whether it is open or not, and only then', async () => {
     await openApp()
-    expect(burger()).toHaveAccessibleName('Open menu')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
     act(() => socket().close())
-    expect(burger()).toHaveAccessibleName(/^Open menu.*Reconnecting/)
+    expect(screen.getByRole('alert')).toHaveTextContent('Connection lost.')
 
-    await userEvent.click(burger())
-    expect(burger()).toHaveAccessibleName(/^Close menu.*Reconnecting/)
+    await openMenu()
+    expect(screen.getByRole('alert')).toBeVisible()
+  })
+
+  it('closes on Edit layout, which turns the header into the edit bar', async () => {
+    await openApp()
+    await openMenu()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+
+    expect(within(header()).getByRole('button', { name: 'Save layout' })).toBeVisible()
+    expect(screen.queryByTestId('menu-scrim')).not.toBeInTheDocument()
+    expect(document.querySelector('main')).not.toHaveAttribute('inert')
   })
 
   it('gives way to the full header when the window widens, and comes back closed', async () => {
     await openApp()
     await openMenu()
 
-    resizeTo(1280)
+    viewport.resize(1280)
     expect(screen.queryByRole('button', { name: /menu/ })).not.toBeInTheDocument()
     expect(screen.queryByTestId('menu-scrim')).not.toBeInTheDocument()
     expect(pageLink('Wall Display')).toBeVisible()
-    expect(screen.getByText('Connected')).toBeVisible()
 
-    resizeTo(390)
+    viewport.resize(390)
     expect(burger()).toHaveAttribute('aria-expanded', 'false')
   })
 })

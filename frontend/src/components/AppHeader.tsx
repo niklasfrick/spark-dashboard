@@ -1,57 +1,72 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
-import { ThemeSwitch } from './ThemeSwitch'
-import { ConnectionBadge } from './ConnectionBadge'
-import { SINGLE_COLUMN_BREAKPOINT } from './grid/breakpoint'
+import { Clock } from './Clock'
+import { PHONE } from './grid/breakpoint'
 import { MobileMenu } from './MobileMenu'
-import type { ConnectionStatus } from '@/hooks/useMetrics'
 
 /**
- * The product masthead: title, page navigation, and connection badge.
+ * The one row above the panels. It reads: what this is, which page, what is
+ * wrong, and then the controls and the time of the values.
  *
- * The page tabs sit *between* the title and the badge rather than replacing
- * either: the header's existing identity is what tells an operator at a glance
- * which tool they are looking at, and the rework preserves it. `pages` is a slot
- * rather than a prop the header renders itself, so the masthead stays free of
- * the configuration — it draws the same on the frame that has no document yet.
+ * While a page is being edited the row is that page's edit bar and nothing
+ * else. The page draws its own controls, in either mode, into the element
+ * `controlsRef` is given: they belong to a session that lives with the page,
+ * and there is only one row to put them in.
  *
- * On a screen as narrow as the stacked column, everything but the title moves
- * into the `MobileMenu`. That is a choice of what to render rather than a
- * `hidden` class on each half, so there is only ever one page list and one New
- * page dialog.
+ * On a phone everything but the page's name and the time is in the menu, and
+ * the status takes a line of its own below the row.
  */
 export function AppHeader({
-  status,
-  isStale,
+  pageName,
   pages,
+  status,
+  editing,
+  controlsRef,
 }: {
-  status: ConnectionStatus
-  isStale: boolean
+  /** The page in view, which is all a phone's row has room to say. */
+  pageName?: string
   /** Given a way to close the menu when the page list is in it. */
   pages?: (closeMenu?: () => void) => ReactNode
+  /** What is outside its limits, or that the connection is gone. */
+  status: ReactNode
+  editing: boolean
+  controlsRef: Ref<HTMLDivElement>
 }) {
-  const narrow = useMediaQuery(`(max-width: ${SINGLE_COLUMN_BREAKPOINT}px)`)
+  const phone = useMediaQuery(PHONE)
+
+  if (editing) {
+    return (
+      <header className={ROW}>
+        <div ref={controlsRef} className="min-w-0 flex-1" />
+      </header>
+    )
+  }
+
+  if (phone) {
+    return (
+      <>
+        <header className={ROW}>
+          <MobileMenu pages={pages} controlsRef={controlsRef} />
+          <h1 className="min-w-0 truncate text-[15px] font-bold">{pageName ?? 'Spark Dashboard'}</h1>
+          <span className="ml-auto">
+            <Clock />
+          </span>
+        </header>
+        <div className="mx-2 mb-2 empty:hidden">{status}</div>
+      </>
+    )
+  }
 
   return (
-    // Above the page while narrow, so the open menu covers the panels below it.
-    // The dialogs in the body are z-50 and stay on top.
-    <header className={`${narrow ? 'relative z-40 ' : ''}shrink-0 border-b border-white/[0.04] px-4 py-1.5 flex items-center gap-3`}>
+    <header className={ROW}>
       <h1 className="shrink-0 text-[15px] font-bold">Spark Dashboard</h1>
-
-      {narrow ? (
-        <MobileMenu status={status} isStale={isStale} pages={pages} />
-      ) : (
-        <>
-          {pages?.()}
-
-          {/* `ml-auto` rather than `justify-between`, so the badge stays hard right
-              whether or not there are pages between it and the title. */}
-          <div className="ml-auto shrink-0 flex items-center gap-3">
-            <ThemeSwitch />
-            <ConnectionBadge status={status} isStale={isStale} />
-          </div>
-        </>
-      )}
+      {pages?.()}
+      {status}
+      <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2" />
+      <Clock />
     </header>
   )
 }
+
+const ROW =
+  'relative z-40 flex min-h-12 shrink-0 items-center gap-3 bg-page px-3 whitespace-nowrap phone:sticky phone:top-0 phone:min-h-14 phone:gap-1 phone:pl-1'

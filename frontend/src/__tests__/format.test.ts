@@ -276,17 +276,17 @@ describe('formatLoadedModelSize', () => {
 describe('formatContextLength', () => {
   it('names a window in binary thousands of tokens', () => {
     // The captured tinyllama's window.
-    expect(formatContextLength(TINYLLAMA.context_length)).toBe('2K ctx')
-    expect(formatContextLength(131072)).toBe('128K ctx')
-    expect(formatContextLength(40960)).toBe('40K ctx')
+    expect(formatContextLength(TINYLLAMA.context_length)).toBe('2K')
+    expect(formatContextLength(131072)).toBe('128K')
+    expect(formatContextLength(40960)).toBe('40K')
   })
 
   it('keeps one decimal for a window that is not a whole number of K', () => {
-    expect(formatContextLength(32000)).toBe('31.3K ctx')
+    expect(formatContextLength(32000)).toBe('31.3K')
   })
 
   it('counts a window under 1024 in tokens, and omits an unknown or empty one', () => {
-    expect(formatContextLength(512)).toBe('512 ctx')
+    expect(formatContextLength(512)).toBe('512')
     expect(formatContextLength(null)).toBeNull()
     expect(formatContextLength(0)).toBeNull()
   })
@@ -611,6 +611,11 @@ describe('formatReading', () => {
     expect(formatReading(3, 'count')).toEqual({ value: '3', unit: '' })
     expect(formatReading(6.52, 'per-step')).toEqual({ value: '6.5', unit: '/step' })
     expect(formatReading(3.417, 'tokens-per-draft')).toEqual({ value: '3.42', unit: 'tok/draft' })
+  })
+
+  it('writes four digits and more in groups of three, without tenths', () => {
+    expect(formatReading(1102.4, 'tokens-per-sec').value).toBe('1,102')
+    expect(formatReading(48_210, 'count').value).toBe('48,210')
   })
 
   it('keeps the tenths of a goodput figure, short of a round hundred', () => {

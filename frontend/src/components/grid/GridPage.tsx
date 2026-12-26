@@ -1,14 +1,15 @@
 import 'gridstack/dist/gridstack.css'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import './grid.css'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   GridStack,
   GridStackItem,
   type GridItemHTMLElement,
-  type GridStackHandle,
   type GridStackNode,
   type GridStackOptions,
 } from 'gridstack/dist/react'
 import { useElementSize } from '@/hooks/useElementSize'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import {
   judgeDrop,
   requestedCells,
@@ -16,8 +17,8 @@ import {
   type LayoutChange,
 } from '@/lib/dashboard/editing'
 import { readGeometry, GRID_COLUMNS, GRID_MAX_ROWS, type PanelGeometry } from '@/lib/dashboard/grid'
-import type { DashboardPage } from '@/lib/dashboard/schema'
-import { isNarrow, NARROW_CELL_HEIGHT, SINGLE_COLUMN_BREAKPOINT } from './breakpoint'
+import type { DashboardPage, DashboardPanel } from '@/lib/dashboard/schema'
+import { PHONE } from './breakpoint'
 import { GridPanel } from './GridPanel'
 import type { PanelEdits } from './PanelSettings'
 
@@ -28,20 +29,18 @@ import type { PanelEdits } from './PanelSettings'
  */
 const FALLBACK_CELL_HEIGHT = 80
 
-/**
- * The row cap outside an edit session: high enough to be no cap at all.
- *
- * Zero is the library's own word for "no limit" — but only when a grid is
- * built with it. Handed to `updateOptions` it is read as a limit first, and
- * every page taller than zero rows is compacted to fit it: leaving edit mode
- * would snap the whole page upward, authored gaps and all, and show an
- * arrangement nobody saved until the next reload.
- *
- * A number the engine can never exceed avoids both. The collapsed column is
- * the tallest a page ever gets, and it cannot be taller than one row per cell
- * — panels do not overlap, so their heights sum to at most the whole grid.
- */
-const UNCAPPED_ROWS = GRID_COLUMNS * GRID_MAX_ROWS
+/** The panels as they are read: by row, then across. */
+function readingOrder(panels: readonly DashboardPanel[]): DashboardPanel[] {
+  return [...panels].sort(
+    ({ geometry: a }, { geometry: b }) => a.y - b.y || a.x - b.x,
+  )
+}
+
+/** DESIGN.md, "Phone": how tall a panel is in the column, in px. */
+function stackedHeight({ type, geometry }: DashboardPanel): number {
+  if (geometry.h === 1) return 116
+  return type === 'engine-latency' || type === 'logs' ? 300 : 220
+}
 
 /**
  * Where the pointer was when the grid raised a gesture event.
@@ -84,10 +83,8 @@ export type PanelChrome = (panelId: string) => PanelEdits
  *
  * Fit-to-viewport is the defining property on desktop: the row height is the
  * measured container height divided by the row cap, so a full page exactly
- * fills the space and never scrolls. Below the breakpoint the engine stacks
- * panels into a single column and the container scrolls instead — the one place
- * scrolling is the design — so the row height there is the fixed legible
- * `NARROW_CELL_HEIGHT` rather than the viewport's: there is nothing left to fit.
+ * fills the space and never scrolls. On a phone the panels are one column and
+ * the page scrolls instead, which is all in `grid.css`.
  *
  * The grid is static unless an edit session is passed (#83), which is what keeps
  * every panel interaction — chart tooltips, log filters, engine tabs — working
@@ -105,41 +102,32 @@ export function GridPage({
   /** The panel the operator just put on the page, which is brought into view. */
   reveal?: string | null
 }) {
-  const [containerRef, { width, height }] = useElementSize<HTMLDivElement>()
+  const [containerRef, { height }] = useElementSize<HTMLDivElement>()
+  const phone = useMediaQuery(PHONE)
   const measured = height > 0
-  const narrow = isNarrow(width)
-  const cellHeight = narrow
-    ? NARROW_CELL_HEIGHT
-    : measured
-      ? Math.floor(height / GRID_MAX_ROWS)
-      : FALLBACK_CELL_HEIGHT
+  // The column is as tall as its panels, so on a phone its height says nothing
+  // about rows.
+  const cellHeight =
+    measured && !phone ? Math.floor(height / GRID_MAX_ROWS) : FALLBACK_CELL_HEIGHT
   // A session edits the same authored layout at any width, but nothing may be
-  // rearranged on the collapsed column: it is derived from the layout being
-  // edited, so a drag there would author cells in a grid one column wide.
-  const draggable = Boolean(editing) && !narrow
+  // rearranged in the column: it is derived from that layout, so there is no
+  // cell to drop a panel on.
+  const draggable = Boolean(editing) && !phone
 
-  // Whether the grid may collapse yet: not until it holds the panels (#139).
-  //
-  // The engine only stacks panels in reading order when its column count
-  // changes — it sorts them by row, then column, and lays them out again from
-  // the top. Handed the breakpoint while it is still empty, a grid that opens
-  // narrow is one column before it has a single panel, and then takes them one
-  // at a time in the order the page stores them, each pushing whatever already
-  // sits on its rows further down. That is every phone, on every load and
-  // every page switch.
-  //
-  // So the panels go in at their desktop cells first, and the collapse that
-  // follows is the same 12 → 1 change a narrowing window makes, which is also
-  // what caches the authored layout for widening to restore. It still lands
-  // before the first paint. The wrapper creates the grid in a layout effect and
-  // re-renders so each panel can add itself to it; the state set here joins
-  // that render, in which the wrapper applies changed options only after its
-  // panels' own effects have run. The grid browser spec checks the first frame.
-  const gridHandle = useRef<GridStackHandle>(null)
-  const [collapsible, setCollapsible] = useState(false)
+  // Sorted, because the engine adds the panels to the page in this order and it
+  // is the order they are read and tabbed through in.
+  const panels = useMemo(() => readingOrder(page.panels), [page.panels])
+
+  // The engine puts a panel added later after all the others, which on a phone
+  // is the end of the column.
   useLayoutEffect(() => {
-    if (gridHandle.current?.getGrid()) setCollapsible(true)
-  }, [])
+    if (!phone) return
+    const grid = containerRef.current?.querySelector('.grid-stack')
+    if (!grid) return
+    const drawn = [...grid.querySelectorAll<HTMLElement>(':scope > .grid-stack-item')]
+    const inOrder = panels.flatMap(({ id }) => drawn.find((el) => el.getAttribute('gs-id') === id) ?? [])
+    if (inOrder.some((el, index) => el !== drawn[index])) grid.append(...inOrder)
+  }, [phone, panels, containerRef])
 
   // Whether the grid animates yet: not until the measured row height has been
   // painted. The page arriving is not a layout change.
@@ -148,7 +136,7 @@ export function GridPage({
   // one replaces it a frame later. Handed both in one options update, the
   // engine turns its transitions on first and only then sets the row height,
   // so every panel would grow and slide from the fallback to its fitted size
-  // for 300ms, on every load and page switch, at any width.
+  // for 200ms, on every load and page switch, at any width.
   //
   // So animation is switched on two frames later. The first frame lays the
   // panels out at the measured height with transitions still off, and by the
@@ -167,31 +155,22 @@ export function GridPage({
   const options = useMemo(
     (): GridStackOptions => ({
       column: GRID_COLUMNS,
-      columnOpts: collapsible
-        ? { columnMax: GRID_COLUMNS, breakpoints: [{ w: SINGLE_COLUMN_BREAKPOINT, c: 1 }] }
-        : undefined,
-      // The cap is the engine's only while an edit session is open, and only on
-      // a desktop-width grid. Outside one it must stay off: the engine clamps
-      // every node into the cap when it re-adds them during a column change,
-      // and the single-column stack legitimately needs more rows than the cap.
-      // A number, not undefined — `updateOptions` ignores an absent maxRow, so
-      // leaving edit mode has to say the cap is gone in as many words — and not
-      // zero, which it would read as a cap of none; see `UNCAPPED_ROWS`.
-      maxRow: draggable ? GRID_MAX_ROWS : UNCAPPED_ROWS,
+      maxRow: GRID_MAX_ROWS,
       cellHeight,
       margin: 3,
       // Authored gaps are authored. Without floating, the engine compacts
       // everything upward on load and quietly rewrites the operator's layout.
       float: true,
       staticGrid: !draggable,
+      resizable: { handles: 'nw,ne,se,sw' },
       // No animation until the measured row height has been painted, which is
       // after the first paint (see `animated`). Until then the engine is placing
       // panels where the page starts rather than moving them: animated, every
-      // panel would fly in from the top-left cell, a page opening narrow would
-      // be seen collapsing, and every panel would then grow into its row height.
+      // panel would fly in from the top-left cell, and then grow into its row
+      // height.
       animate: animated,
     }),
-    [animated, cellHeight, collapsible, draggable],
+    [animated, cellHeight, draggable],
   )
 
   // The gesture under way: what it is doing, where the panel started, and where
@@ -200,13 +179,27 @@ export function GridPage({
     kind: Gesture
     before: PanelGeometry
     from: { x: number; y: number }
+    /** Which way is larger: a panel pulled by its left edge grows leftwards. */
+    outward: { x: 1 | -1; y: 1 | -1 }
   } | null>(null)
 
   const beginGesture = useCallback(
     (kind: Gesture) => (event: Event, element: GridItemHTMLElement) => {
       const node = element.gridstackNode
       const from = pointerAt(event)
-      gesture.current = node && from ? { kind, before: readGeometry(node), from } : null
+      const box = element.getBoundingClientRect()
+      gesture.current =
+        node && from
+          ? {
+              kind,
+              before: readGeometry(node),
+              from,
+              outward: {
+                x: kind === 'resize' && from.x < box.left + box.width / 2 ? -1 : 1,
+                y: kind === 'resize' && from.y < box.top + box.height / 2 ? -1 : 1,
+              },
+            }
+          : null
       editing?.onGestureStart()
     },
     [editing],
@@ -225,7 +218,10 @@ export function GridPage({
       const requested = requestedCells(
         attempt.kind,
         attempt.before,
-        { dx: to.x - attempt.from.x, dy: to.y - attempt.from.y },
+        {
+          dx: (to.x - attempt.from.x) * attempt.outward.x,
+          dy: (to.y - attempt.from.y) * attempt.outward.y,
+        },
         { width: grid.cellWidth(), height: grid.getCellHeight(true) },
       )
 
@@ -236,41 +232,16 @@ export function GridPage({
     [editing],
   )
 
-  // The collapsed column is the engine's own derivation of the authored
-  // layout, made when its column count drops to one (see `collapsible`). A panel
-  // added to the column afterwards is not sorted into it: the engine drops it on
-  // its desktop row and pushes whatever sits there down. A panel removed leaves
-  // its rows empty, since authored gaps are kept (`float`). So when a panel
-  // comes or goes on the column, the column is derived again, the way a
-  // narrowing window derives it: out to the authored layout the engine cached
-  // on the way in, which holds the newcomer's desktop cells too, and back down
-  // to one column.
-  //
-  // In a microtask, because the wrapper removes a panel in one, and because a
-  // relayout inside the engine's own event would run in the middle of its add.
-  const restack = useCallback(() => {
-    queueMicrotask(() => {
-      const grid = gridHandle.current?.getGrid()
-      if (grid?.getColumn() !== 1) return
-      grid.column(GRID_COLUMNS)
-      grid.column(1)
-    })
-  }, [])
-
   // The wrapper takes a removed panel off the engine but leaves its element in
   // the grid, empty and still covering the panel's cells: any panel later moved
-  // or restacked under it could no longer be clicked there. It keeps the element
-  // for a panel dragged between grids, which this page never does.
-  const onRemoved = useCallback(
-    (_event: Event, nodes: GridStackNode[]) => {
-      for (const node of nodes) node.el?.remove()
-      restack()
-    },
-    [restack],
-  )
+  // under it could no longer be clicked there. It keeps the element for a panel
+  // dragged between grids, which this page never does.
+  const onRemoved = useCallback((_event: Event, nodes: GridStackNode[]) => {
+    for (const node of nodes) node.el?.remove()
+  }, [])
 
   // A panel put on the page can land anywhere in a column taller than the
-  // screen. A frame later, so the column has been derived again around it.
+  // screen. A frame later, once the engine has drawn it.
   useEffect(() => {
     if (!reveal) return
     const frame = requestAnimationFrame(() => {
@@ -286,52 +257,43 @@ export function GridPage({
 
   const handleChange = useCallback(
     (_event: Event, nodes: GridStackNode[]) => {
-      // Belt and braces with the static grid above: a collapsed grid reports
-      // one-column coordinates, which are derived rather than authored, and
-      // recording them would let a save overwrite a desktop layout with a
-      // phone's.
-      if (narrow) return
       editing?.onLayoutChange(
         nodes
           .filter((node) => node.id !== undefined)
           .map((node) => ({ id: String(node.id), geometry: readGeometry(node) })),
       )
     },
-    [narrow, editing],
+    [editing],
   )
 
   return (
-    <div
-      ref={containerRef}
-      // Inline rather than Tailwind: the height feeds the row-height math, and
-      // the column scrolls a panel into view, so both must hold anywhere the
-      // component renders — including the browser test project, which runs no
-      // Tailwind build.
-      style={{ height: '100%', overflowX: 'hidden', overflowY: narrow ? 'auto' : 'hidden' }}
-      className="min-h-0"
-    >
+    // Inline: the height is what the row height is computed from.
+    <div ref={containerRef} style={{ height: '100%' }}>
       {/* No page selection of its own: the editor around the grid provides it,
-          so every following panel here and the edit bar's engine rotation
-          share one. */}
+          so every following panel here and the header's engine rotation share
+          one. */}
       <GridStack
-        ref={gridHandle}
         options={options}
         onChange={draggable ? handleChange : undefined}
         onDragStart={draggable ? beginMove : undefined}
         onDragStop={draggable ? endGesture : undefined}
         onResizeStart={draggable ? beginResize : undefined}
         onResizeStop={draggable ? endGesture : undefined}
-        onAdded={restack}
         onRemoved={onRemoved}
       >
-        {page.panels.map((panel) => (
+        {panels.map((panel) => (
           <GridStackItem key={panel.id} id={panel.id} options={panel.geometry}>
-            <GridPanel
-              panel={panel}
-              editing={Boolean(editing)}
-              movable={draggable}
-              edits={chrome?.(panel.id)}
-            />
+            <div
+              className="grid-panel"
+              style={{ '--stacked-height': `${stackedHeight(panel)}px` } as CSSProperties}
+            >
+              <GridPanel
+                panel={panel}
+                editing={Boolean(editing)}
+                movable={draggable}
+                edits={chrome?.(panel.id)}
+              />
+            </div>
           </GridStackItem>
         ))}
       </GridStack>
