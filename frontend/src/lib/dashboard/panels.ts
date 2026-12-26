@@ -85,23 +85,23 @@ export const DEFAULT_PANEL_SIZE: PanelSize = { w: 3, h: 3 }
  */
 export const PANEL_TYPES = {
   // ── Per-GPU hardware ────────────────────────────────────────────────────
-  'gpu-utilization': { group: 'gpu', binds: 'gpu', title: 'GPU Utilization' },
-  'gpu-temperature': { group: 'gpu', binds: 'gpu', title: 'GPU Temp' },
-  'gpu-power': { group: 'gpu', binds: 'gpu', title: 'GPU Power' },
-  'gpu-clock': { group: 'gpu', binds: 'gpu', title: 'GPU Clock' },
-  'gpu-memory': { group: 'gpu', binds: 'gpu', title: 'GPU Memory' },
-  'gpu-fan': { group: 'gpu', binds: 'gpu', title: 'GPU Fan' },
+  'gpu-utilization': { group: 'gpu', binds: 'gpu', title: 'GPU utilization' },
+  'gpu-temperature': { group: 'gpu', binds: 'gpu', title: 'GPU temperature' },
+  'gpu-power': { group: 'gpu', binds: 'gpu', title: 'GPU power' },
+  'gpu-clock': { group: 'gpu', binds: 'gpu', title: 'GPU clock' },
+  'gpu-memory': { group: 'gpu', binds: 'gpu', title: 'GPU memory' },
+  'gpu-fan': { group: 'gpu', binds: 'gpu', title: 'GPU fan' },
   // Bus traffic per card: the disk/network I/O shape, bound to a GPU. Absent
   // on the unified-memory SoCs, where there is no link to report.
   'gpu-pcie': { group: 'gpu', binds: 'gpu', title: 'GPU PCIe' },
   // A discrete list rather than a series — but still windowed, unlike `logs`
   // below: the history store keeps a bounded ring of events and filters it by
   // the window, so choosing 15m over 5m genuinely shows the operator more.
-  'gpu-events': { group: 'gpu', binds: 'gpu', title: 'GPU Events', bespoke: true },
+  'gpu-events': { group: 'gpu', binds: 'gpu', title: 'GPU events', bespoke: true },
 
   // ── Host-wide hardware ──────────────────────────────────────────────────
-  'cpu-utilization': { group: 'host', binds: 'none', title: 'CPU' },
-  'cpu-cores': { group: 'host', binds: 'none', title: 'CPU Cores' },
+  'cpu-utilization': { group: 'host', binds: 'none', title: 'CPU utilization' },
+  'cpu-cores': { group: 'host', binds: 'none', title: 'CPU cores' },
   // Unified-memory hosts report one pool shared with the GPU, so this is a
   // host-wide panel rather than a per-GPU one.
   memory: { group: 'host', binds: 'none', title: 'Memory' },
@@ -111,7 +111,7 @@ export const PANEL_TYPES = {
   // ── Engines ─────────────────────────────────────────────────────────────
   // The only engine panel that binds to nothing: it is about the host, not
   // about one target.
-  'engines-overview': { group: 'engine', binds: 'none', title: 'All Engines', bespoke: true },
+  'engines-overview': { group: 'engine', binds: 'none', title: 'All engines', bespoke: true },
   'engine-status': {
     group: 'engine',
     binds: 'engine',
@@ -122,13 +122,13 @@ export const PANEL_TYPES = {
   'engine-prefill-throughput': {
     group: 'engine',
     binds: 'engine',
-    title: 'Prefill Throughput',
+    title: 'Prefill throughput',
     metricGroups: ['Throughput', 'TtftMean'],
   },
   'engine-decode-throughput': {
     group: 'engine',
     binds: 'engine',
-    title: 'Decode Throughput',
+    title: 'Decode throughput',
     metricGroups: ['Throughput', 'TpotMean'],
   },
   // `BatchSize` is deliberately left out: its tile is shown here, but tokens
@@ -158,7 +158,7 @@ export const PANEL_TYPES = {
   'engine-slo-goodput': {
     group: 'engine',
     binds: 'engine',
-    title: 'SLO Goodput',
+    title: 'SLO goodput',
     metricGroups: ['TtftTail', 'E2ePercentiles', 'ItlPercentiles', 'TpotPercentiles'],
   },
   'engine-requests': {
@@ -176,7 +176,7 @@ export const PANEL_TYPES = {
   'engine-spec-decode': {
     group: 'engine',
     binds: 'engine',
-    title: 'Speculative Decoding',
+    title: 'Speculative decoding',
     metricGroups: ['SpeculativeDecoding'],
   },
   // A mixture-of-experts model's experts: how many sit in the GPU cache, and
@@ -193,7 +193,7 @@ export const PANEL_TYPES = {
   'inference-timeline': {
     group: 'engine',
     binds: 'engine',
-    title: 'Inference Requests',
+    title: 'Inference requests',
     bespoke: true,
   },
   // The log socket addresses an engine by endpoint, so logs bind like any

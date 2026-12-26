@@ -103,8 +103,8 @@ describe('a page stacked on a phone', () => {
     // taken as an arrangement.
     expect(gridSubstitute.options().staticGrid).toBe(true)
     expect(gridSubstitute.acceptsLayoutChanges()).toBe(false)
-    expect(screen.getByRole('button', { name: 'Configure CPU' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Remove CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Configure CPU utilization' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove CPU utilization' })).toBeInTheDocument()
   })
 
   it('says nothing about rearranging while the page is only being read', async () => {
@@ -119,10 +119,10 @@ describe('a page stacked on a phone', () => {
     await openPage(fetchMock)
     await editLayout()
 
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
 
-    screen.getByRole('region', { name: 'GPU Power' })
-    // A GPU Power panel is three cells square, and the first three free
+    screen.getByRole('region', { name: 'GPU power' })
+    // A GPU power panel is three cells square, and the first three free
     // columns on the top row are between the two panels already there.
     expect((await saved(fetchMock)).find((panel) => panel.id === 'gpu-power')).toMatchObject({
       geometry: { x: 6, y: 0, w: 3, h: 3 },
@@ -134,10 +134,10 @@ describe('a page stacked on a phone', () => {
     await openPage(fetchMock)
     await editLayout()
 
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/no room for .GPU Power. on this page/i)
-    expect(screen.queryByRole('region', { name: 'GPU Power' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/no room for .GPU power. on this page/i)
+    expect(screen.queryByRole('region', { name: 'GPU power' })).not.toBeInTheDocument()
   })
 
   it('removes a panel in one click, and Undo puts it back where it was', async () => {
@@ -159,7 +159,10 @@ describe('a page stacked on a phone', () => {
     await openPage(fetchMock)
     await editLayout()
 
-    await userEvent.click(button('Configure CPU'))
+    await userEvent.click(button('Configure CPU utilization'))
+    // The settings themselves, not their first field: that would bring up the
+    // phone's keyboard.
+    expect(settings()).toHaveFocus()
     await userEvent.type(within(settings()).getByLabelText('Title'), 'Grace load')
     await userEvent.click(within(settings()).getByRole('button', { name: 'Done' }))
 
@@ -189,8 +192,8 @@ describe('a page stacked on a phone', () => {
       await openPage(fetchMock)
       await editLayout()
 
-      await addPanelOfType('GPU Power')
-      await userEvent.click(button('Configure CPU'))
+      await addPanelOfType('GPU power')
+      await userEvent.click(button('Configure CPU utilization'))
       await userEvent.type(within(settings()).getByLabelText('Title'), 'Grace load')
       await userEvent.click(within(settings()).getByRole('button', { name: 'Done' }))
       await userEvent.click(button('Remove Memory'))
@@ -218,7 +221,7 @@ describe('a session that crosses the breakpoint', () => {
 
     // On the desktop: a move, and a retitle.
     act(() => gridSubstitute.moved([{ id: 'mem', x: 0, y: 3, w: 3, h: 3 }]))
-    await userEvent.click(button('Configure CPU'))
+    await userEvent.click(button('Configure CPU utilization'))
     await userEvent.type(within(settings()).getByLabelText('Title'), 'Grace load')
     await userEvent.click(within(settings()).getByRole('button', { name: 'Done' }))
 
@@ -227,7 +230,7 @@ describe('a session that crosses the breakpoint', () => {
     expect(screen.getByText('Move and resize on a wider screen.')).toBeInTheDocument()
     screen.getByRole('region', { name: 'Grace load' })
     expect(gridSubstitute.geometry().get('mem')).toEqual({ x: 0, y: 3, w: 3, h: 3 })
-    await addPanelOfType('GPU Power')
+    await addPanelOfType('GPU power')
 
     // Widened again, and saved from there.
     viewport.resize(DESKTOP)
@@ -247,9 +250,9 @@ describe('an empty page on a phone', () => {
 
     expect(screen.queryByText(/wider window/)).not.toBeInTheDocument()
     await userEvent.click(button('Add panels'))
-    await userEvent.click(within(palette()).getByRole('button', { name: 'GPU Power' }))
+    await userEvent.click(within(palette()).getByRole('button', { name: 'GPU power' }))
 
-    screen.getByRole('region', { name: 'GPU Power' })
+    screen.getByRole('region', { name: 'GPU power' })
     expect(gridSubstitute.geometry().get('gpu-power')).toEqual({ x: 0, y: 0, w: 3, h: 3 })
   })
 })

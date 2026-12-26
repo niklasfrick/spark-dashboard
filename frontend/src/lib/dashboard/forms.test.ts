@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PANEL_DESCRIPTIONS } from './descriptions'
 import {
   FORM_LABEL,
+  defaultSeries,
   formDraws,
   isTrendForm,
   offeredForms,
@@ -12,6 +13,7 @@ import {
   selectableSeries,
   type PanelForm,
 } from './forms'
+import { DASHBOARD_SCHEMA_VERSION } from './schema'
 import { PANEL_TYPE_IDS } from './panels'
 
 const TREND: PanelForm[] = ['figure', 'line', 'area', 'columns', 'table']
@@ -79,6 +81,8 @@ describe('offeredForms', () => {
 
 describe('the form names', () => {
   it('are pinned, because saved documents hold them', () => {
+    // Changing these is a new version with a migration, not an edit here.
+    expect(DASHBOARD_SCHEMA_VERSION).toBe(3)
     expect(PANEL_FORMS).toEqual([
       'figure',
       'gauge',
@@ -148,36 +152,68 @@ describe('selectableSeries', () => {
 
 describe('readSeriesSelection', () => {
   it('puts the chosen series in the type’s order, once each', () => {
-    expect(readSeriesSelection(['itl', 'ttft', 'itl'], 'engine-latency')).toEqual(['ttft', 'itl'])
+    expect(readSeriesSelection(['itl', 'ttft', 'itl'], 'engine-latency', undefined)).toEqual(['ttft', 'itl'])
   })
 
   it('drops ids the type does not have', () => {
-    expect(readSeriesSelection(['ttft', 'latte', 7], 'engine-latency')).toEqual(['ttft'])
+    expect(readSeriesSelection(['ttft', 'latte', 7], 'engine-latency', undefined)).toEqual(['ttft'])
   })
 
-  it('reads everything, nothing and nonsense as all of them', () => {
-    expect(readSeriesSelection(['write', 'read'], 'disk-io')).toBeUndefined()
-    expect(readSeriesSelection([], 'disk-io')).toBeUndefined()
-    expect(readSeriesSelection(['latte'], 'disk-io')).toBeUndefined()
-    expect(readSeriesSelection('read', 'disk-io')).toBeUndefined()
-    expect(readSeriesSelection(undefined, 'disk-io')).toBeUndefined()
+  it('stores nothing for everything, nothing and nonsense', () => {
+    expect(readSeriesSelection(['write', 'read'], 'disk-io', undefined)).toBeUndefined()
+    expect(readSeriesSelection([], 'disk-io', undefined)).toBeUndefined()
+    expect(readSeriesSelection(['latte'], 'disk-io', undefined)).toBeUndefined()
+    expect(readSeriesSelection('read', 'disk-io', undefined)).toBeUndefined()
+    expect(readSeriesSelection(undefined, 'disk-io', undefined)).toBeUndefined()
   })
 
   it('stores no selection for a type without a choice', () => {
-    expect(readSeriesSelection(['power'], 'gpu-power')).toBeUndefined()
-    expect(readSeriesSelection(['core:1'], 'cpu-cores')).toBeUndefined()
+    expect(readSeriesSelection(['power'], 'gpu-power', undefined)).toBeUndefined()
+    expect(readSeriesSelection(['core:1'], 'cpu-cores', undefined)).toBeUndefined()
   })
 
   it('keeps the ids of a type this build does not implement', () => {
-    expect(readSeriesSelection(['b', 4, 'a'], 'gpu-voltage')).toEqual(['b', 'a'])
-    expect(readSeriesSelection([4], 'gpu-voltage')).toBeUndefined()
+    expect(readSeriesSelection(['b', 4, 'a'], 'gpu-voltage', undefined)).toEqual(['b', 'a'])
+    expect(readSeriesSelection([4], 'gpu-voltage', undefined)).toBeUndefined()
+  })
+})
+
+describe('defaultSeries', () => {
+  it('is the sum alone, but in a stack, which adds the parts up, and a table, which lists them', () => {
+    const every = ['used', 'gpu', 'cpu', 'cache', 'free']
+    const shown = offeredForms('memory').map((form) => [form, defaultSeries('memory', form)])
+    expect(Object.fromEntries(shown)).toEqual({
+      figure: ['used'],
+      gauge: ['used'],
+      level: ['used'],
+      line: ['used'],
+      area: ['used'],
+      columns: ['used'],
+      stacked: every,
+      table: every,
+    })
+    // Its Auto is a stack.
+    expect(defaultSeries('memory', undefined)).toEqual(every)
+  })
+
+  it('is every series where the parts have no sum of their own', () => {
+    expect(defaultSeries('disk-io', 'line')).toEqual(['read', 'write'])
+    expect(defaultSeries('gpu-voltage', 'line')).toEqual([])
+  })
+
+  it('is what goes without saying: any other choice is stored, all of them too', () => {
+    const every = ['used', 'gpu', 'cpu', 'cache', 'free']
+    expect(readSeriesSelection(['used'], 'memory', 'line')).toBeUndefined()
+    expect(readSeriesSelection(['used'], 'memory', 'stacked')).toEqual(['used'])
+    expect(readSeriesSelection(every, 'memory', 'line')).toEqual(every)
+    expect(readSeriesSelection(every, 'memory', 'table')).toBeUndefined()
   })
 })
 
 describe('formDraws', () => {
-  it('leaves out of a trend the series that keep no history', () => {
+  it('writes under a trend the totals that keep no history', () => {
     expect(formDraws('line', 'engine-cache', 'kv')).toBe(true)
-    expect(formDraws('line', 'engine-cache', 'prefix-queries')).toBe(false)
+    expect(formDraws('line', 'engine-cache', 'prefix-queries')).toBe(true)
     expect(formDraws('line', 'engine-latency', 'ttft')).toBe(true)
   })
 
@@ -199,7 +235,7 @@ describe('formDraws', () => {
   })
 
   it('answers for the recommended form under automatic', () => {
-    expect(formDraws(undefined, 'engine-cache', 'prefix-queries')).toBe(false)
+    expect(formDraws(undefined, 'memory', 'free')).toBe(false)
     expect(formDraws(undefined, 'engine-experts', 'host-ram')).toBe(true)
   })
 

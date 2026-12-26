@@ -1,7 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { PageAlarms } from '@/components/PageAlarms'
 import { useConnectionLost } from '@/hooks/useConnectionLost'
+import { useEngineRotation } from '@/hooks/useEngineRotation'
 import { LiveMotionContext } from '@/hooks/useLiveMotion'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { MetricsStoreContext, useMetricsStore } from '@/hooks/useMetricsStore'
@@ -90,9 +99,8 @@ interface GridPageEditorProps {
  * experimental layout and one every colleague on this instance loads. Discard
  * asks first only when the session holds changes, and so does a reload.
  *
- * There is one step of undo, and only for a removal: the X on each frame is one
- * click, so the panel it took, with its title, source and window, can be put
- * back from the edit bar. Anything else is undone by discarding the session.
+ * There is one step of undo, and only for a removal: the bin on each frame is
+ * one click, so the panel it took can be put back whole from the edit bar. Anything else is undone by discarding the session.
  * An undo stack over a grid that reflows on collision is far deeper than what
  * it would buy.
  */
@@ -332,28 +340,25 @@ export function GridPageEditor({
     <PageSelectionProvider source={page.source}>
       <MetricsStoreContext.Provider value={session?.held ?? store}>
       <LiveMotionContext.Provider value={session === null}>
-        {controls &&
-          createPortal(
-            <EditModeBar
-              pageName={page.name}
-              editing={editing}
-              dirty={dirty}
-              readOnly={readOnly}
-              saving={saving}
-              narrow={phone}
-              refused={refused}
-              removed={removedTitle}
-              tools={tools}
-              status={phone ? null : status}
-              paletteOpen={session?.paletteOpen ?? false}
-              onBegin={() => begin(false)}
-              onAdd={add}
-              onUndoRemove={undoRemove}
-              onSave={() => void save()}
-              onDiscard={() => setSession(null)}
-            />,
-            controls,
-          )}
+        <PageControls
+          header={controls}
+          pageName={page.name}
+          editing={editing}
+          dirty={dirty}
+          readOnly={readOnly}
+          saving={saving}
+          narrow={phone}
+          refused={refused}
+          removed={removedTitle}
+          tools={tools}
+          status={phone ? null : status}
+          paletteOpen={session?.paletteOpen ?? false}
+          onBegin={() => begin(false)}
+          onAdd={add}
+          onUndoRemove={undoRemove}
+          onSave={() => void save()}
+          onDiscard={() => setSession(null)}
+        />
         {alarmSlot && createPortal(status, alarmSlot)}
 
         <div ref={gridRef} style={{ height: '100%', position: 'relative' }}>
@@ -371,4 +376,16 @@ export function GridPageEditor({
       </MetricsStoreContext.Provider>
     </PageSelectionProvider>
   )
+}
+
+/**
+ * The page's controls, drawn into the header. On a phone they are there only
+ * while the menu is open, so the clock that rotates the engines runs here.
+ */
+function PageControls({
+  header,
+  ...bar
+}: Omit<ComponentProps<typeof EditModeBar>, 'rotation'> & { header: Element | null }) {
+  const rotation = useEngineRotation()
+  return header && createPortal(<EditModeBar {...bar} rotation={rotation} />, header)
 }

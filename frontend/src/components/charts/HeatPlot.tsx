@@ -1,9 +1,9 @@
-import { useId } from 'react'
-import { bandOf, binned, cellLength } from './bins'
+import { memo, useId } from 'react'
+import { sampleInterval } from '@/lib/samples'
+import { bandOf, cellLength, meanWithin } from './bins'
 import { HEAT_KEY_PX, heatLayout } from './layout'
-import { sampleInterval } from './line'
 import { ClockMarks, OnTime } from './marks'
-import { acrossOf, boxesPath } from './paths'
+import { acrossOf, boxesPath, type Across } from './paths'
 import { readingAt } from './readout'
 import type { Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
@@ -33,25 +33,11 @@ export function HeatPlot({
       sampleInterval(rows[0]?.data ?? []),
     ),
   )
-  const gap = rowHeight > 2 ? 1 : 0
-
-  /** The cells of each step, over all rows, as one shape. */
-  const steps = STEP.map(() => '')
-  rows.forEach(({ data }, row) => {
-    const cells = binned(data, length)
-    steps.forEach((drawn, step) => {
-      steps[step] =
-        drawn +
-        boxesPath(
-          cells.filter(({ mean }) => bandOf(mean, bands) === step + 1),
-          length,
-          1,
-          across,
-          () => row * rowHeight,
-          () => (row + 1) * rowHeight - gap,
-        )
-    })
-  })
+  const sliceOf = (t: number) => Math.floor(t / length) * length
+  const oldest = Math.min(...rows.flatMap(({ data }) => data[0]?.timestamp ?? []))
+  const slices: number[] = []
+  for (let start = sliceOf(oldest); start <= domain[1]; start += length) slices.push(start)
+  const drawn = rows.map(({ reading }) => reading.history).join()
 
   const keyHeight = Math.min(20, plot.height / STEP.length)
   const keyLeft = size.width - HEAT_KEY_PX + 12
@@ -81,8 +67,19 @@ export function HeatPlot({
     >
       <OnTime clip={clip} plot={plot}>
         <g shapeRendering="crispEdges">
-          {steps.map((d, i) => (
-            <path key={STEP[i]} d={d} className={STEP[i]} />
+          {slices.map((start) => (
+            <Slice
+              key={start}
+              start={start}
+              length={length}
+              closed={start + length <= domain[1]}
+              rows={rows}
+              drawn={drawn}
+              rowHeight={rowHeight}
+              bands={bands}
+              origin={across.origin}
+              pxPerMs={roughly(across.pxPerMs)}
+            />
           ))}
         </g>
       </OnTime>
@@ -126,3 +123,60 @@ export function HeatPlot({
     </TimePlot>
   )
 }
+
+interface SliceProps extends Across {
+  start: number
+  length: number
+  /** Its time is over, so no reading will be added to it. */
+  closed: boolean
+  rows: readonly Plotted[]
+  /** Which series the rows are of. */
+  drawn: string
+  rowHeight: number
+  bands: readonly number[]
+}
+
+/** One slice of time over all rows, the cells of each step as one shape. Once it
+ *  is closed it is drawn a last time: a heatmap of 128 cores has twelve thousand
+ *  cells, and each sample changes 128 of them. */
+const Slice = memo(function Slice({
+  start,
+  length,
+  rows,
+  rowHeight,
+  bands,
+  origin,
+  pxPerMs,
+}: SliceProps) {
+  const gap = rowHeight > 2 ? 1 : 0
+  const steps = STEP.map(() => '')
+  rows.forEach(({ data }, row) => {
+    const mean = meanWithin(data, start, length)
+    if (mean === null) return
+    steps[bandOf(mean, bands) - 1] += boxesPath(
+      [{ start, mean }],
+      length,
+      1,
+      { origin, pxPerMs },
+      () => row * rowHeight,
+      () => (row + 1) * rowHeight - gap,
+    )
+  })
+  return steps.map((d, i) => d && <path key={STEP[i]} d={d} className={STEP[i]} />)
+}, sameSlice)
+
+/** Everything but the readings, which are new with every sample and of which a
+ *  closed slice has all it will get. */
+function sameSlice(before: SliceProps, after: SliceProps): boolean {
+  return (
+    before.closed &&
+    after.closed &&
+    (['length', 'drawn', 'rowHeight', 'bands', 'origin', 'pxPerMs'] as const).every(
+      (name) => before[name] === after[name],
+    )
+  )
+}
+
+/** To within a twentieth. The gap between two cells hangs on it, and while the
+ *  axis still widens it changes with every sample. */
+const roughly = (pxPerMs: number) => 2 ** (Math.round(Math.log2(pxPerMs) * 7) / 7)

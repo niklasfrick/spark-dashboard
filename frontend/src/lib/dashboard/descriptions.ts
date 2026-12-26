@@ -6,14 +6,14 @@
  * types it offers (`forms.ts`), what its settings list, and what every form
  * draws (`readings.ts`). So none of them can disagree about what a panel holds.
  *
- * **The series ids are persisted**, in a panel's `series`. Renaming or removing
- * one is a migration. Adding one is additive and needs none.
+ * **The series ids are persisted**, in a panel's `series`. Adding, renaming or
+ * removing one bumps `DASHBOARD_SCHEMA_VERSION`, which says why.
  *
  * Reached from `schema.ts`, which the history store imports: import the store
  * for its types only, or the modules load in a cycle.
  */
 
-import { formatGiB } from '@/lib/format'
+import { formatGiB, formatReading } from '@/lib/format'
 import { gpuIndexOf } from '@/lib/identity'
 import { gpuMemoryPercent, memoryParts } from '@/lib/memorySplit'
 import { THRESHOLDS } from '@/lib/theme'
@@ -28,7 +28,7 @@ import type {
 import type { SloThresholds } from '@/lib/slo'
 import type { GpuMetrics, MetricGroup, MetricsSnapshot } from '@/types/metrics'
 import type { PanelForm } from './forms'
-import type { Limits } from './limits'
+import { formatLimit, type Limits } from './limits'
 import type { PANEL_TYPES, PanelType } from './panels'
 
 /** What a value is counted in. Decides how it is written (`formatReading`) and
@@ -77,9 +77,6 @@ interface SeriesTraits {
   id: string
   label: string
   unit: Unit
-  /** Gives a stack its header value and its limits: what its parts, or the
-   *  first of them, add up to. */
-  headline?: true
   /** Shown only above zero, or to say it is not reported: the count appearing
    *  at all is the signal. */
   quietAtZero?: true
@@ -113,7 +110,12 @@ export interface EngineSeries extends SeriesTraits {
   source: EngineSource
   /** Full scale: a constant, or another field (`experts_total`). */
   max?: number | NumericEngineMetric
+  /** Only a live figure has any. A retained one (ADR-0005) tells of weeks, so
+   *  a state on it would say nothing about now. */
   limits?: Limits
+  /** What a retained figure is meant to reach, lowest first: marks to read it
+   *  against, and never a state. */
+  targets?: readonly number[]
   detail?: (subject: EngineSubject) => string | null
 }
 
@@ -137,9 +139,16 @@ interface DescriptionCommon<S> {
   /** The form recommended for the type: what a panel draws until its operator
    *  picks another. */
   auto: PanelForm
-  /** Series that add up to a whole, bottom of the stack first. `whole` is the
-   *  full scale they are read against, where there is one. */
-  parts?: { series: readonly string[]; whole?: (subject: S) => number | null }
+  /** Series that add up to a whole, bottom of the stack first. `of` is the
+   *  series they, or the first of them, add up to: it gives a stack its header
+   *  value and its limits, and where the parts are not added up it stands for
+   *  them (`defaultSeries`). `whole` is the full scale they are read against,
+   *  where there is one. */
+  parts?: {
+    series: readonly string[]
+    of?: string
+    whole?: (subject: S) => number | null
+  }
   /** A sentence in place of every form: the device lacks the sensor, the
    *  feature is not in use. */
   notice?: (subject: S) => string | null
@@ -199,7 +208,7 @@ function throughput(phase: {
       { id: 'avg', label: 'Avg', unit: 'tokens-per-sec', source: phase.average },
       {
         id: 'per-request',
-        label: 'Per-Req Avg',
+        label: 'Per request',
         unit: 'tokens-per-sec',
         source: phase.perRequest,
       },
@@ -217,7 +226,7 @@ function throughput(phase: {
 const GOODPUT = {
   unit: 'percent-tenths',
   max: 100,
-  limits: { warning: 99, critical: 90, below: true },
+  targets: [90, 99],
 } as const
 
 const ACCEPTANCE = {
@@ -241,7 +250,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
     series: [
       {
         id: 'util',
-        label: 'GPU Util',
+        label: 'GPU utilization',
         unit: 'percent',
         max: 100,
         history: 'gpuUtil',
@@ -258,7 +267,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
     series: [
       {
         id: 'temp',
-        label: 'GPU Temp',
+        label: 'GPU temperature',
         unit: 'celsius',
         max: 100,
         limits: THRESHOLDS.gpuTemp,
@@ -276,7 +285,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
     series: [
       {
         id: 'power',
-        label: 'GPU Power',
+        label: 'GPU power',
         unit: 'watts',
         // The limit, else the highest draw the server has seen, which the
         // detail names as the peak. A GPU with neither has no full scale.
@@ -328,7 +337,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         // A percentage alone does not say whether the next model fits.
         detail: ({ gpu }) =>
           gpu.memory_used_bytes != null && gpu.memory_total_bytes
-            ? `${formatGiB(gpu.memory_used_bytes, 1)} / ${formatGiB(gpu.memory_total_bytes, 1)}`
+            ? `${formatGiB(gpu.memory_used_bytes)} / ${formatGiB(gpu.memory_total_bytes)}`
             : null,
       },
     ],
@@ -384,7 +393,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
     series: [
       {
         id: 'cpu',
-        label: 'CPU',
+        label: 'CPU utilization',
         unit: 'percent',
         max: 100,
         limits: THRESHOLDS.cpuUsage,
@@ -418,12 +427,20 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
     source: 'host',
     auto: 'stacked',
     // The pool's size is this panel's "which hardware": on a unified host it is
-    // the one pool the GPU also draws from.
+    // the one pool the GPU also draws from. That host is sold with more than
+    // its kernel has to give, and the scale and the limits are of the latter.
     device: ({ memory }) => {
-      const pool = formatGiB(memory.display_total_bytes ?? memory.total_bytes)
-      return memory.is_unified ? `${pool} Unified` : pool
+      const size = (bytes: number) => formatLimit(bytes, 'bytes')
+      const usable = size(memory.total_bytes)
+      if (!memory.is_unified) return usable
+      const fitted = size(memory.display_total_bytes ?? memory.total_bytes)
+      return fitted === usable ? `${usable} unified` : `${usable} usable of ${fitted}, unified`
     },
-    parts: { series: ['gpu', 'cpu', 'cache'], whole: ({ memory }) => memory.total_bytes },
+    parts: {
+      series: ['gpu', 'cpu', 'cache'],
+      of: 'used',
+      whole: ({ memory }) => memory.total_bytes,
+    },
     series: [
       {
         id: 'used',
@@ -431,7 +448,6 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         unit: 'bytes',
         max: ({ memory }) => memory.total_bytes,
         limits: ({ memory }) => shareOf(memory.total_bytes, THRESHOLDS.memoryUsage),
-        headline: true,
         history: 'memoryUsed',
         read: ({ memory }) => memory.used_bytes,
       },
@@ -576,7 +592,6 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         ...GOODPUT,
         id: 'combined',
         label: 'Combined',
-        headline: true,
         source: { goodput: 'combined' },
       },
       { ...GOODPUT, id: 'ttft', label: 'TTFT', source: { goodput: 'ttft' } },
@@ -597,7 +612,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         source: { field: 'active_requests', history: 'activeRequests' },
         detail: ({ metric, reports }) => {
           const slots = reports('RequestSlots') ? metric('request_slots') : null
-          return slots === null ? null : `of ${Math.round(slots)} slots`
+          return slots === null ? null : `of ${formatReading(slots, 'count').value} slots`
         },
       },
       {
@@ -624,7 +639,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         ...PRESSURE,
         id: 'preempted',
-        label: 'Preempt',
+        label: 'Preempted',
         source: { field: 'preemptions_total' },
       },
     ],
@@ -635,7 +650,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
     series: [
       {
         id: 'kv',
-        label: 'KV Cache',
+        label: 'KV cache',
         unit: 'percent',
         max: 100,
         limits: THRESHOLDS.kvCache,
@@ -643,14 +658,14 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       },
       {
         id: 'prefix-hit',
-        label: 'Prefix Hit',
+        label: 'Prefix hit',
         unit: 'percent',
         max: 100,
         source: { field: 'prefix_cache_hit_rate', history: 'prefixCacheHit' },
       },
       {
         id: 'prefix-queries',
-        label: 'Prefix Queries',
+        label: 'Prefix queries',
         unit: 'tokens',
         source: { field: 'prefix_cache_queries_total' },
       },
@@ -675,7 +690,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       },
       {
         id: 'accept-length',
-        label: 'Accept Len',
+        label: 'Accept length',
         unit: 'tokens-per-draft',
         source: { field: 'spec_decode_mean_acceptance_length', history: 'specAcceptanceLength' },
       },
@@ -687,7 +702,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       },
       {
         id: 'drafted',
-        label: 'Draft',
+        label: 'Drafted',
         unit: 'tokens',
         source: { field: 'spec_decode_draft_tokens_total' },
       },
@@ -707,12 +722,12 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         source: { field: 'experts_on_gpu', history: 'expertsOnGpu' },
         detail: ({ metric }) => {
           const total = metric('experts_total')
-          return total === null ? null : `of ${Math.round(total)} experts`
+          return total === null ? null : `of ${formatReading(total, 'count').value}`
         },
       },
       {
         id: 'gpu-cache',
-        label: 'GPU Cache',
+        label: 'GPU cache',
         unit: 'mib',
         source: { field: 'expert_gpu_cache_mib', history: 'expertGpuCache' },
       },

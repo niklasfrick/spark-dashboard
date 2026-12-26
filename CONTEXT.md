@@ -44,23 +44,24 @@ _Avoid_: running model, active model, installed model (installed is not loaded)
 
 **Metric group**:
 A set of engine metrics an engine reports together or not at all. The groups
-are cut where the panels cut tiles, so that each is all-or-nothing on every
+are cut where the panels cut **series**, so that each is all-or-nothing on every
 engine type: throughput, batch size, active requests, request total,
 preemptions, queue time, KV cache, prefix cache, speculative decoding, each
 latency (TTFT, E2E, ITL, TPOT) as a mean and as percentiles, TTFT's tail —
 its p99, histogram buckets and SLO goodput — apart from its p50 and p95, request
 slots and expert placement. An engine
 **reports** a group or does not, and says which on the metrics contract. A panel
-none of whose groups is reported says so and keeps its grid slot; a tile whose
-group is not reported keeps its slot too and reads "not reported". Neither shows
-a zero or a dash. See
+none of whose groups is reported says so and keeps its grid slot; a series whose
+group is not reported keeps its place in the panel and reads "not reported".
+Neither shows a zero or a dash. See
 [ADR-0004](./docs/adr/0004-engines-declare-what-they-report.md).
 _Avoid_: capability, feature, supported metric
 
 **Request slots**:
 How many requests an engine runs at once at most; **active requests** fill
-them. A metric group of its own, shown on the Requests panel as "of N slots"
-under the active count where an engine reports it.
+them. A metric group of its own. Where an engine reports it, the Requests panel
+says "of N slots" with the active count in the forms that have room for words: a
+figure and a table.
 _Avoid_: batch size (tokens per engine step), concurrency limit, capacity
 
 **Expert placement**:
@@ -116,7 +117,7 @@ percentile, goodput figure or average rate derived from one. It survives an
 engine restart, showing while the new engine warms up, and a dashboard
 restart. `total_requests` is one, so it is the
 requests counted for the model since **retained since**, not the engine's
-lifetime count. Its opposite is a **live figure**, which is a gauge or a rate
+lifetime count. It never takes a **state**. Its opposite is a **live figure**, which is a gauge or a rate
 between two polls and is the engine's own reading.
 _Avoid_: cumulative metric, lifetime counter, persistent metric
 
@@ -150,8 +151,70 @@ _Avoid_: card, widget, tile
 **Panel type**:
 Which panel a panel is (`gpu-temperature`, `engine-latency`, `logs`, …). The ids
 are persisted verbatim in the configuration, so renaming one is a migration
-rather than a refactor. `frontend/src/lib/dashboard/panels.ts` is the list.
+rather than a refactor. `frontend/src/lib/dashboard/panels.ts` is the list. Most types
+are numeric and are drawn from their **series**. Five are not (Engine, All
+engines, GPU events, Inference requests, Logs): each draws itself and offers no
+**form**.
 _Avoid_: panel kind, panel variant
+
+**Series**:
+One quantity a panel type shows, such as TTFT on the Latency panel. A series has
+a label, a unit and a current value, and where it exists a full scale, **limits**
+and a history. Each type's series are declared once, in
+`frontend/src/lib/dashboard/descriptions.ts`, and every form draws from that
+declaration. The operator picks which ones a panel shows, stored as the panel's
+`series`. Until then it shows all of them, except where some are parts of
+another: memory in use is shown alone, unless the form is a stack or a table.
+CPU cores have no series to pick, because the cores differ from host to host.
+_Avoid_: metric (a field on the metrics contract), dataset, tile
+
+**Form**:
+How a panel draws its series: figure, gauge, level, line, area, columns, stacked,
+heatmap, cells or table. The interface calls it the **chart type**. Each panel
+has one, stored as its `form`. A panel type **offers** only the forms that its
+data can fill, so there is no gauge without a full scale and no line without a
+history. A stored form that the type does not offer reads as **automatic**. In a
+box too small for the form, the panel draws a denser one of the same values, the
+settings say so, and the chosen form comes back when the box grows. See
+[ADR-0006](./docs/adr/0006-panels-are-drawn-from-a-description.md).
+_Avoid_: chart type (in code, since a figure and a table are not charts), view,
+visualization, mode
+
+**Automatic** (of a form):
+The form of a panel whose operator chose none: the one recommended for the panel
+type, `auto` in its description. The settings call it **Auto**. Every panel
+starts with it, and it gives way in a small box by the same rules as a chosen
+form. A **page source** can be automatic too, which is a different default.
+_Avoid_: default form, responsive mode
+
+**Limit**:
+A value of a series that is too high, `warning` or `critical`, such as 70 and
+85 °C for the GPU temperature. Limits are built in, not configured. A series
+without limits is never judged. SLO goodput has **targets** instead, which are
+marks on its scale and never start a state.
+_Avoid_: threshold (the operator's SLO thresholds are objectives for goodput)
+
+**State**:
+Whether a series is outside its limits now: warning, critical, or neither. It
+starts after two seconds at or above a limit, and ends with the first sample
+below it or at a gap in the data. A series without a history takes its state at
+once. A state is the only thing with a saturated colour, apart from a lost
+connection. Only a **live figure** takes one: a retained figure tells of weeks
+and not of now.
+_Avoid_: status (an engine's: running, loading, stopped, error), health, severity
+
+**Alarm**:
+The header's entry for a panel on this page with a state: its worst value, worst
+panels first. Choosing one goes to its panel. A value that several panels show is
+listed once. An alarm is what the page says while someone looks at it. It is not
+a notification, it is not kept, and nobody acknowledges it.
+_Avoid_: alert, notification, incident
+
+**Theme**:
+Day or Night, the two sets of colours. A browser follows its system until the
+operator picks one in the header, and then keeps the choice in browser storage,
+like **engine rotation**. It is never in the **dashboard configuration**.
+_Avoid_: dark mode, light mode, colour scheme
 
 **Page**:
 One named arrangement of panels, with its own stable id and URL. Pages are how
@@ -211,7 +274,7 @@ and the token-weighted one an engine that reports no throughput. When no running
 engine reports a figure's group the panel says so, never a zero; the history
 charted for all models follows the same rule.
 Per-engine things (logs, engine identity, a pin) never aggregate.
-_Avoid_: global view, all engines (the panel type "All Engines" is the overview
+_Avoid_: global view, all engines (the panel type "All engines" is the overview
 panel; the page source is about what following panels render)
 
 **Engine rotation**:
@@ -220,6 +283,8 @@ engine panels through **all models** and then each running engine in snapshot
 order, for a wall display nobody is standing at. It writes the page selection's
 session layer, so it overrides the **page source** for that browser only and
 hands the page back to it when it stops; pinned, GPU and host panels never move.
+Meanwhile the header's alarms check a following panel against every running
+engine and name the engine, whichever one the page is at.
 Off by default, idle with fewer than two engines running, and frozen in **edit
 mode**. Kept in browser storage like the latency statistic and never in the
 **dashboard configuration**: one screen cycling must not set every screen
@@ -229,8 +294,10 @@ cycled in-page engine tabs), page rotation (cycling between pages is a different
 thing, and not built)
 
 **Time window**:
-How much history a panel's chart covers (`5m`, `10m`, `15m`). Per panel, not per
-page: a spike and a trend belong on the same page.
+How much history a panel covers (`5m`, `10m`, `15m`). Per panel, not per page: a
+spike and a trend belong on the same page. It is the time axis of a chart, and
+the span of the low, peak and average in a figure or a table. The settings hide
+it for a form that shows current values only, and the panel keeps the stored one.
 _Avoid_: range, timespan, zoom
 
 **Edit mode**:
@@ -294,6 +361,11 @@ _Avoid_: settings, preferences, layout file, per-user config
 
 **Schema version**:
 The integer at the head of the configuration, present since the first release.
+It goes up with every change to what the document can hold, additive ones
+included: a field, the name of a chart type, a series id. An older build then
+leaves the document alone rather than dropping what it does not know and saving
+the loss. Only a new panel type needs no new version: a build holds a type it
+does not know as it was.
 Migrations run in memory on load; there is no down-migration
 ([ADR-0003](./docs/adr/0003-instance-scoped-last-write-wins-configuration.md)
 covers why neither is written back).
@@ -345,7 +417,8 @@ dashboard rework (#68, spec #70) and deliberately left out.
   substitute; undo over a grid with collision-driven reflow is disproportionately
   deep for the benefit. The one exception is removing a panel: the edit bar
   offers a one-step Undo that puts the last removed panel back with its id,
-  title, source and window, on its own cells when they are still free. The next
+  title, source, window, form and series, on its own cells when they are still
+  free. The next
   removal, Save and Discard each clear it.
 - **Hand-authored mobile layouts.** The narrow-viewport layout is *derived*:
   panels collapse to a single column in desktop reading order, and widening
@@ -354,8 +427,12 @@ dashboard rework (#68, spec #70) and deliberately left out.
   phone-only one.
 - **A panel-count limit separate from the row cap.** A page that cannot fit
   another cell cannot fit another panel; one cap, one explanation.
-- **Alerting, per-panel thresholds, and cost accounting.** See
-  `.out-of-scope/cost-analysis.md` for the last of those.
+- **Alerting, per-panel limits, and cost accounting.** An **alarm** in the header
+  is not alerting: nothing leaves the page. See `.out-of-scope/cost-analysis.md`
+  for the last of those.
+- **A free choice of metrics in one panel, a second y-axis, a y-scale option and a
+  latency statistic per panel.** See
+  [ADR-0006](./docs/adr/0006-panels-are-drawn-from-a-description.md).
 - **Flip-card chart interactions.** A glanceability decision, not a sequencing
   one — see `.out-of-scope/flip-card-charts.md`, which also records that layout
   contributions are no longer turned away now that arrangement is configuration.

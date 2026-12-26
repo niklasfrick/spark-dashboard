@@ -88,43 +88,43 @@ beforeEach(() => {
 describe('choosing a chart type', () => {
   it('takes three clicks from the page, and shows in the panel at once', async () => {
     await openPage({ document: stored([power]) })
-    expect(chart('GPU Power')).toBeNull()
+    expect(chart('GPU power')).toBeNull()
 
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
     await choose('Line')
 
-    expect(chart('GPU Power')).toHaveAttribute('data-form', 'line')
+    expect(chart('GPU power')).toHaveAttribute('data-form', 'line')
   })
 
   it('is written by the save and drawn after a reload', async () => {
     const fetchMock = await openPage({ document: stored([power]) })
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
     await choose('Area')
     expect(await save(fetchMock)).toMatchObject([{ id: 'power', form: 'area' }])
 
     cleanup()
     await openPage({ document: configurationWrites(fetchMock)[0] })
-    expect(chart('GPU Power')).toHaveAttribute('data-form', 'area')
+    expect(chart('GPU power')).toHaveAttribute('data-form', 'area')
   })
 
   it('is not written before the save, and Discard takes it back', async () => {
     const fetchMock = await openPage({ document: stored([power]) })
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
     await choose('Columns')
 
     expect(await discardAsks()).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
-    expect(chart('GPU Power')).toBeNull()
+    expect(chart('GPU power')).toBeNull()
     expect(configurationWrites(fetchMock)).toEqual([])
   })
 
   it('leaves the session clean when it ends on the stored one', async () => {
     await openPage({ document: stored([{ ...power, form: 'line' }]) })
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
     await choose('Table')
     await choose('Line')
 
@@ -134,10 +134,10 @@ describe('choosing a chart type', () => {
   it('goes back to Auto by forgetting the choice', async () => {
     const fetchMock = await openPage({ document: stored([{ ...power, form: 'line' }]) })
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
     await choose('Auto')
 
-    expect(chart('GPU Power')).toBeNull()
+    expect(chart('GPU power')).toBeNull()
     expect((await save(fetchMock))[0]).not.toHaveProperty('form')
   })
 
@@ -176,7 +176,7 @@ describe('choosing a chart type', () => {
   it('says which one Auto is', async () => {
     await openPage({ document: stored([power]) })
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
 
     expect(within(chartTypes()).getByRole('radio', { name: 'Auto' })).toHaveAccessibleDescription(
       'Auto shows a gauge here.',
@@ -188,7 +188,7 @@ describe('choosing a chart type', () => {
   it('says why another is drawn where the data cannot fill it, and keeps the choice', async () => {
     const fetchMock = await openPage({ document: stored([power]) }, drawing(1000, 200, null))
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
     await choose('Level')
 
     expect(chartTypes()).toHaveTextContent('No full scale here for a level. Showing a figure.')
@@ -218,12 +218,12 @@ describe('choosing a chart type', () => {
 describe('the settings themselves', () => {
   it('open on a double click on the panel, but not on one on its buttons', async () => {
     await openPage({ document: stored([power, { ...network, geometry: { ...GEOMETRY, x: 6 } }]) })
-    await userEvent.dblClick(within(panel('GPU Power')).getByRole('heading'))
+    await userEvent.dblClick(within(panel('GPU power')).getByRole('heading'))
     expect(screen.queryByRole('dialog')).toBeNull()
 
     await editLayout()
-    await userEvent.dblClick(within(panel('GPU Power')).getByRole('heading'))
-    expect(screen.getByRole('dialog', { name: 'GPU Power settings' })).toBeInTheDocument()
+    await userEvent.dblClick(within(panel('GPU power')).getByRole('heading'))
+    expect(screen.getByRole('dialog', { name: 'GPU power settings' })).toBeInTheDocument()
 
     await userEvent.dblClick(screen.getByRole('button', { name: 'Remove Network' }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -232,7 +232,7 @@ describe('the settings themselves', () => {
   it('offer a time window only to a chart type that covers one', async () => {
     const fetchMock = await openPage({ document: stored([{ ...power, window: '10m' }]) })
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
     const window = () => within(settings()).queryByRole('group', { name: 'Time window' })
 
     expect(window()).toBeNull()
@@ -297,10 +297,36 @@ describe('choosing the series', () => {
     expect(leftOut()).toEqual([])
   })
 
+  it('ticks the sum alone for a form that adds no parts up, and adds those that are ticked', async () => {
+    const fetchMock = await openPage({ document: stored([{ ...memory, form: 'line' }]) })
+    await editLayout()
+    await configure('Memory')
+    const ticked = () =>
+      within(settings())
+        .getAllByRole('checkbox', { checked: true })
+        .map((box) => box.closest('label')!.textContent)
+    const lines = () =>
+      within(panel('Memory')).getAllByTestId(/^chart-series-/).map(({ dataset }) => dataset.testid)
+
+    expect(ticked()).toEqual(['Used'])
+    expect(lines()).toEqual(['chart-series-Used'])
+
+    await userEvent.click(series('Cache'))
+    expect(ticked()).toEqual(['Used', 'Cache'])
+    expect(lines()).toEqual(['chart-series-Used', 'chart-series-Cache'])
+
+    await choose('Stacked')
+    expect(ticked()).toHaveLength(2)
+    await userEvent.click(series('GPU'))
+    await userEvent.click(series('CPU'))
+    await userEvent.click(within(settings()).getByRole('checkbox', { name: /^Free/ }))
+    expect((await save(fetchMock))[0]).not.toHaveProperty('series')
+  })
+
   it('is not offered where there is only one', async () => {
     await openPage({ document: stored([power]) })
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
 
     expect(within(settings()).queryByRole('group', { name: 'Series' })).toBeNull()
   })
@@ -311,7 +337,7 @@ describe('a stored page', () => {
     const fetchMock = await openPage({ document: stored([power, network], 2) })
 
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(chart('GPU Power')).toBeNull()
+    expect(chart('GPU power')).toBeNull()
     expect(chart('Network')).toHaveAttribute('data-form', 'line')
     expect(within(panel('Network')).getAllByTestId(/^chart-series-/)).toHaveLength(2)
     expect(configurationWrites(fetchMock)).toEqual([])
@@ -324,7 +350,7 @@ describe('a stored page', () => {
     await openPage({ document: stored([{ ...network, form: 'gauge' }, { ...power, form: 'pie' }]) })
 
     expect(chart('Network')).toHaveAttribute('data-form', 'line')
-    expect(panel('GPU Power')).toHaveTextContent('200')
+    expect(panel('GPU power')).toHaveTextContent('200')
     await editLayout()
     await configure('Network')
     expect(within(chartTypes()).getByRole('radio', { name: 'Auto' })).toBeChecked()
@@ -332,12 +358,12 @@ describe('a stored page', () => {
 
   it('that is read-only is drawn as stored, and can be tried out but not saved', async () => {
     await openPage({ document: stored([{ ...power, form: 'line' }]), readOnly: true })
-    expect(chart('GPU Power')).toHaveAttribute('data-form', 'line')
+    expect(chart('GPU power')).toHaveAttribute('data-form', 'line')
 
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
     await choose('Area')
-    expect(chart('GPU Power')).toHaveAttribute('data-form', 'area')
+    expect(chart('GPU power')).toHaveAttribute('data-form', 'area')
     expect(screen.getByRole('button', { name: 'Save layout' })).toBeDisabled()
   })
 })
@@ -346,25 +372,25 @@ describe('the preview', () => {
   it('holds still while snapshots keep arriving', async () => {
     await openPage({ document: stored([{ ...power, form: 'line' }]) })
     await editLayout()
-    await configure('GPU Power')
+    await configure('GPU power')
     await choose('Area')
     const values = () =>
-      within(panel('GPU Power')).getByTestId('chart-series-GPU Power').dataset.values
+      within(panel('GPU power')).getByTestId('chart-series-GPU power').dataset.values
 
     expect(values()).toBe('200')
     receive(drawing(2000, 280))
     expect(values()).toBe('200')
-    expect(panel('GPU Power')).not.toHaveTextContent('280')
+    expect(panel('GPU power')).not.toHaveTextContent('280')
 
     await choose('Table')
-    expect(panel('GPU Power')).not.toHaveTextContent('280')
+    expect(panel('GPU power')).not.toHaveTextContent('280')
   })
 
   it('still says what is missing under a chosen chart type', async () => {
     const pinned = { ...power, form: 'gauge', binding: { kind: 'gpu', index: 7 } }
     await openPage({ document: stored([pinned]) })
 
-    expect(panel('GPU Power')).toHaveTextContent('GPU 7')
-    expect(chart('GPU Power')).toBeNull()
+    expect(panel('GPU power')).toHaveTextContent('GPU 7')
+    expect(chart('GPU power')).toBeNull()
   })
 })

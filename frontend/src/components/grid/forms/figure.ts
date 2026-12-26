@@ -1,3 +1,4 @@
+import { scalesItsUnit } from '@/components/charts/scale'
 import type { ElementSize } from '@/hooks/useElementSize'
 import type { Excursion, LimitState } from '@/lib/dashboard/limits'
 import type { SeriesReading } from '@/lib/dashboard/readings'
@@ -33,6 +34,14 @@ export function readingText({
   return { value: now.state === 'pending' ? '--' : NOT_REPORTED, unit: '' }
 }
 
+/** Another number of a reading's series, such as its peak: with no unit where
+ *  that is the one its value shows, and with its own where it scaled apart. A
+ *  peak of 4.20 s beside 210 ms would otherwise read as 4.20 ms. */
+export function inUnitOf(reading: SeriesReading, value: number): { value: string; unit: string } {
+  const text = formatReading(value, reading.unit)
+  return text.unit === readingText(reading).unit ? { ...text, unit: '' } : text
+}
+
 /** By day amber is the weaker ground of the two, so it gets an ink edge. */
 export const WARN_EDGE =
   'shadow-[inset_0_0_0_1.5px_var(--on-warn)] [[data-theme=night]_&]:shadow-none'
@@ -42,12 +51,13 @@ const DIGIT = 0.64
 
 /** The digits a value may grow to, so that going from 99 to 100 moves nothing:
  *  the full scale's, or for a value without one, those of what it is now and
- *  four digits and a point. */
+ *  four digits and a point, or "12,345" where that is a usual rate. */
 export function reservedDigits({ max, unit, now }: SeriesReading): number {
   const digits = (value: number) => formatReading(value, unit).value.length
   const current = now.state === 'value' ? digits(now.value) : 0
   // 99.9 is a digit longer than 100.
-  const longest = max === null ? 5 : Math.max(digits(max), digits(max * 0.99))
+  const longest =
+    max !== null ? Math.max(digits(max), digits(max * 0.99)) : unit === 'tokens-per-sec' ? 6 : 5
   return Math.max(current, longest)
 }
 
@@ -76,9 +86,12 @@ export function figureThatFits(
   return Math.max(12, Math.floor(Math.min(height, (width - 20) / (digits + unit)) / 4) * 4)
 }
 
-/** A number on a scale, without its unit: "240", "102.4", "0". */
-export function scaleNumber(value: number, { unit }: SeriesReading): string {
-  return value === 0 ? '0' : formatReading(value, unit).value.replace(/\.0$/, '')
+/** A number on a scale: "240", "102.4", "0". It has a unit only where the value
+ *  is written in another. */
+export function scaleNumber(value: number, reading: SeriesReading): string {
+  if (value === 0) return '0'
+  const { value: number, unit } = inUnitOf(reading, value)
+  return `${number.replace(/\.0$/, '')} ${scalesItsUnit(reading.unit) ? unit : ''}`.trimEnd()
 }
 
 /** How far along its scale a value is, from 0 to 1. */
@@ -91,19 +104,23 @@ export function inRange(reading: SeriesReading): [from: number, to: number] | nu
   const { limits } = reading
   if (!limits) return null
   const warning = shareOfScale(limits.warning, reading)
-  return limits.below ? [warning, 1] : [0, warning]
+  return [0, warning]
 }
 
-/** The limits of a scale from its low end up, named. */
-export function limitMarks({ limits }: SeriesReading): { name: string; value: number }[] {
-  if (!limits) return []
+/** The limits of a scale from its low end up, or the targets, which have no
+ *  name of their own. */
+export function limitMarks({
+  limits,
+  targets,
+}: SeriesReading): { name?: 'warning' | 'critical'; value: number }[] {
+  if (!limits) return targets.map((value) => ({ value }))
   return [
     { name: 'warning', value: limits.warning },
     { name: 'critical', value: limits.critical },
-  ].sort((a, b) => a.value - b.value)
+  ]
 }
 
-/** A reading's text name: "GPU Power 142 W of 215". */
+/** A reading's text name: "GPU power 142 W of 215". */
 export function scaleLabel(reading: SeriesReading): string {
   const { value, unit } = readingText(reading)
   const of = reading.max === null ? '' : `of ${scaleNumber(reading.max, reading)}`

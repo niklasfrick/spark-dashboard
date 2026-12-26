@@ -23,9 +23,9 @@ export function formatBytes(bytes: number): string {
 }
 
 /** Format bytes as binary GiB, labelled "GB" to match OS conventions. Used
- *  where a whole pool is named rather than a rate — the memory panel's caption. */
-export function formatGiB(bytes: number, decimals = 0): string {
-  return `${(bytes / GIB).toFixed(decimals)} GB`
+ *  where a value stands beside its whole pool and must share its unit. */
+export function formatGiB(bytes: number): string {
+  return `${(bytes / GIB).toFixed(1)} GB`
 }
 
 /** A MiB figure in binary GB, one decimal, under the same "GB" label as
@@ -35,39 +35,8 @@ export function formatMibAsGb(mib: number): string {
 }
 
 /** Format bytes/sec to human-readable rate string */
-export function formatRate(bytesPerSec: number): string {
+function formatRate(bytesPerSec: number): string {
   return `${formatBytes(bytesPerSec)}/s`
-}
-
-/** Format watts with one decimal */
-export function formatWatts(watts: number): string {
-  return `${watts.toFixed(1)} W`
-}
-
-/** Format power as "current / limit W" */
-export function formatPower(current: number | null, limit: number | null): string {
-  if (current === null) return 'N/A'
-  const currentStr = `${current.toFixed(1)} W`
-  if (limit === null) return currentStr
-  return `${current.toFixed(1)} W / ${limit.toFixed(1)} W`
-}
-
-/** Format temperature as integer with " C" suffix */
-export function formatTemp(celsius: number | null): string {
-  if (celsius === null) return 'N/A'
-  return `${Math.round(celsius)} C`
-}
-
-/** Format percentage as integer with "%" suffix */
-export function formatPercent(value: number | null): string {
-  if (value === null) return 'N/A'
-  return `${Math.round(value)}%`
-}
-
-/** Format clock speed as integer with " MHz" suffix */
-export function formatMhz(mhz: number | null): string {
-  if (mhz === null) return 'N/A'
-  return `${Math.round(mhz)} MHz`
 }
 
 /**
@@ -97,48 +66,17 @@ export function formatClock(timestampMs: number): string {
 // --- LLM Engine Formatting Functions (Phase 2) ---
 
 /** Format tokens per second: one decimal place. Null -> 'N/A'. Per UI-SPEC: unit is "tok/s" */
-export function formatTps(tps: number | null): string {
+function formatTps(tps: number | null): string {
   if (tps === null) return 'N/A'
   return tps.toFixed(1)
 }
 
-/** Format time to first token in milliseconds: integer. Null -> 'N/A'. Per UI-SPEC: unit is "ms" */
-export function formatTtft(ms: number | null): string {
-  if (ms === null) return 'N/A'
-  return Math.round(ms).toString()
-}
-
 /** Auto-scale a duration given in ms to the most readable unit. Returns { value, unit }. */
-export function formatDurationMs(ms: number | null): { value: string; unit: string } {
+function formatDurationMs(ms: number | null): { value: string; unit: string } {
   if (ms === null) return { value: 'N/A', unit: '' }
   if (ms >= 60_000) return { value: (ms / 60_000).toFixed(1), unit: 'min' }
   if (ms >= 1_000) return { value: (ms / 1_000).toFixed(2), unit: 's' }
   return { value: Math.round(ms).toString(), unit: 'ms' }
-}
-
-/** Format the value portion of an auto-scaled duration (for BigNumberSparkline format prop). */
-export function formatDurationValue(ms: number): string {
-  return formatDurationMs(ms).value
-}
-
-/** Get the unit string for an auto-scaled duration. */
-export function formatDurationUnit(ms: number | null): string {
-  return formatDurationMs(ms).unit
-}
-
-/** Format request counts: "3 active / 1 queued". Both null -> 'N/A'. Per UI-SPEC. */
-export function formatRequests(active: number | null, queued: number | null): string {
-  if (active === null && queued === null) return 'N/A'
-  const parts: string[] = []
-  if (active !== null) parts.push(`${active} active`)
-  if (queued !== null) parts.push(`${queued} queued`)
-  return parts.join(' / ')
-}
-
-/** Format KV cache percentage: integer with %. Null -> 'N/A'. Per UI-SPEC. */
-export function formatKvCache(percent: number | null): string {
-  if (percent === null) return 'N/A'
-  return `${Math.round(percent)}%`
 }
 
 /** Abbreviate a large cumulative count: 950 -> "950", 1234 -> "1.2K",
@@ -338,7 +276,7 @@ export function notReportedByAnyMessage(groups: readonly MetricGroup[]): string 
   return `No running engine reports ${metricGroupsPhrase(groups)}.`
 }
 
-/** What the SLO Goodput panel says in place of `notReportedMessage` (with an
+/** What the SLO goodput panel says in place of `notReportedMessage` (with an
  *  engine) or `notReportedByAnyMessage` (without) when TTFT's p50 and p95 are
  *  reported but no histogram goodput is read off: its groups' phrase, "latency
  *  percentiles", would deny the two that are (ADR-0004). */
@@ -349,9 +287,9 @@ export function goodputNotReportedMessage(engine: EngineIdentity | null): string
 }
 
 /** How many engines a panel's combined figures cover, when not all of them:
- *  null when every group covers every running engine; "2 of 3 engines" when every
+ *  null when every group covers every running engine; "2 of 3 reporting" when every
  *  group covers the same subset; otherwise per group —
- *  "KV cache 2 of 3, prefix cache 1 of 3 engines". The per-group form names
+ *  "KV cache 2 of 3, prefix cache 1 of 3 reporting". The per-group form names
  *  every group the panel combines, the complete ones too, so no figure's count
  *  is left to inference. */
 export function coverageNote(coverage: GroupCoverage): string | null {
@@ -360,14 +298,14 @@ export function coverageNote(coverage: GroupCoverage): string | null {
 
   const [first] = groups
   if (groups.every(({ included }) => included === first.included)) {
-    return `${first.included} of ${running} engines`
+    return `${first.included} of ${running} reporting`
   }
 
   const perGroup = groups
     .map(({ group, included }) => `${metricGroupName(group)} ${included} of ${running}`)
     .join(', ')
   // A caption stands alone, so it starts as a sentence: "Throughput 3 of 3, …".
-  return `${perGroup.charAt(0).toUpperCase()}${perGroup.slice(1)} engines`
+  return `${perGroup.charAt(0).toUpperCase()}${perGroup.slice(1)} reporting`
 }
 
 /**
@@ -517,12 +455,6 @@ export function modelMetadataWarning(
   return 'Engine requires authentication — configure the provider API key to read the model name.'
 }
 
-/** Apply a formatter to a nullable metric, rendering '--' when absent.
- *  The engine tiles' universal "no data yet" placeholder. */
-export function fmtVal(v: number | null, fmt: (n: number) => string): string {
-  return v === null ? '--' : fmt(v)
-}
-
 /** Render a nullable metric as a rounded integer, '--' when absent. */
 export function fmtInt(v: number | null): string {
   return v === null ? '--' : String(Math.round(v))
@@ -559,7 +491,7 @@ export function formatReading(value: number, unit: Unit): { value: string; unit:
     case 'per-step':
       return { value: value.toFixed(1), unit: '/step' }
     case 'tokens-per-draft':
-      return { value: formatAcceptanceLength(value), unit: 'tok/draft' }
+      return { value: formatAcceptanceLength(value), unit: '/draft' }
   }
 }
 

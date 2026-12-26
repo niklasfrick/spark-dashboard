@@ -11,6 +11,7 @@ export function makeReading(over: Partial<SeriesReading> = {}): SeriesReading {
     history: 'gpuUtil',
     charted: true,
     limits: null,
+    targets: [],
     detail: null,
     headline: false,
     part: false,

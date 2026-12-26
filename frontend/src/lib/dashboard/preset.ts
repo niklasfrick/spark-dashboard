@@ -69,9 +69,17 @@ export function defaultDashboardDocument(): DashboardDocument {
           // ── What it is serving ──────────────────────────────────────────
           // Decode throughput is the number an operator quotes for an
           // inference host, so it leads the page at double width; latency and
-          // the request queue are what explain it when it drops.
-          panel('decode', 'engine-decode-throughput', { x: 0, y: 0, w: 6, h: 3 }),
-          panel('latency', 'engine-latency', { x: 6, y: 0, w: 3, h: 3 }),
+          // the request queue are what explain it when it drops. It is the live
+          // rate alone, one large figure over its own history. Latency is the
+          // wait for a request's first token, the pace of the rest, and the
+          // whole; TPOT repeats the pace, and the batch size is for tuning.
+          panel('decode', 'engine-decode-throughput', { x: 0, y: 0, w: 6, h: 3 }, ['live']),
+          panel('latency', 'engine-latency', { x: 6, y: 0, w: 3, h: 3 }, [
+            'ttft',
+            'queue',
+            'itl',
+            'e2e',
+          ]),
           panel('requests', 'engine-requests', { x: 9, y: 0, w: 3, h: 3 }),
 
           // ── What the GPU is doing ───────────────────────────────────────
@@ -102,6 +110,11 @@ export function defaultDashboardDocument(): DashboardDocument {
  * One preset panel. No title — the panel type's own default is used, so
  * renaming a default later reaches operators who never customized it.
  */
-function panel(id: string, type: PanelType, geometry: PanelGeometry): DashboardPanel {
-  return { id, type, geometry, binding: FOLLOW, window: DEFAULT_TIME_WINDOW }
+function panel(
+  id: string,
+  type: PanelType,
+  geometry: PanelGeometry,
+  series?: string[],
+): DashboardPanel {
+  return { id, type, geometry, binding: FOLLOW, window: DEFAULT_TIME_WINDOW, ...(series && { series }) }
 }

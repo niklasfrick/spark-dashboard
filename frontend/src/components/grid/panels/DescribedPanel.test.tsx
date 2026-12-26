@@ -81,12 +81,12 @@ describe('DescribedPanel on an engine', () => {
       vllm({ kv_cache_percent: 92, prefix_cache_hit_rate: 40 }),
     ])
 
-    expect(screen.getByRole('img', { name: 'KV Cache 92 % of 100' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'KV cache 92 % of 100' })).toBeInTheDocument()
     expect(header().source).toMatch(/Qwen3-8B/)
     expect(header().several).toBe(true)
     expect(header().at).toBe(4000)
     expect(header().excursions).toMatchObject([
-      { reading: { label: 'KV Cache' }, state: { level: 'critical', since: 1000 } },
+      { reading: { label: 'KV cache' }, state: { level: 'critical', since: 1000 } },
     ])
   })
 
@@ -94,8 +94,8 @@ describe('DescribedPanel on an engine', () => {
     show('engine-cache', { form: 'level', series: ['prefix-hit'] }, [
       vllm({ kv_cache_percent: 92, prefix_cache_hit_rate: 40 }),
     ])
-    expect(screen.getByRole('img', { name: 'Prefix Hit 40 % of 100' })).toBeInTheDocument()
-    expect(screen.queryByText('KV Cache')).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Prefix hit 40 % of 100' })).toBeInTheDocument()
+    expect(screen.queryByText('KV cache')).not.toBeInTheDocument()
   })
 
   it('says that an engine drafts nothing, in place of a table of zeros', () => {

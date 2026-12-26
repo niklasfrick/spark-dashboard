@@ -9,6 +9,7 @@ import {
 } from '../test/configurationServer'
 import { gridSubstitute } from '../test/gridSubstitute'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
+import { stubWindowWidth } from '../test/windowWidth'
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 import type { EngineMetrics, EngineSnapshot, MetricsSnapshot } from '../types/metrics'
 
@@ -149,7 +150,7 @@ function choose(value: string) {
 
 /** What the following decode panel shows right now. */
 function following(): HTMLElement {
-  return screen.getByRole('region', { name: 'Decode Throughput' })
+  return screen.getByRole('region', { name: 'Decode throughput' })
 }
 
 function followingShows(value: string) {
@@ -171,6 +172,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('the engine rotation control', () => {
@@ -233,23 +235,23 @@ describe('a rotating page', () => {
     elapse(1)
     followingShows('120.0')
     // The panel names the engine it moved to, so a wall display stays legible.
-    expect(within(following()).getByText('vLLM localhost:8000')).toBeInTheDocument()
+    expect(within(following()).getByText(/, vLLM localhost:8000$/)).toBeInTheDocument()
     pinnedShowsAlpha()
 
     elapse(5_000)
     followingShows('640.0')
-    expect(within(following()).getByText('vLLM localhost:8001')).toBeInTheDocument()
+    expect(within(following()).getByText(/, vLLM localhost:8001$/)).toBeInTheDocument()
     pinnedShowsAlpha()
 
     // …and back to all models, under the aggregate's own name.
     elapse(5_000)
     followingShows('760.0')
-    expect(within(following()).getByText('All models')).toBeInTheDocument()
+    expect(within(following()).getByText('All models, 2 of 2 serving')).toBeInTheDocument()
     pinnedShowsAlpha()
 
     // GPU panels do not read the engine target at all.
     expect(
-      within(screen.getByRole('region', { name: 'GPU Temp' })).getByText('55'),
+      within(screen.getByRole('region', { name: 'GPU temperature' })).getByText('55'),
     ).toBeInTheDocument()
   })
 
@@ -352,6 +354,27 @@ describe('a rotating page', () => {
     elapse(10_000)
     followingShows('120.0')
   })
+
+  it('goes on while the menu that holds its control on a phone is closed', async () => {
+    stubWindowWidth(390)
+    window.localStorage.setItem(STORAGE_KEY, '5000')
+    const fetchMock = serveConfiguration({ document: storedDocument({ kind: 'all' }) })
+    await openPage(fetchMock)
+    receive(snapshot(TWO_ENGINES))
+    expect(queryRotation()).not.toBeInTheDocument()
+
+    elapse(5_000)
+    followingShows('120.0')
+
+    // Neither opening the menu nor closing it starts the countdown again.
+    elapse(2_000)
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+    expect(rotation()).toHaveValue('5000')
+    elapse(1_000)
+    fireEvent.click(screen.getByRole('button', { name: 'Close menu' }))
+    elapse(2_000)
+    followingShows('640.0')
+  })
 })
 
 describe('rotation and edit mode', () => {
@@ -407,5 +430,20 @@ describe('rotation and edit mode', () => {
     expect(rotation()).toHaveValue('3000')
     elapse(3_000)
     followingShows('120.0')
+  })
+
+  it('hands the page back to its source when it is turned off after an edit', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument({ kind: 'all' }) })
+    await openPage(fetchMock)
+    receive(snapshot(TWO_ENGINES))
+    choose('5000')
+    elapse(5_000)
+    followingShows('120.0')
+
+    fireEvent.click(editLayout())
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    choose('off')
+
+    followingShows('760.0')
   })
 })

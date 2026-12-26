@@ -116,9 +116,3 @@ export function shownLatencyStatistic(
   if (mode !== 'avg' && reported[mode]) return mode
   return reported.avg ? 'avg' : null
 }
-
-/** Title-friendly label for the active mode. */
-export function latencyModeLabel(mode: LatencyMode): string {
-  if (mode === 'avg') return 'avg'
-  return mode
-}

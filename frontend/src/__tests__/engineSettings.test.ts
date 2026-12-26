@@ -3,7 +3,6 @@ import {
   parseLatencyMode,
   serializeLatencyMode,
   pickLatencyValue,
-  latencyModeLabel,
   shownLatencyStatistic,
   reportedLatencyStatistics,
   LATENCY_GROUPS,
@@ -11,8 +10,7 @@ import {
   type LatencyMode,
 } from '@/lib/latencyMode'
 import type { MetricGroup } from '@/types/metrics'
-import { computeTrend, percentileSubline, type ChartDataPoint } from '@/lib/engineStats'
-import { fmtVal, fmtInt } from '@/lib/format'
+import { fmtInt } from '@/lib/format'
 
 // These helpers were extracted out of the engine control/primitive components
 // so those files export components only. The behaviour is unchanged; these
@@ -167,66 +165,12 @@ describe('reportedLatencyStatistics', () => {
   })
 })
 
-describe('latencyModeLabel', () => {
-  it('labels avg in lowercase and passes quantiles through', () => {
-    expect(latencyModeLabel('avg')).toBe('avg')
-    expect(latencyModeLabel('p99')).toBe('p99')
-  })
-})
-
-describe('computeTrend', () => {
-  const series = (values: number[]): ChartDataPoint[] =>
-    values.map((value, i) => ({ timestamp: i, value }))
-
-  it('is stable below the minimum sample count', () => {
-    expect(computeTrend(series([1, 2, 3, 4, 5]))).toBe('stable')
-  })
-
-  it('detects a rise beyond the threshold', () => {
-    expect(computeTrend(series([1, 1, 1, 1, 1, 1, 10, 10, 10]))).toBe('up')
-  })
-
-  it('detects a fall beyond the threshold', () => {
-    expect(computeTrend(series([10, 10, 10, 10, 10, 10, 1, 1, 1]))).toBe('down')
-  })
-
-  it('stays stable inside the threshold band', () => {
-    expect(computeTrend(series([100, 100, 100, 100, 100, 100, 101, 101, 101]))).toBe('stable')
-  })
-
-  it('treats growth from a zero baseline as a rise', () => {
-    expect(computeTrend(series([0, 0, 0, 0, 0, 0, 5, 5, 5]))).toBe('up')
-  })
-})
-
-describe('percentileSubline', () => {
-  it('renders all three quantiles', () => {
-    expect(percentileSubline({ p50_ms: 10.4, p95_ms: 20.6, p99_ms: 30 })).toBe(
-      'p50 10 · p95 21 · p99 30',
-    )
-  })
-
-  it('dashes individual missing quantiles', () => {
-    expect(percentileSubline({ p50_ms: 10, p95_ms: null, p99_ms: 30 })).toBe(
-      'p50 10 · p95 — · p99 30',
-    )
-  })
-
-  it('returns undefined when there is nothing to show', () => {
-    expect(percentileSubline(null)).toBeUndefined()
-    expect(percentileSubline(undefined)).toBeUndefined()
-    expect(percentileSubline({ p50_ms: null, p95_ms: null, p99_ms: null })).toBeUndefined()
-  })
-})
-
-describe('fmtVal / fmtInt', () => {
-  it('renders the placeholder for absent values', () => {
-    expect(fmtVal(null, (n) => `${n}`)).toBe('--')
+describe('fmtInt', () => {
+  it('renders the placeholder for an absent value', () => {
     expect(fmtInt(null)).toBe('--')
   })
 
-  it('applies the formatter and rounds integers', () => {
-    expect(fmtVal(3, (n) => `${n} tps`)).toBe('3 tps')
+  it('rounds to an integer', () => {
     expect(fmtInt(3.6)).toBe('4')
     expect(fmtInt(0)).toBe('0')
   })

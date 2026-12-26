@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { usePanelSize } from '../panelFrame'
 import { TABLE_ROW_PX, panelDensity } from './mode'
+import { useWholeRows } from './useWholeRows'
 
 export interface Column<Row> {
   head: string
@@ -40,6 +41,7 @@ export function PanelTable<Row>({
   rowNote?: (row: Row) => string | null
 }) {
   const size = usePanelSize()
+  const listRef = useWholeRows<HTMLDivElement>('tbody > tr')
   const density = panelDensity(size)
   const small = density === 'small'
   const shown = columns.filter(({ from = 0 }) => size.width === 0 || size.width >= from)
@@ -47,6 +49,7 @@ export function PanelTable<Row>({
   return (
     // In the tab order, so its rows can be scrolled to from the keyboard.
     <div
+      ref={listRef}
       role="group"
       aria-label={label}
       tabIndex={0}

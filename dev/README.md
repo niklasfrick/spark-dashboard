@@ -85,10 +85,10 @@ DEMO_VERSION=0.18.0 ./dev/record-demo.sh  # stamps them for the release they shi
 It builds the frontend and the release backend, starts a demo server on
 `127.0.0.1:3001` with a throwaway state dir, and drives it with Playwright
 (`frontend/scripts/record-demo.mjs`): the default page, a new page named and made
-from the Standard layout, a layout edit (remove three panels to make room, add
-one, drag it and resize it flush with its neighbour), a panel's time window, and
-back. Capture starts 100 s after the server does, so the charts open on
-well-developed waveforms; with the 44 s clip, recording takes about two and a
+from the Standard layout, a layout edit (remove two panels to make room, add
+one, drag it and resize it flush with its neighbour), a panel's chart type and time
+window, and back. Capture starts 100 s after the server does, so the charts open on
+well-developed waveforms; with the 49 s clip, recording takes about two and a
 half minutes on top of the builds. ffmpeg turns the capture into
 `docs/spark-dashboard-demo-X-Y-Z.gif` and `.mp4` (1280×800, 15 fps); the older
 demo files in `docs/` are deleted and the README's image link is rewritten. A

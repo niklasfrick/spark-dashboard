@@ -1,84 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { PANEL_DESCRIPTIONS, type DescribedPanelType } from '@/lib/dashboard/descriptions'
 import type { PanelForm } from '@/lib/dashboard/forms'
+import { defaultPanelTitle } from '@/lib/dashboard/panels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
-import {
-  bodyBox,
-  cellGrid,
-  drawnForm,
-  engineTileScale,
-  enginePanelMode,
-  levelGrid,
-  panelDensity,
-} from './mode'
-
-describe('enginePanelMode', () => {
-  it('renders the richest layout while the box is unmeasured', () => {
-    expect(enginePanelMode({ width: 0, height: 0 })).toBe('full')
-  })
-
-  it('keeps the values and drops the chart in a short box', () => {
-    // Two rows of engine tiles alone need most of this height.
-    expect(enginePanelMode({ width: 400, height: 150 })).toBe('tiles')
-  })
-
-  it('charts under the values when the box is tall enough for both', () => {
-    // A 4×3 preset cell on a desktop viewport.
-    expect(enginePanelMode({ width: 400, height: 260 })).toBe('full')
-  })
-
-  it('keeps the chart in a narrow box, unlike the hardware panels', () => {
-    // Engine panels have no gauge column competing for the width, so narrow is
-    // not a reason to drop anything.
-    expect(enginePanelMode({ width: 120, height: 300 })).toBe('full')
-  })
-})
-
-describe('engineTileScale', () => {
-  it('renders at the reference size while the box is unmeasured', () => {
-    expect(engineTileScale({ width: 0, height: 0 }, 2, 'tiles')).toBe(13)
-  })
-
-  it('grows the numbers to fill a panel given half the page', () => {
-    // The complaint this exists for: a 4×4 cell used to render 1080p-sized
-    // numbers with the rest of the box empty under them.
-    const big = engineTileScale({ width: 620, height: 430 }, 2, 'tiles')
-    const small = engineTileScale({ width: 310, height: 200 }, 2, 'tiles')
-    expect(big).toBeGreaterThan(small)
-    expect(big).toBe(18)
-  })
-
-  it('shrinks them rather than letting a short box cut them off', () => {
-    // A 2×1 cell: two rows of tiles have ~70px between them.
-    const scale = engineTileScale({ width: 310, height: 85 }, 2, 'tiles')
-    expect(scale).toBeLessThan(13)
-    // Two rows at 3.2em of the base still fit the box they were sized against.
-    expect(2 * 3.2 * scale).toBeLessThanOrEqual(85)
-  })
-
-  it('stops shrinking at the size numbers stop being readable', () => {
-    // Past this the box is clipped instead: an unreadable tile is not a tile.
-    expect(engineTileScale({ width: 310, height: 20 }, 3, 'tiles')).toBe(10)
-  })
-
-  it('gives more rows a smaller base than fewer in the same box', () => {
-    // Six latency tiles and four cache ones cannot be the same size in the
-    // same cell: the row count is what the height is divided by.
-    const box = { width: 600, height: 160 }
-    expect(engineTileScale(box, 3, 'tiles')).toBeLessThan(engineTileScale(box, 2, 'tiles'))
-  })
-
-  it('sizes off the width when the box is a tall sliver', () => {
-    // Height alone would say the maximum; numbers that big would not fit across
-    // a panel one column wide.
-    expect(engineTileScale({ width: 288, height: 600 }, 2, 'tiles')).toBe(14.4 /* 288 / 20 */)
-  })
-
-  it('leaves the chart its room when the panel has one', () => {
-    const box = { width: 900, height: 250 }
-    expect(engineTileScale(box, 3, 'full')).toBeLessThan(engineTileScale(box, 3, 'tiles'))
-  })
-})
+import { makeReading } from '@/test/readings'
+import { bodyBox, cellGrid, drawnForm, headerFigure, levelGrid, panelDensity } from './mode'
 
 describe('panelDensity', () => {
   it.each([
@@ -108,6 +34,7 @@ function readings(type: DescribedPanelType, only?: string[]): SeriesReading[] {
     now: { state: 'value', value: 50 },
     max: null,
     limits: null,
+    targets: [],
     history: id,
     charted: true,
     detail: null,
@@ -127,7 +54,7 @@ function readings(type: DescribedPanelType, only?: string[]): SeriesReading[] {
         max: series.max === undefined ? null : 100,
         limits: series.limits === undefined ? null : { warning: 80, critical: 95 },
         charted: 'source' in series ? 'history' in series.source || 'latency' in series.source : true,
-        headline: series.headline ?? false,
+        headline: series.id === description.parts?.of,
         part: description.parts?.series.includes(series.id) ?? false,
       }),
     )
@@ -140,7 +67,13 @@ function drawn(
   height: number,
   only?: string[],
 ) {
-  return drawnForm(chosen, PANEL_DESCRIPTIONS[type], readings(type, only), { width, height })
+  return drawnForm(
+    defaultPanelTitle(type),
+    chosen,
+    PANEL_DESCRIPTIONS[type],
+    readings(type, only),
+    { width, height },
+  )
 }
 
 /** A 1 x 1 cell on a phone-sized laptop, where next to nothing fits. */
@@ -177,7 +110,8 @@ describe('drawnForm', () => {
     ['gpu-power', 'columns', ...TINY, 'figure'],
     ['gpu-power', 'figure', ...TINY, 'figure'],
     // Two in one plot, which goes for their names and values when it is narrow.
-    ['disk-io', 'line', 300, 120, 'line'],
+    ['disk-io', 'line', 340, 120, 'line'],
+    ['disk-io', 'line', 300, 120, 'table'],
     ['disk-io', 'line', 190, 300, 'table'],
     // A stack is one value in its header, so it holds as a line does.
     ['memory', 'stacked', 150, 110, 'stacked'],
@@ -209,6 +143,21 @@ describe('drawnForm', () => {
     })
   })
 
+  // What the settings tell the operator to do about it.
+  it.each([
+    ['disk-io', 'columns', 206, 110, 2],
+    ['engine-latency', 'line', 400, 200, 6],
+    ['engine-slo-goodput', 'gauge', 280, 190, 5],
+    // One value, or one that would not fit either, or a stack, which one is not.
+    ['gpu-power', 'gauge', 100, 90, null],
+    ['disk-io', 'columns', ...TINY, null],
+    ['disk-io', 'stacked', 190, 300, null],
+    // Nobody picks one core.
+    ['cpu-cores', 'level', 300, 240, null],
+  ] as const)('counts the series of %s as %s in %i x %i, if one would fit: %s', (type, chosen, width, height, crowd) => {
+    expect(drawn(type, chosen, width, height)).toMatchObject({ lacks: 'room', crowd })
+  })
+
   it('gives way by the same rules under automatic, and says nothing of it', () => {
     expect(drawn('gpu-power', undefined, ...TINY)).toMatchObject({
       form: 'figure',
@@ -238,6 +187,25 @@ describe('drawnForm', () => {
   })
 })
 
+describe('the totals under a form', () => {
+  const totals = (type: DescribedPanelType, form: PanelForm, width: number, height: number) =>
+    drawn(type, form, width, height).counts.map(({ id }) => id)
+
+  it('has the ones a trend and a gauge cannot draw', () => {
+    expect(totals('engine-cache', 'line', 320, 260)).toEqual(['prefix-queries'])
+    expect(totals('engine-spec-decode', 'gauge', 320, 360)).toEqual(['accepted', 'drafted'])
+  })
+
+  it('has none where the form has every value', () => {
+    expect(totals('engine-cache', 'table', 320, 260)).toEqual([])
+    expect(totals('engine-cache', 'figure', 320, 260)).toEqual([])
+  })
+
+  it('goes before the form does, in a low panel', () => {
+    expect(drawn('engine-cache', 'line', 320, 180)).toMatchObject({ form: 'line', counts: [] })
+  })
+})
+
 describe('what the header holds', () => {
   it.each([
     ['gpu-utilization', 'line', 300, 240, 'one'],
@@ -260,11 +228,45 @@ describe('what the header holds', () => {
   })
 })
 
+describe('headerFigure', () => {
+  const load = makeReading({ unit: 'percent', max: 100 })
+  const place = (title: string, width: number, height: number) =>
+    headerFigure(title, load, { width, height })
+
+  it('is the density’s own size beside a title that leaves room for it', () => {
+    expect(place('Load', 620, 400)).toEqual({ px: 64, under: false })
+    expect(place('Load', 300, 240)).toEqual({ px: 36, under: false })
+    expect(place('Load', 0, 0)).toEqual({ px: 36, under: false })
+  })
+
+  it('steps down before it cuts the title, and goes below it at last', () => {
+    expect(place('GPU utilization', 240, 240)).toEqual({ px: 28, under: false })
+    expect(place('GPU utilization', 205, 180)).toEqual({ px: 36, under: true })
+    // A low panel has less height to give.
+    expect(place('GPU utilization', 205, 90)).toEqual({ px: 20, under: false })
+    expect(place('Speculative decoding', 205, 90)).toEqual({ px: 20, under: true })
+  })
+
+  it('is below the title in every narrow panel', () => {
+    expect(place('Load', 150, 110)).toEqual({ px: 28, under: true })
+  })
+
+  it('leaves room for the plate and the icon of a state', () => {
+    const judged = { ...load, limits: { warning: 80, critical: 95 } }
+    const box = { width: 205, height: 90 }
+    expect(headerFigure('GPU utilization', load, box).under).toBe(false)
+    expect(headerFigure('GPU utilization', judged, box).under).toBe(true)
+  })
+})
+
 describe('bodyBox', () => {
   it('leaves what the frame and its header do not take', () => {
-    expect(bodyBox({ width: 300, height: 240 }, 'one')).toEqual({ width: 276, height: 174 })
-    // The value goes below the title in a narrow panel.
-    expect(bodyBox({ width: 150, height: 110 }, 'one')).toEqual({ width: 130, height: 41 })
+    const beside = { px: 36, under: false }
+    expect(bodyBox({ width: 300, height: 240 }, 'one', beside)).toEqual({ width: 276, height: 174 })
+    expect(bodyBox({ width: 150, height: 110 }, 'one', { px: 28, under: true })).toEqual({
+      width: 130,
+      height: 41,
+    })
     expect(bodyBox({ width: 150, height: 110 }, 'none')).toEqual({ width: 130, height: 71 })
   })
 

@@ -45,11 +45,11 @@ export function StackPlot({
   }
   const { limits } = judged
 
-  const scale = scaleOf(highest(piled.at(-1) ?? [], domain[0])?.value ?? 0, {
-    unit: judged.unit,
-    max: whole,
-    limits,
-  })
+  const scale = scaleOf(
+    highest(piled.at(-1) ?? [], domain[0])?.value ?? 0,
+    { unit: judged.unit, max: whole, limits },
+    headline ? [judged.now] : parts.map(({ reading }) => reading.now),
+  )
   const named = namesLimits(size)
   const { plot, numbers, clock } = plotLayout(
     size,

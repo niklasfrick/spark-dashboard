@@ -114,7 +114,8 @@ describe('the page tabs in a real layout engine', () => {
     render(<Harness width={2000} list={list} activePageId="page-1" />)
     await measured()
 
-    expect(stripTabs()).toHaveLength(3)
+    // A font that loads after the first measurement has the tabs measured again.
+    await waitFor(() => expect(stripTabs()).toHaveLength(3))
     expect(overflowButton()).toBeNull()
   })
 
@@ -124,8 +125,11 @@ describe('the page tabs in a real layout engine', () => {
     render(<Harness width={2000} list={pages(3)} activePageId="page-1" />)
     await measured()
 
-    expect(gapBeforeAddPage()).toBeGreaterThanOrEqual(0)
-    expect(gapBeforeAddPage()).toBeLessThanOrEqual(8)
+    // A font that loads after the first measurement has the tabs measured again.
+    await waitFor(() => {
+      expect(gapBeforeAddPage()).toBeGreaterThanOrEqual(0)
+      expect(gapBeforeAddPage()).toBeLessThanOrEqual(8)
+    })
   })
 
   it('puts the "+" right after the overflow button when tabs overflow', async () => {

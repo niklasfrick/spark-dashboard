@@ -42,7 +42,7 @@ function page(panels: Array<[string, PanelType, PanelGeometry]>): DashboardPage 
 }
 
 /**
- * Taller stacked than a phone screen, with a hole the size of a GPU Power
+ * Taller stacked than a phone screen, with a hole the size of a GPU power
  * panel between the two top panels — the first free slot on the page, and
  * second in reading order, so a panel added there belongs near the top of the
  * column rather than at the end of it.
@@ -57,7 +57,7 @@ const CONTENT = page([
   ['disk', 'disk-io', { x: 0, y: 5, w: 12, h: 3 }],
 ])
 
-/** The page with a GPU Power panel in the first free slot, as the palette adds it. */
+/** The page with a GPU power panel in the first free slot, as the palette adds it. */
 const WITH_POWER: DashboardPage = {
   ...CONTENT,
   panels: [
@@ -149,7 +149,7 @@ describe('editing a page stacked on a 390 px screen', () => {
     await userEvent.click(getByRole('button', { name: 'Add panel' }))
     await userEvent.click(
       within(getByRole('dialog', { name: 'Panel palette' })).getByRole('button', {
-        name: 'GPU Power',
+        name: 'GPU power',
       }),
     )
 
@@ -174,8 +174,8 @@ describe('editing a page stacked on a 390 px screen', () => {
     )
     // The SLO panel has moved up to where the removed panel was, and its own
     // controls still answer there.
-    await userEvent.click(getByRole('button', { name: 'Configure SLO Goodput' }))
-    const settings = getByRole('dialog', { name: 'SLO Goodput settings' })
+    await userEvent.click(getByRole('button', { name: 'Configure SLO goodput' }))
+    const settings = getByRole('dialog', { name: 'SLO goodput settings' })
     await userEvent.click(within(settings).getByRole('button', { name: 'Done' }))
 
     await userEvent.click(getByRole('button', { name: 'Undo' }))
@@ -187,7 +187,7 @@ describe('editing a page stacked on a 390 px screen', () => {
     await userEvent.click(getByRole('button', { name: 'Add panel' }))
     await userEvent.click(
       within(getByRole('dialog', { name: 'Panel palette' })).getByRole('button', {
-        name: 'GPU Power',
+        name: 'GPU power',
       }),
     )
     await waitFor(() => expectReadingOrderStack(container, WITH_POWER))

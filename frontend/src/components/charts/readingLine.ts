@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react'
  * the charts they lie on. There is one pointer and one focus, so there is one
  * line.
  */
-export interface ReadingLine {
+interface ReadingLine {
   /** The time read, in the snapshots' clock. */
   at: number
   /** The chart the operator is on, and which of its rows. */

@@ -31,10 +31,11 @@ it('gives several lines their scale at the left and their names at the right', (
 })
 
 describe('rows', () => {
-  const needs = (count: number, inline = 90) => ({
+  const needs = (count: number, inline = 90, plated = false) => ({
     count,
     inline,
     value: (size: number) => size * 3,
+    plated,
   })
 
   it('write a value under its name, as large as the row and its column allow', () => {
@@ -42,6 +43,12 @@ describe('rows', () => {
     expect(tall).toMatchObject({ under: true, numbers: true, figure: 26 })
     const low = rowsLayout({ width: 600, height: 210 }, needs(5), SCALE_PX)
     expect(low).toMatchObject({ under: true, figure: 16 })
+  })
+
+  it('keep the plate of a state off the name, with a smaller value if need be', () => {
+    const size = { width: 600, height: 156 }
+    expect(rowsLayout(size, needs(3), SCALE_PX)).toMatchObject({ under: true, figure: 20 })
+    expect(rowsLayout(size, needs(3, 90, true), SCALE_PX)).toMatchObject({ under: true, figure: 16 })
   })
 
   it('write it beside the name when they get too low, in a column wide enough for both', () => {
@@ -55,9 +62,13 @@ describe('rows', () => {
     expect(plot.left).toBeGreaterThan(names)
   })
 
-  it('never give the names the larger half of the box', () => {
-    const { names } = rowsLayout({ width: 280, height: 160 }, needs(5, 400), SCALE_PX)
-    expect(names).toBeLessThan(140)
+  it('keep a name whole beside its value, and drop the numbers for the plot first', () => {
+    const wide = { width: 280, height: 160 }
+    expect(rowsLayout(wide, needs(5, 190), SCALE_PX).names).toBeGreaterThanOrEqual(190)
+
+    const narrow = rowsLayout({ width: 180, height: 300 }, needs(3), 60)
+    expect(narrow.numbers).toBe(false)
+    expect(narrow.plot.right - narrow.plot.left).toBeGreaterThanOrEqual(60)
   })
 
   it('fit the box together with their clock', () => {

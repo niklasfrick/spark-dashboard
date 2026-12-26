@@ -22,11 +22,16 @@ const FORMS = {
   table: TableForm,
 }
 
-/** Keeps 100, 200 and 150 under every key that has a history, and a 900 from
- *  just before the window, which a read for a chart includes. */
-class ThreeSamples extends MetricsHistoryStore {
+/** Keeps the samples under every key that has a history, and a 900 from just
+ *  before the window, which a read for a chart includes. */
+class Samples extends MetricsHistoryStore {
+  private readonly samples: readonly number[]
+  constructor(samples: readonly number[]) {
+    super()
+    this.samples = samples
+  }
   override getChartData(): DataPoint[] {
-    const inWindow = [100, 200, 150].map((value, i) => ({ timestamp: i * 1000, value }))
+    const inWindow = this.samples.map((value, i) => ({ timestamp: i * 1000, value }))
     return [{ timestamp: -299_000, value: 900 }, ...inWindow]
   }
 }
@@ -36,10 +41,11 @@ function show(
   readings: SeriesReading[],
   panel: ElementSize = { width: 320, height: 240 },
   outside: ValueFormProps['outside'] = [],
+  samples: readonly number[] = [100, 200, 150],
 ) {
   const Form = FORMS[form]
   return render(
-    <MetricsStoreContext.Provider value={new ThreeSamples()}>
+    <MetricsStoreContext.Provider value={new Samples(samples)}>
       <Form
         readings={readings}
         size={bodyBox(panel, 'none')}
@@ -53,7 +59,7 @@ function show(
 
 const power = makeReading({
   id: 'power',
-  label: 'GPU Power',
+  label: 'GPU power',
   unit: 'watts',
   now: { state: 'value', value: 250 },
   max: 300,
@@ -83,7 +89,7 @@ describe('every form of current values', () => {
     'as a %s of several names each, and says in words what one does not give',
     (form) => {
       show(form, [power, silent, early], { width: 620, height: 380 })
-      expect(screen.getByText('GPU Power')).toBeInTheDocument()
+      expect(screen.getByText('GPU power')).toBeInTheDocument()
       expect(screen.getByText('Queue')).toBeInTheDocument()
       expect(screen.getByText('not reported')).toBeInTheDocument()
       expect(screen.getByText('--')).toBeInTheDocument()
@@ -109,10 +115,62 @@ describe('FigureForm', () => {
   })
 })
 
+describe('a number that scaled to another unit than the value', () => {
+  const GIB = 1024 ** 3
+  const ttft = makeReading({
+    label: 'TTFT',
+    unit: 'ms',
+    max: null,
+    now: { state: 'value', value: 210 },
+  })
+  const used = makeReading({
+    label: 'Used',
+    unit: 'bytes',
+    now: { state: 'value', value: 900 * 1024 ** 2 },
+    max: 128 * GIB,
+    limits: { warning: 0.8 * 128 * GIB, critical: 0.95 * 128 * GIB },
+  })
+  const under = (name: string) => screen.getByText(name).nextElementSibling!.textContent
+
+  it('has its own under a figure, and one in the value’s unit has none', () => {
+    show('figure', [ttft], undefined, [], [180, 4200, 210])
+    expect([under('Low'), under('Peak'), under('Average')]).toEqual(['180', '4.20 s', '1.53 s'])
+  })
+
+  it('keeps the peak under a figure too narrow for the low beside it', () => {
+    const rate = { ...ttft, unit: 'bytes-per-sec', now: { state: 'value', value: 2048 } } as const
+    show('figure', [rate], { width: 200, height: 240 }, [], [310e6, 250e9, 320e6])
+    expect(under('Peak')).toBe('232.8 GB/s')
+    expect(screen.queryByText('Low')).toBeNull()
+  })
+
+  it.each(['gauge', 'level'] as const)('has its own on the scale of a %s', (form) => {
+    show(form, [used], { width: 560, height: 400 })
+    expect(screen.getByText(/^102\.4 GB/)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Used 900.0 MB of 128 GB' })).toBeInTheDocument()
+  })
+
+  it('leaves the scale bare where both are in one unit', () => {
+    show('gauge', [{ ...used, now: { state: 'value', value: 61 * GIB } }], {
+      width: 560,
+      height: 400,
+    })
+    expect(screen.getByText('102.4')).toBeInTheDocument()
+  })
+
+  it('is never without it in a table, however narrow', () => {
+    show('table', [ttft, { ...ttft, id: 'e2e', now: { state: 'value', value: 4200 } }], {
+      width: 70,
+      height: 200,
+    })
+    for (const unit of ['ms', 's']) expect(screen.getByText(unit)).not.toHaveClass('sr-only')
+  })
+})
+
 describe('GaugeForm and LevelForm', () => {
   it.each(['gauge', 'level'] as const)('a %s says what the value is of', (form) => {
     show(form, [power])
-    expect(screen.getByRole('img', { name: 'GPU Power 250 W of 300' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'GPU power 250 W of 300' })).toBeInTheDocument()
   })
 
   it.each(['gauge', 'level'] as const)('a %s numbers its scale at the limits', (form) => {
@@ -162,7 +220,7 @@ describe('CellsForm', () => {
 describe('TableForm', () => {
   it('has the average and the peak where any reading has a history', () => {
     show('table', [power, silent])
-    const row = screen.getByRole('row', { name: /GPU Power/ })
+    const row = screen.getByRole('row', { name: /GPU power/ })
     expect(within(row).getAllByRole('cell').map(({ textContent }) => textContent)).toEqual([
       '250W',
       '150',

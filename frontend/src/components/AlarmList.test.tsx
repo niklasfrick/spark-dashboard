@@ -31,7 +31,7 @@ describe('the alarms in the header', () => {
       'GPU temperature 75 °C',
     ])
     await userEvent.click(screen.getByRole('button', { name: /GPU temperature/ }))
-    expect(onJump).toHaveBeenCalledWith('temp')
+    expect(onJump).toHaveBeenCalledWith(temperature)
   })
 
   it('announces a change of state, and not each new value', () => {

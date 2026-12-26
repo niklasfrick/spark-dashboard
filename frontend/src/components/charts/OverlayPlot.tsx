@@ -25,6 +25,7 @@ export function OverlayPlot({
   const scale = scaleOf(
     Math.max(...lines.map(({ data }) => highest(data, domain[0])?.value ?? 0)),
     { unit, max: lines.every(({ reading }) => reading.max === max) ? max : null, limits: null },
+    lines.map(({ reading }) => reading.now),
   )
   const { plot, numbers, clock } = overlayLayout(
     size,

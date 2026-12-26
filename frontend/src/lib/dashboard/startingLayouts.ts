@@ -61,20 +61,26 @@ export const STANDARD_LAYOUT: StartingLayout = {
     // they were one-sixth-width cards. Cache and speculative decoding were one
     // card and are two panels now, so they share that card's column: cache on
     // top with the room for its values, speculative decoding under it with the
-    // one row that its usual state — not enabled — needs.
-    panel('prefill', 'engine-prefill-throughput', { x: 0, y: 1, w: 2, h: 3 }),
-    panel('decode', 'engine-decode-throughput', { x: 2, y: 1, w: 2, h: 3 }),
-    panel('latency', 'engine-latency', { x: 4, y: 1, w: 2, h: 3 }),
+    // one row that its usual state — not enabled — needs. Two columns hold one
+    // figure and its history, or four rows; the series left out are a tick away.
+    panel('prefill', 'engine-prefill-throughput', { x: 0, y: 1, w: 2, h: 3 }, { series: ['live'] }),
+    panel('decode', 'engine-decode-throughput', { x: 2, y: 1, w: 2, h: 3 }, { series: ['live'] }),
+    panel('latency', 'engine-latency', { x: 4, y: 1, w: 2, h: 3 }, {
+      series: ['ttft', 'queue', 'itl', 'e2e'],
+    }),
     panel('goodput', 'engine-slo-goodput', { x: 6, y: 1, w: 2, h: 3 }),
     panel('requests', 'engine-requests', { x: 8, y: 1, w: 2, h: 3 }),
     panel('cache', 'engine-cache', { x: 10, y: 1, w: 2, h: 2 }),
-    panel('spec-decode', 'engine-spec-decode', { x: 10, y: 3, w: 2, h: 1 }),
+    panel('spec-decode', 'engine-spec-decode', { x: 10, y: 3, w: 2, h: 1 }, {
+      series: ['acceptance', 'accept-length'],
+    }),
 
     // ── What the GPU is doing ─────────────────────────────────────────────
-    // The old hardware grid's first row, in its order.
+    // The old hardware grid's first row, in its order. Power is a line like the
+    // other three, so that a dip in one is read against the rest.
     panel('gpu-util', 'gpu-utilization', { x: 0, y: 4, w: 3, h: 2 }),
     panel('gpu-temp', 'gpu-temperature', { x: 3, y: 4, w: 3, h: 2 }),
-    panel('gpu-power', 'gpu-power', { x: 6, y: 4, w: 3, h: 2 }),
+    panel('gpu-power', 'gpu-power', { x: 6, y: 4, w: 3, h: 2 }, { form: 'line' }),
     panel('gpu-clock', 'gpu-clock', { x: 9, y: 4, w: 3, h: 2 }),
 
     // ── What else the host is up to ───────────────────────────────────────
@@ -97,6 +103,11 @@ export const STARTING_LAYOUTS: readonly StartingLayout[] = [STANDARD_LAYOUT]
  * own default is used, so renaming a default later reaches pages that never
  * customized it.
  */
-function panel(id: string, type: PanelType, geometry: PanelGeometry): DashboardPanel {
-  return { id, type, geometry, binding: FOLLOW, window: DEFAULT_TIME_WINDOW }
+function panel(
+  id: string,
+  type: PanelType,
+  geometry: PanelGeometry,
+  shown?: Pick<DashboardPanel, 'form' | 'series'>,
+): DashboardPanel {
+  return { id, type, geometry, binding: FOLLOW, window: DEFAULT_TIME_WINDOW, ...shown }
 }

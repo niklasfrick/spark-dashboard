@@ -14,6 +14,9 @@ export interface PanelHeader {
   sourceTitle?: string
   /** What else the source line says: "215 W peak", "of 8 slots". */
   detail?: string | null
+  /** The target a retained value misses, in words, ahead of the source: news
+   *  worth reading, and not a state. */
+  verdict?: string | null
   logo?: ProviderLogo | null
   /** Why the source's name may be wrong. */
   warning?: string | null
@@ -35,6 +38,8 @@ export interface PanelHeader {
    *  to be drawn. */
   insteadOf?: PanelForm | null
   lacks?: 'room' | 'data' | null
+  /** How many series that has, where one of them alone would fit. */
+  crowd?: number | null
   /** Controls belonging to this panel: the latency statistic, the objectives. */
   actions?: ReactNode
 }

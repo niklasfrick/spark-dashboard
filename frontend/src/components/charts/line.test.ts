@@ -145,11 +145,6 @@ describe('the stretches beyond a limit', () => {
     ])
   })
 
-  it('are the lowest readings below a lower limit', () => {
-    const [stretch] = beyond(run(72, 68, 72), 70, true)
-    expect(stretch.map(({ value }) => value)).toEqual([70, 67, 70])
-  })
-
   it('run to the end of the data when the line is still out', () => {
     expect(beyond(run(60, 80, 90), 70)[0].at(-1)).toEqual({ t: 20, value: 91 })
     expect(beyond(run(80, 60), 70)[0][0]).toEqual({ t: 0, value: 81 })

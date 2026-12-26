@@ -32,10 +32,12 @@ import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 /**
  * The schema version this build reads and writes.
  *
- * Bump it for **every** shape change, additive ones included, and add the
- * migration that goes with it — an additive migration is a no-op, but the bump
- * is what keeps an older build from parsing the document, dropping the field it
- * has never heard of, and saving the loss. There is no down-migration: a
+ * Bump it for **every** change to what the document can hold, additive ones
+ * included: a field, a form name, a series id. Add the migration that goes with
+ * it — an additive migration is a no-op, but the bump is what keeps an older
+ * build from parsing the document, dropping what it has never heard of, and
+ * saving the loss. A new panel type alone needs none, because a type a build
+ * does not know is held and written back as it was. There is no down-migration: a
  * document from a newer version falls back to the preset with a banner, which
  * is what makes rolling the dashboard back recoverable.
  *
@@ -86,7 +88,8 @@ export interface DashboardPanel {
   window: TimeWindow
   /** The chart type the operator chose. Absent means automatic. */
   form?: PanelForm
-  /** The series shown, by id, in the panel type's own order. Absent means all. */
+  /** The series shown, by id, in the panel type's own order. Absent means those
+   *  the chart type shows by itself (`defaultSeries`). */
   series?: string[]
 }
 
@@ -185,7 +188,7 @@ function readPanel(raw: Record<string, unknown>): DashboardPanel {
   const title = readText(raw.title)
   const type = readText(raw.type) ?? ''
   const form = readForm(raw.form, type)
-  const series = readSeriesSelection(raw.series, type)
+  const series = readSeriesSelection(raw.series, type, form)
 
   return {
     id: readId(raw.id),

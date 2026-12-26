@@ -91,15 +91,15 @@ const small = { x: 0, y: 0, w: 1, h: 1 }
 describe('a chart type its box has no room for', () => {
   it('gives way to a denser one, says so, and comes back when the box grows', async () => {
     await openPage([{ id: 'power', type: 'gpu-power', geometry: small }])
-    await configure('GPU Power')
+    await configure('GPU power')
     await choose('Gauge')
 
     const settings = screen.getByRole('dialog')
     await waitFor(() =>
-      expect(settings).toHaveTextContent(/Too small for a gauge here\. Showing a (level|figure)\./),
+      expect(settings).toHaveTextContent('Too small for a gauge. Enlarge the panel.'),
     )
     // The value stays, whatever draws it.
-    expect(panel('GPU Power')).toHaveTextContent('142')
+    expect(panel('GPU power')).toHaveTextContent('142')
 
     await browserPage.viewport(3840, 2160)
     await waitFor(() => expect(settings).toHaveTextContent('Auto would show a gauge.'))
@@ -109,9 +109,9 @@ describe('a chart type its box has no room for', () => {
   it('draws a chosen line without its axes, with the value above it', async () => {
     await openPage([{ id: 'util', type: 'gpu-utilization', geometry: { ...small, w: 2 }, form: 'line' }])
 
-    expect(panel('GPU Utilization')).toHaveTextContent('42')
-    await waitFor(() => expect(panel('GPU Utilization')).not.toHaveTextContent('100'))
-    expect(within(panel('GPU Utilization')).getByRole('img').querySelector('path')).not.toBeNull()
+    expect(panel('GPU utilization')).toHaveTextContent('42')
+    await waitFor(() => expect(panel('GPU utilization')).not.toHaveTextContent('100'))
+    expect(within(panel('GPU utilization')).getByRole('img').querySelector('path')).not.toBeNull()
   })
 })
 
@@ -124,7 +124,7 @@ describe('the settings of a panel', () => {
       { id: 'cpu', type: 'cpu-utilization', geometry: { x: 9, y: 5, w: 3, h: 3 } },
     ])
 
-    for (const title of ['Memory', 'GPU Power', 'Network', 'CPU']) {
+    for (const title of ['Memory', 'GPU power', 'Network', 'CPU utilization']) {
       const dialog = await configure(title)
       await besidePanel(dialog, title)
       const done = within(dialog).getByRole('button', { name: 'Done' })
@@ -142,7 +142,7 @@ describe('the settings of a panel', () => {
       PHONE,
     )
 
-    for (const title of ['CPU', 'Memory']) {
+    for (const title of ['CPU utilization', 'Memory']) {
       const dialog = await configure(title)
       await besidePanel(dialog, title, PHONE)
       const header = screen.getByRole('banner').getBoundingClientRect()

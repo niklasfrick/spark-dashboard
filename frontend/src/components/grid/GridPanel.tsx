@@ -16,7 +16,7 @@ import { PanelHeader } from './PanelHeader'
 import { PanelSettings, type PanelEdits } from './PanelSettings'
 import { renderPanelContent } from './panelRegistry'
 import { PanelNotice } from './panels/PanelNotice'
-import { FRAME, panelDensity } from './panels/mode'
+import { CONTROLS_GAP_PX, CONTROL_PX, FRAME, hasBin, panelDensity } from './panels/mode'
 
 /**
  * One panel on the grid: the product's card chrome around whatever the type's
@@ -140,16 +140,18 @@ export function GridPanel({
                 >
                   <Settings2 aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  aria-label={`Remove ${title}`}
-                  title="Remove panel"
-                  onClick={edits.onRemove}
-                  style={FRAME_BUTTON}
-                  className="rounded-sm transition-colors hover:bg-hover active:bg-press"
-                >
-                  <Trash2 aria-hidden="true" />
-                </button>
+                {hasBin(size) && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${title}`}
+                    title="Remove panel"
+                    onClick={edits.onRemove}
+                    style={FRAME_BUTTON}
+                    className="rounded-sm transition-colors hover:bg-hover active:bg-press"
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </button>
+                )}
               </span>
             )
           }
@@ -168,6 +170,7 @@ export function GridPanel({
           <div
             ref={popoverRef}
             role="dialog"
+            tabIndex={-1}
             aria-label={`${title} settings`}
             onKeyDown={(event) => {
               if (event.key === 'Escape') gearRef.current?.focus()
@@ -183,10 +186,9 @@ export function GridPanel({
   )
 }
 
-/** The gear and the bin, apart enough that aiming at one does not hit the other. */
 const FRAME_CONTROLS: CSSProperties = {
   display: 'flex',
-  gap: 8,
+  gap: CONTROLS_GAP_PX,
   marginLeft: 'auto',
   flexShrink: 0,
 }
@@ -199,8 +201,8 @@ const FRAME_BUTTON: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: 24,
-  height: 24,
+  width: CONTROL_PX,
+  height: CONTROL_PX,
   margin: '-4px 0',
 }
 

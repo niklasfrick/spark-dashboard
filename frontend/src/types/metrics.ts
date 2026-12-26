@@ -62,9 +62,10 @@ export interface CoreMetrics {
 
 export interface MemoryMetrics {
   total_bytes: number
-  /** Headline pool size for the UI. On unified-memory systems this is sourced
-   *  from NVML so the marketed capacity (e.g. 128 GB on DGX Spark) is shown
-   *  instead of the kernel-visible total which excludes firmware carve-outs. */
+  /** The capacity a unified-memory system is sold with (128 GB on a DGX Spark),
+   *  a few GB more than `total_bytes`: the kernel does not see what the firmware
+   *  keeps. Everything is measured against `total_bytes`. Beside a graphics card
+   *  larger than the host's memory it is the card's, so it says nothing there. */
   display_total_bytes?: number
   used_bytes: number
   available_bytes: number

@@ -1,5 +1,6 @@
-import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart'
-import { useLatestSnapshot, useMetricSeries } from '@/hooks/useMetricsStore'
+import { TrendPlot } from '@/components/charts/TrendPlot'
+import { useLatestSnapshot } from '@/hooks/useMetricsStore'
+import type { SeriesReading } from '@/lib/dashboard/readings'
 import { aggregateEngines } from '@/lib/engineAggregate'
 import { contributesGroup } from '@/lib/engineMetrics'
 import { engineDescription, engineModelLabel, formatReading } from '@/lib/format'
@@ -10,7 +11,7 @@ import type { EngineSnapshot, MetricGroup } from '@/types/metrics'
 import { NotReported } from '../forms/Value'
 import { usePanelHeader, usePanelSize } from '../panelFrame'
 import { ProviderMark } from './engineIdentity'
-import { TABLE_HEAD_PX, TABLE_ROW_PX, bodyBox, panelDensity } from './mode'
+import { NARROW_PX, TABLE_HEAD_PX, TABLE_ROW_PX, bodyBox, panelDensity } from './mode'
 import { NoEngineNotice, WaitingNotice } from './PanelNotice'
 import { PanelTable, type Column } from './PanelTable'
 import type { PanelContentProps } from '../panelRegistry'
@@ -29,7 +30,7 @@ const FIGURES = [
     field: 'prompt_tokens_per_sec',
     group: 'Throughput',
     unit: 'tokens-per-sec',
-    from: 720,
+    from: 820,
   },
 ] as const satisfies ReadonlyArray<{
   head: string
@@ -47,8 +48,10 @@ interface Row {
 
 /** Below this the chart would be a strip, and the rows need the room more. */
 const CHART_MIN_PX = 110
+/** The line that says what the chart is of, and the space over it. */
+const CAPTION_PX = 26
 /** Below this panel width a row has no room for the endpoint beside the model. */
-const ENDPOINT_FROM_PX = 620
+const ENDPOINT_FROM_PX = 720
 
 /**
  * Every engine on the host at once: how many are running, what they are
@@ -66,10 +69,6 @@ const ENDPOINT_FROM_PX = 620
  */
 export function EnginesOverviewPanel({ panel }: PanelContentProps) {
   const snapshot = useLatestSnapshot()
-  // Summed decode throughput, as the store summed it when each snapshot came
-  // in: only the engines reporting in that snapshot enter it, and a point once
-  // charted never changes when an engine later leaves or falls silent.
-  const decode = useMetricSeries(engineSeries('tps', ALL_ENGINES_KEY), panel.window)
   const size = usePanelSize()
   const engines = snapshot?.engines ?? []
   const running = engines.filter(({ status }) => status.type === 'Running').length
@@ -80,36 +79,65 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
 
   const rows: Row[] = engines.map((engine) => ({ engine, figures: figuresOf(engine) }))
   // What they do between them, first, so it is in view however many there are.
-  if (engines.length > 1) rows.unshift({ engine: null, figures: aggregateEngines(engines) })
+  const together = aggregateEngines(engines)
+  if (engines.length > 1) rows.unshift({ engine: null, figures: together })
 
-  const { height } = bodyBox(size, 'none')
+  const { width, height } = bodyBox(size, 'none')
+  const narrow = size.width > 0 && size.width < NARROW_PX
   const listed = TABLE_HEAD_PX + rows.length * TABLE_ROW_PX[panelDensity(size)]
-  const charted = height === 0 || height - listed >= CHART_MIN_PX
+  const room = height - listed - CAPTION_PX
+  const charted = height === 0 || (!narrow && room >= CHART_MIN_PX)
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5">
+    <div className="flex h-full min-h-0 flex-col">
       <div className={charted ? 'shrink-0' : 'min-h-0 flex-1'}>
         <PanelTable
           label="Engines"
-          columns={COLUMNS}
+          columns={narrow ? NARROW_COLUMNS : COLUMNS}
           rows={rows}
           rowKey={({ engine }) => (engine ? engineKey(engine) : ALL_ENGINES_KEY)}
           rowTitle={({ engine }) => (engine ? engineDescription(engine) : undefined)}
-          rowNote={rowNote}
+          rowNote={narrow ? undefined : rowNote}
         />
       </div>
       {charted && (
-        <div className="min-h-0 flex-1">
-          <TimeSeriesChart
+        <>
+          <p className="flex items-end pb-1 text-xs text-ink-2" style={{ height: CAPTION_PX }}>
+            Decode throughput, all engines
+          </p>
+          <TrendPlot
+            form="area"
+            readings={[decodeOf(together)]}
             window={panel.window}
-            data={decode}
-            unit="tok/s"
-            seriesLabel="All engines"
+            size={{ width, height: Math.max(0, room) }}
+            whole={null}
+            label={`Decode throughput of all engines, last ${parseInt(panel.window)} minutes`}
           />
-        </div>
+        </>
       )}
     </div>
   )
+}
+
+/** Decode throughput as the store summed it when each snapshot came in: only the
+ *  engines reporting in that snapshot enter it, and a point once charted never
+ *  changes when an engine later leaves or falls silent. */
+function decodeOf({ tokens_per_sec }: Figures): SeriesReading {
+  return {
+    id: 'decode',
+    label: 'Decode',
+    unit: 'tokens-per-sec',
+    now: tokens_per_sec === null ? { state: 'pending' } : { state: 'value', value: tokens_per_sec },
+    max: null,
+    history: engineSeries('tps', ALL_ENGINES_KEY),
+    charted: true,
+    limits: null,
+    targets: [],
+    detail: null,
+    headline: false,
+    part: false,
+    slot: 0,
+  }
 }
 
 const COLUMNS: Column<Row>[] = [
@@ -127,6 +155,33 @@ const COLUMNS: Column<Row>[] = [
       },
     }),
   ),
+]
+
+/** One column in a panel too narrow for two: a name cut to a letter names
+ *  nothing, so it takes as many lines as it needs and the value goes under it. */
+const NARROW_COLUMNS: Column<Row>[] = [
+  {
+    head: 'Engine and decode tok/s',
+    fill: true,
+    cell: (row) => {
+      const note = rowNote(row)
+      const decode = row.figures.tokens_per_sec
+      return (
+        <div className="py-1 text-xs wrap-anywhere whitespace-normal">
+          <p className="line-clamp-3 text-ink-2">
+            {row.engine ? (engineModelLabel(row.engine) ?? engineDescription(row.engine)) : 'All'}
+          </p>
+          {note ? (
+            <p>{note}</p>
+          ) : decode === null ? (
+            <NotReported />
+          ) : (
+            <b className="text-sm">{formatReading(decode, 'tokens-per-sec').value}</b>
+          )}
+        </div>
+      )
+    },
+  },
 ]
 
 /** The model first, because that is what an operator thinks in. */

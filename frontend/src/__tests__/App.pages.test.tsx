@@ -128,12 +128,12 @@ describe('the page tabs', () => {
 
   it('switches page in one click, without reloading the document', async () => {
     await openPage(serveConfiguration({ document: twoPages() }))
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
 
     await userEvent.click(within(tabs()).getByRole('link', { name: 'Wall Display' }))
 
     expect(screen.getByRole('region', { name: 'Memory' })).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'CPU' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'CPU utilization' })).not.toBeInTheDocument()
   })
 
   it('puts the page it switched to in the address bar, so a reload stays there', async () => {
@@ -161,7 +161,7 @@ describe('the page tabs', () => {
     await userEvent.click(within(tabs()).getByRole('link', { name: 'Wall Display' }))
 
     act(() => window.history.back())
-    await waitFor(() => expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument())
   })
 
   it('marks the first page as the one being viewed at the root', async () => {
@@ -210,7 +210,7 @@ describe('the root', () => {
     await openPage(serveConfiguration({ document: twoPages() }), '/pages/watch')
 
     expect(currentTab()).toHaveTextContent('Watch')
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
   })
 
   it('stores nothing for a browser that has only been at the root, so it follows the first page', async () => {
@@ -238,19 +238,19 @@ describe('adding a page', () => {
   /** Every panel title of the Standard layout, in its reading order. */
   const standardTitles = [
     'Engine',
-    'Prefill Throughput',
-    'Decode Throughput',
+    'Prefill throughput',
+    'Decode throughput',
     'Latency',
-    'SLO Goodput',
+    'SLO goodput',
     'Requests',
     'Cache',
-    'Speculative Decoding',
-    'GPU Utilization',
-    'GPU Temp',
-    'GPU Power',
-    'GPU Clock',
-    'CPU',
-    'CPU Cores',
+    'Speculative decoding',
+    'GPU utilization',
+    'GPU temperature',
+    'GPU power',
+    'GPU clock',
+    'CPU utilization',
+    'CPU cores',
     'Memory',
     'Disk I/O',
     'Network',
@@ -384,7 +384,7 @@ describe('adding a page', () => {
     await openPage(fetchMock, '/pages/legacy')
 
     expect(tabNames()).toEqual(['Legacy'])
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
   })
 
   it('survives a reload, which is the only reason to store it at all', async () => {
@@ -397,7 +397,7 @@ describe('adding a page', () => {
 
     await reload(fetchMock, '/pages/standard')
     expect(tabNames()).toEqual(['Watch', 'Wall Display', 'Standard'])
-    expect(screen.getByRole('region', { name: 'CPU Cores' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU cores' })).toBeInTheDocument()
   })
 
   it('stays open, with the name, when the server refuses the write', async () => {
@@ -440,7 +440,7 @@ describe('renaming a page', () => {
     await renameTo('Training View')
 
     await waitFor(() => expect(tabNames()).toEqual(['Training View', 'Wall Display']))
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
     expect(savedPages(fetchMock)[0]).toMatchObject({ id: 'watch', name: 'Training View' })
     // The write landed, so the popover's job is done.
     expect(screen.queryByRole('dialog', { name: 'Page configuration' })).not.toBeInTheDocument()
@@ -459,7 +459,7 @@ describe('renaming a page', () => {
     expect(window.location.pathname).toBe('/pages/watch/training-view')
     // …and the kiosk's stale URL still lands on the same page.
     await reload(fetchMock, '/pages/watch/watch')
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
     expect(within(tabs()).getByRole('link', { current: 'page' })).toHaveTextContent('Training View')
   })
 
@@ -605,7 +605,7 @@ describe('moving a page', () => {
 
     expect(window.location.pathname).toBe('/pages/watch')
     expect(within(tabs()).getByRole('link', { current: 'page' })).toHaveTextContent('Watch')
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
     expect(within(config()).getByRole('status')).toHaveTextContent('Tab 2 of 3.')
 
     await userEvent.click(moveRight())
@@ -704,7 +704,7 @@ describe('resetting the dashboard', () => {
     expect(configurationResets(fetchMock)).toBe(1)
     expect(tabNames()).toEqual(['Overview'])
     // The preset, not an empty dashboard: a reset is a working dashboard back.
-    expect(screen.getByRole('region', { name: 'GPU Utilization' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'GPU utilization' })).toBeInTheDocument()
 
     // And it is a reset, not a write: the server is holding nothing again.
     await reload(fetchMock, '/pages/overview')

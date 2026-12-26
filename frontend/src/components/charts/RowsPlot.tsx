@@ -1,11 +1,9 @@
 import { useId } from 'react'
-import { reservedWidth } from '@/components/grid/forms/figure'
 import { Value } from '@/components/grid/forms/Value'
 import type { TrendForm } from '@/lib/dashboard/forms'
-import { NOT_REPORTED } from '@/lib/format'
 import { clockTicks } from './clock'
 import { textWidth } from './labels'
-import { INLINE_FIGURE_PX, rowsLayout, type RowNeeds } from './layout'
+import { PLATE_LEAD_PX, VALUE_UNIT_SHARE, rowNeeds, rowsLayout } from './layout'
 import { highest } from './line'
 import { ClockMarks } from './marks'
 import { acrossOf } from './paths'
@@ -14,24 +12,6 @@ import { scaleOf } from './scale'
 import { SeriesPlot, type Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
 import { useExcursion } from './useExcursion'
-
-const VALUE_UNIT_SHARE = 0.5
-const NAME_GAP_PX = 8
-
-/** What the names and the values need beside the plots, whatever the values
- *  grow to. */
-function rowNeeds(rows: readonly Plotted[]): RowNeeds {
-  const value = ({ reading }: Plotted, size: number) =>
-    reading.now.state === 'not-reported'
-      ? textWidth(NOT_REPORTED)
-      : reservedWidth(reading, size, VALUE_UNIT_SHARE)
-  const name = ({ reading }: Plotted) => textWidth(reading.label)
-  return {
-    count: rows.length,
-    inline: Math.max(...rows.map((row) => name(row) + NAME_GAP_PX + value(row, INLINE_FIGURE_PX))),
-    value: (size) => Math.max(...rows.map((row) => value(row, size))),
-  }
-}
 
 /** Small multiples: a row for each series, with its name, its value and a scale
  *  of its own, all on one clock. */
@@ -45,13 +25,14 @@ export function RowsPlot({
   const clip = useId()
   const { domain } = span
   const scales = rows.map(({ reading, data }) => {
-    const { top, ticks } = scaleOf(highest(data, domain[0])?.value ?? 0, reading)
+    const { top, ticks } = scaleOf(highest(data, domain[0])?.value ?? 0, reading, [reading.now])
     // A row has room for the two ends of its scale, or for its limits.
     return { top, ticks: reading.limits ? ticks : ticks.filter(({ value }) => value !== top / 2) }
   })
+  const needs = rowNeeds(rows.map(({ reading }) => reading))
   const layout = rowsLayout(
     size,
-    rowNeeds(rows),
+    needs,
     Math.max(...scales.flatMap(({ ticks }) => ticks.map((tick) => textWidth(tick.label)))),
   )
   const { rowHeight, plot, names, numbers, under, figure } = layout
@@ -72,7 +53,9 @@ export function RowsPlot({
             style={{ width: names }}
           >
             <p className="truncate text-xs/[15px] text-ink-2">{reading.label}</p>
-            <RowValue plotted={{ reading, data }} size={figure} />
+            <div style={{ marginTop: under && needs.plated ? PLATE_LEAD_PX : 0 }}>
+              <RowValue plotted={{ reading, data }} size={figure} />
+            </div>
           </div>
         </div>
       ))}
@@ -83,6 +66,7 @@ export function RowsPlot({
         plot={whole}
         crisp={form === 'columns'}
         readers={rows.map((row, i) => ({
+          name: row.reading.label,
           top: i * rowHeight + plot.top,
           height: plot.height,
           data: row.data,

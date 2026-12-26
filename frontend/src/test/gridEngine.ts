@@ -41,7 +41,7 @@ export function panelGeometry(container: HTMLElement): Map<string, PanelGeometry
 }
 
 /** Desktop reading order: by row, then by column, of the authored geometry. */
-export function readingOrder(content: DashboardPage): string[] {
+function readingOrder(content: DashboardPage): string[] {
   return [...content.panels]
     .sort((a, b) => a.geometry.y - b.geometry.y || a.geometry.x - b.geometry.x)
     .map((panel) => panel.id)

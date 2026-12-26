@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react'
 import { EditModeBar, type Refusal } from '@/components/grid/EditModeBar'
 import { PageConfig } from '@/components/grid/PageConfig'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
+import type { EngineRotation } from '@/hooks/useEngineRotation'
 import type { DashboardPage } from '@/lib/dashboard/schema'
 import '@/index.css'
 import '@/focus.css'
@@ -29,6 +30,14 @@ afterAll(async () => {
 const PAGE: DashboardPage = { id: 'overview', name: 'Overview', panels: [] }
 
 const done = async () => true
+
+const NO_ROTATION: EngineRotation = {
+  setting: null,
+  choose: () => {},
+  available: false,
+  running: false,
+  stepKey: '',
+}
 
 function Bar({
   editing = false,
@@ -73,6 +82,7 @@ function Bar({
               }}
             />
           }
+          rotation={NO_ROTATION}
           paletteOpen={false}
           onBegin={() => {}}
           onAdd={() => {}}

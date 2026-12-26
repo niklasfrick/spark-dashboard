@@ -9,13 +9,15 @@ interactions (panel fronts showing values, backs showing charts).
 one-pager: every metric and its trend visible simultaneously, with the layout
 itself adapting to available space rather than asking the operator to
 interact. The codebase still encodes this intent — a panel measures its own
-box and drops to a compact value-only rendering when there is no room to chart
-in (`components/grid/panels/mode.ts`), rather than hiding the chart behind a
-gesture. A flip interaction inverts that model: chart data becomes invisible
-until each panel is individually tapped, and only one face can be seen at a
-time. This was not rejected on paper — the full implementation (PR #46) was
-built, brought up on the DGX Spark against live engines, and evaluated in the
-browser before the maintainer decided against the interaction.
+box and drops to a denser form, down to the values alone, when there is no room
+to chart in (`frontend/src/components/grid/panels/mode.ts`), rather than hiding
+the chart behind a gesture. A chart type the operator chose follows the same
+rule: the panel shows it or a denser one, and the settings say so. A flip
+interaction inverts that model: chart data becomes invisible until each panel
+is individually tapped, and only one face can be seen at a time. This was not
+rejected on paper — the full implementation (PR #46) was built, brought up on
+the DGX Spark against live engines, and evaluated in the browser before the
+maintainer decided against the interaction.
 
 **What changed in 2026-09: the layout is no longer fixed.** This record used
 to reject piecemeal layout and mobile patches on the grounds that a rework was

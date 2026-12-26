@@ -21,6 +21,6 @@ export function useExcursion(
   const value = now.state === 'value' ? now.value : null
   const state = lost || !limits || value === null ? null : limitState(data, limits, value)
   // A critical state is younger than the excursion it is the worst of.
-  const warning = state && { ...limits!, critical: limits!.below ? -Infinity : Infinity }
+  const warning = state && { ...limits!, critical: Infinity }
   return { value, state, since: warning && (limitState(data, warning)?.since ?? null) }
 }

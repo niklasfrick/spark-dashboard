@@ -194,7 +194,7 @@ Not reported: batch size (no tokens-per-step counter), preemptions and swapped r
 | chat, responses, messages | yes | yes | yes |
 | raw completions | yes | yes | no |
 
-The dashboard does not fill the gap from `requests[]`: that list holds the newest 12 requests, rounds durations to 0.1 s, and times TTFT without the queue. The Latency and SLO Goodput panels say how many requests their figures cover instead ("5 of 7 timed").
+The dashboard does not fill the gap from `requests[]`: that list holds the newest 12 requests, rounds durations to 0.1 s, and times TTFT without the queue. The Latency and SLO goodput panels say how many requests their figures cover instead ("5 of 7 timed").
 
 ## Fixtures
 

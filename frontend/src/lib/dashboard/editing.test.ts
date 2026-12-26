@@ -382,15 +382,23 @@ describe('a panel’s chart type and series', () => {
 
   it('changes that panel and no other', () => {
     const drawn = setPanelForm(panels, 'a', 'gauge')
-    const narrowed = setPanelSeries(drawn, 'a', ['used'])
+    const narrowed = setPanelSeries(drawn, 'a', ['used', 'free'])
 
-    expect(narrowed[0]).toEqual({ ...panels[0], form: 'gauge', series: ['used'] })
+    expect(narrowed[0]).toEqual({ ...panels[0], form: 'gauge', series: ['used', 'free'] })
     expect(narrowed[1]).toBe(panels[1])
   })
 
   it('keeps the series and the window when the form changes', () => {
     const [chosen] = setPanelSeries(setPanelWindow(panels, 'a', '15m'), 'a', ['gpu'])
     expect(setPanelForm([chosen], 'a', 'figure')[0]).toEqual({ ...chosen, form: 'figure' })
+  })
+
+  it('forgets a selection the new form makes by itself', () => {
+    const every = ['used', 'gpu', 'cpu', 'cache', 'free']
+    const lines = setPanelSeries(setPanelForm(panels, 'a', 'line'), 'a', every)
+    expect(lines[0].series).toEqual(every)
+    expect(setPanelForm(lines, 'a', 'columns')[0].series).toEqual(every)
+    expect(setPanelForm(lines, 'a', 'stacked')[0]).not.toHaveProperty('series')
   })
 
   it('goes back to automatic by dropping the form', () => {
@@ -403,7 +411,7 @@ describe('a panel’s chart type and series', () => {
 
     const every = ['used', 'gpu', 'cpu', 'cache', 'free']
     expect(setPanelSeries(panels, 'a', every)[0]).not.toHaveProperty('series')
-    expect(setPanelSeries(setPanelSeries(panels, 'a', ['gpu']), 'a', undefined)[0]).toEqual(panels[0])
+    expect(setPanelSeries(setPanelSeries(panels, 'a', ['gpu']), 'a', every)[0]).toEqual(panels[0])
   })
 })
 
@@ -484,6 +492,6 @@ describe('whether a session holds unsaved changes', () => {
     const narrowed = setPanelSeries(stored, 'a', ['cpu', 'gpu'])
     expect(sessionIsDirty(stored, narrowed)).toBe(true)
     expect(sessionIsDirty(narrowed, setPanelSeries(narrowed, 'a', ['gpu', 'cpu']))).toBe(false)
-    expect(sessionIsDirty(stored, setPanelSeries(narrowed, 'a', undefined))).toBe(false)
+    expect(sessionIsDirty(stored, setPanelSeries(narrowed, 'a', ['used', 'gpu', 'cpu', 'cache', 'free']))).toBe(false)
   })
 })

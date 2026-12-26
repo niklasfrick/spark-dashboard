@@ -13,6 +13,7 @@ import {
   offeredForms,
   panelUsesWindow,
   selectableSeries,
+  shownSeries,
   type PanelForm,
 } from '@/lib/dashboard/forms'
 import { defaultPanelTitle, panelBindingKind } from '@/lib/dashboard/panels'
@@ -39,7 +40,7 @@ export interface PanelEdits {
 interface PanelSettingsProps extends PanelEdits {
   panel: DashboardPanel
   /** What the panel says it draws just now. Null while it draws nothing. */
-  drawn: Pick<PanelHeader, 'form' | 'insteadOf' | 'lacks'> | null
+  drawn: Pick<PanelHeader, 'form' | 'insteadOf' | 'lacks' | 'crowd'> | null
   onClose: () => void
 }
 
@@ -53,7 +54,7 @@ interface PanelSettingsProps extends PanelEdits {
  * (`GridPanel` places it). The title field takes focus, as the first of the
  * controls, except on a phone, whose keyboard would cover the panel.
  *
- * Removal is offered here as well as by the X on the frame, and either way the
+ * Removal is offered here as well as by the bin on the frame, and either way the
  * edit bar can put the last removed panel back.
  *
  * Only the controls that mean something for this panel are shown: a host-wide
@@ -181,7 +182,8 @@ function ChartType({
   )
 }
 
-/** Which chart type Auto is, or why the panel shows another than the chosen one. */
+/** Which chart type Auto is, or why the panel shows another than the chosen one,
+ *  and what would bring that back. */
 function formNote(
   chosen: PanelForm | undefined,
   auto: PanelForm,
@@ -189,11 +191,12 @@ function formNote(
 ): string {
   if (!chosen) return `Auto shows ${NOUN[drawn?.form ?? auto]} here.`
   if (!drawn?.form || !drawn.insteadOf) return `Auto would show ${NOUN[auto]}.`
-  const why =
-    drawn.lacks === 'room'
-      ? `Too small for ${NOUN[chosen]} here.`
-      : `No ${NEEDS[chosen]} here for ${NOUN[chosen]}.`
-  return `${why} Showing ${NOUN[drawn.form]}.`
+  if (drawn.crowd) {
+    return `Too small for ${NOUN[chosen]} with ${drawn.crowd} series. Show one series or enlarge the panel.`
+  }
+  return drawn.lacks === 'room'
+    ? `Too small for ${NOUN[chosen]}. Enlarge the panel.`
+    : `No ${NEEDS[chosen]} here for ${NOUN[chosen]}. Showing ${NOUN[drawn.form]}.`
 }
 
 const NOUN: Record<PanelForm, string> = {
@@ -233,7 +236,7 @@ function ShownSeries({
 }) {
   const all = selectableSeries(panel.type)
   if (all.length === 0) return null
-  const shown = all.map(({ id }) => id).filter((id) => panel.series?.includes(id) ?? true)
+  const shown = shownSeries(panel)
   const marks = seriesMarks(panel, shown)
 
   return (
@@ -284,11 +287,12 @@ function seriesMarks(
     ({ id }) => shown.includes(id) && formDraws(drawnAs, type, id),
   )
   if (drawnAs === 'stacked') {
-    const parts = drawn.filter(({ headline }) => !headline)
+    const sum = description.parts?.of
+    const parts = drawn.filter(({ id }) => id !== sum)
     return new Map(
       drawn.map((series) => [
         series.id,
-        series.headline
+        series.id === sum
           ? { index: 0, kind: 'line' }
           : { index: parts.indexOf(series), kind: 'part' },
       ]),

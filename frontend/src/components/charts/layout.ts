@@ -1,6 +1,10 @@
 /** What a trend keeps in the box it has: its gutters, and which words fit. */
 
+import { reservedWidth } from '@/components/grid/forms/figure'
 import type { ElementSize } from '@/hooks/useElementSize'
+import type { SeriesReading } from '@/lib/dashboard/readings'
+import { NOT_REPORTED } from '@/lib/format'
+import { textWidth } from './labels'
 
 /** Room for the pointer and its distance to a number beside it. */
 export const TICK_OFFSET_PX = 15
@@ -16,10 +20,13 @@ export interface PlotBox {
   height: number
 }
 
+/** The least a plot can be and still show a shape. */
+export const PLOT_MIN = { width: 60, height: 24 }
+
 /** Under this the plot has no words at all. */
 const isBare = ({ width, height }: ElementSize) => width < 180 || height < 64
 
-export interface PlotLayout {
+interface PlotLayout {
   plot: PlotBox
   /** Room for the scale's numbers. */
   numbers: boolean
@@ -62,7 +69,7 @@ export function overlayLayout(size: ElementSize, scale: number, names: number): 
   }
 }
 
-export interface RowsLayout {
+interface RowsLayout {
   /** The room each row has, rule and padding included. */
   rowHeight: number
   /** The width of the column the names and values stand in. */
@@ -81,39 +88,76 @@ const ROW_PADDING_PX = 5
 /** A row's name, and what its value takes against its own size. */
 const NAME_LINE_PX = 15
 const FIGURE_LINE = 1.15
+/** From a name to the value under it, where that can get a plate: the plate
+ *  reaches 3 px over the digits, and keeps 4 px from the words, which
+ *  overhang their line. */
+export const PLATE_LEAD_PX = 8
 /** A value beside its name instead of under it. */
-export const INLINE_FIGURE_PX = 14
-/** Of the box, what the names and values may take. */
+const INLINE_FIGURE_PX = 14
+/** Of the box, what the names and values take at most where a smaller value
+ *  still fits. */
 const NAMES_SHARE = 0.45
+export const VALUE_UNIT_SHARE = 0.5
+const NAME_GAP_PX = 8
+/** The sides of a value's plate. */
+const PLATE_PX = 14
 
 /** What the names and values of all rows need, in px: `value` the widest
  *  value at a size, `inline` the widest name and value beside each other. */
-export interface RowNeeds {
+interface RowNeeds {
   count: number
   inline: number
   value: (size: number) => number
+  /** A value can stand on the plate of a state. */
+  plated: boolean
 }
 
-/** Small multiples: one row per series, all on the clock below them. */
+/** The same of these readings, whatever their values grow to. */
+export function rowNeeds(readings: readonly SeriesReading[]): RowNeeds {
+  const value = (reading: SeriesReading, size: number) =>
+    reading.now.state === 'not-reported'
+      ? textWidth(NOT_REPORTED)
+      : reservedWidth(reading, size, VALUE_UNIT_SHARE) + (reading.limits ? PLATE_PX : 0)
+  return {
+    count: readings.length,
+    inline: Math.max(
+      ...readings.map(
+        (one) => textWidth(one.label) + NAME_GAP_PX + value(one, INLINE_FIGURE_PX),
+      ),
+    ),
+    value: (size) => Math.max(...readings.map((one) => value(one, size))),
+    plated: readings.some(({ limits }) => limits !== null),
+  }
+}
+
+/** Small multiples: one row per series, all on the clock below them. A name is
+ *  never cut for the plot: its numbers go first, and then `mode.ts` picks a
+ *  denser form. */
 export function rowsLayout(size: ElementSize, rows: RowNeeds, scale: number): RowsLayout {
   const rowHeight = Math.floor((size.height - CLOCK_PX) / rows.count)
   const height = rowHeight - 2 * ROW_PADDING_PX
   const column = size.width >= 300 ? 104 : 84
-  const numbers = height >= 26
-  const figure = [35, 26, 20, 16].find(
-    (step) => NAME_LINE_PX + step * FIGURE_LINE <= rowHeight - 4 && rows.value(step) <= column,
+  const name = NAME_LINE_PX + (rows.plated ? PLATE_LEAD_PX : 0)
+  const under = (step: number) => name + step * FIGURE_LINE <= rowHeight - 4
+  // The least figure under a name still leaves the plot more room than one
+  // beside it does.
+  const figure =
+    [35, 26, 20, 16].find((step) => under(step) && rows.value(step) <= column) ??
+    [16].find((step) => under(step) && rows.value(step) <= size.width * NAMES_SHARE) ??
+    [INLINE_FIGURE_PX].find(under)
+  const names = Math.ceil(
+    Math.max(column, figure === undefined ? rows.inline : rows.value(figure)),
   )
-  const names =
-    figure !== undefined
-      ? column
-      : Math.round(Math.min(Math.max(column, rows.inline), size.width * NAMES_SHARE))
+  const left = names + 10
+  const numbered = size.width - (TICK_OFFSET_PX + scale + TICK_END_PX)
+  const numbers = height >= 26 && numbered - left >= PLOT_MIN.width
   return {
     rowHeight,
     names,
     plot: {
       top: ROW_PADDING_PX,
-      left: names + 10,
-      right: Math.round(size.width - (numbers ? TICK_OFFSET_PX + scale + TICK_END_PX : POINTER_PX)),
+      left,
+      right: Math.round(numbers ? numbered : size.width - POINTER_PX),
       height,
     },
     numbers,
@@ -122,7 +166,7 @@ export function rowsLayout(size: ElementSize, rows: RowNeeds, scale: number): Ro
   }
 }
 
-export interface HeatLayout {
+interface HeatLayout {
   plot: PlotBox
   rowHeight: number
   /** Every how many rows one is numbered. Zero for none. */

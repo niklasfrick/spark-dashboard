@@ -62,7 +62,7 @@ describe('the grid page route', () => {
     render(<App />)
     await configurationSettles(fetchMock)
 
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Memory' })).toBeInTheDocument()
   })
 
@@ -91,9 +91,9 @@ describe('the grid page route', () => {
 
     // Every panel the preset places is implemented (#80/#81), so the page
     // renders in full rather than around placeholders.
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Memory' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'GPU Utilization' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'GPU utilization' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Latency' })).toBeInTheDocument()
     expect(screen.queryByText('This panel is not available yet.')).not.toBeInTheDocument()
   })
@@ -122,7 +122,7 @@ describe('the grid page route', () => {
       within(unknown).getByText(/cannot render a “quantum-flux” panel/),
     ).toBeInTheDocument()
     // …and its neighbors on both sides still rendered — the page did not break.
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Memory' })).toBeInTheDocument()
   })
 
@@ -139,7 +139,7 @@ describe('the grid page route', () => {
     await configurationSettles(fetchMock)
 
     const regions = screen.getAllByRole('region')
-    expect(regions.map((region) => region.getAttribute('aria-label'))).toEqual(['CPU', 'Memory'])
+    expect(regions.map((region) => region.getAttribute('aria-label'))).toEqual(['CPU utilization', 'Memory'])
   })
 
   it('uses the operator’s panel title when one was saved', async () => {
@@ -182,7 +182,7 @@ describe('the grid page route', () => {
       /saved dashboard configuration could not be read/i,
     )
     // The preset took over, so its page renders under the banner.
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
   })
 
   it('serves the first page at the root, so an operator needs no URL to start', async () => {
@@ -200,7 +200,7 @@ describe('the grid page route', () => {
     render(<App />)
     await configurationSettles(fetchMock)
 
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Memory' })).not.toBeInTheDocument()
     // The root follows the page list rather than redirecting into it: an
     // operator who bookmarked “this dashboard” did not bookmark whichever page
@@ -217,9 +217,9 @@ describe('the grid page route', () => {
     render(<App />)
     await configurationSettles(fetchMock)
 
-    expect(screen.getByRole('region', { name: 'GPU Utilization' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Decode Throughput' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'CPU' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'GPU utilization' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Decode throughput' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'CPU utilization' })).toBeInTheDocument()
     expect(screen.queryByText('This panel is not available yet.')).not.toBeInTheDocument()
   })
 
@@ -235,6 +235,6 @@ describe('the grid page route', () => {
     render(<App />)
     await configurationSettles(fetchMock)
 
-    expect(screen.getByRole('region', { name: 'GPU Utilization' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'GPU utilization' })).toBeInTheDocument()
   })
 })

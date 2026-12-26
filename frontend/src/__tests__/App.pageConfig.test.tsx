@@ -123,7 +123,7 @@ async function openPage(fetchMock: FetchMock) {
 const pageConfigButton = () => screen.getByRole('button', { name: 'Page config' })
 const configuration = () => screen.getByRole('dialog', { name: 'Page configuration' })
 const modelShown = () => within(configuration()).getByRole('group', { name: 'Model shown' })
-const followPanel = () => screen.getByRole('region', { name: 'Decode Throughput' })
+const followPanel = () => screen.getByRole('region', { name: 'Decode throughput' })
 const pinnedPanel = () => screen.getByRole('region', { name: 'Pinned to Alpha' })
 
 beforeEach(() => {
@@ -191,11 +191,10 @@ describe('the page configuration control', () => {
     // The following panel shows the sum under the aggregate's own name — and
     // the pinned panel stays on the engine its label promises.
     expect(within(followPanel()).getByText('760.0')).toBeInTheDocument()
-    expect(within(followPanel()).getByText('All models')).toBeInTheDocument()
-    expect(within(followPanel()).getByText('2 of 2 serving')).toBeInTheDocument()
+    expect(within(followPanel()).getByText('All models, 2 of 2 serving')).toBeInTheDocument()
     // Two vLLM engines report every group, so the figures cover both — and the
     // panel reads exactly as it did before engines declared their groups.
-    expect(within(followPanel()).queryByText(/of \d+ engines/)).not.toBeInTheDocument()
+    expect(within(followPanel()).queryByText(/reporting/)).not.toBeInTheDocument()
     expect(within(pinnedPanel()).getByText('120.0')).toBeInTheDocument()
   })
 

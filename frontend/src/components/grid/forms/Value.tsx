@@ -13,6 +13,9 @@ interface ValueProps {
   /** The state its plate shows. Null in range, and on a header that is a plate
    *  itself. */
   level?: LimitState['level'] | null
+  /** The room of the widest unit in a column of values, in px, so that their
+   *  digits line up. */
+  unitWidth?: number
   /** The unit is left to a screen reader, where the box has no room for it. */
   unitless?: boolean
   /** The unit under the number instead of after it, as inside a gauge. */
@@ -30,6 +33,7 @@ export function Value({
   size,
   unitShare = 0.36,
   level = null,
+  unitWidth = 0,
   unitless = false,
   stacked = false,
   inherit = false,
@@ -48,7 +52,13 @@ export function Value({
         stacked ? 'flex-col items-center gap-0.5' : 'w-fit items-baseline gap-[5px]',
         level === 'warning' && `bg-warn text-on-warn ${WARN_EDGE}`,
         level === 'critical' && 'bg-crit text-on-crit',
-        level && (stacked ? 'px-2 pt-1.5 pb-[5px]' : '-my-[3px] px-[7px] py-[3px]'),
+        level &&
+          (stacked
+            ? 'px-2 pt-1.5 pb-[5px]'
+            : size < 20
+              ? // Its row in a table is no higher than this.
+                '-my-[2px] px-[7px] py-[2px]'
+              : '-my-[3px] px-[7px] py-[3px]'),
       )}
     >
       <b
@@ -57,10 +67,17 @@ export function Value({
       >
         {value}
       </b>
-      {unit && (
+      {(unit || unitWidth > 0) && (
         <span
-          className={unitless ? 'sr-only' : level || inherit ? undefined : 'text-ink-2'}
-          style={{ ...shift, fontSize: Math.max(12, Math.round(size * unitShare)) }}
+          className={cn(
+            unitless ? 'sr-only' : 'text-left',
+            !level && !inherit && 'text-ink-2',
+          )}
+          style={{
+            ...shift,
+            fontSize: Math.max(12, Math.round(size * unitShare)),
+            minWidth: unitWidth || undefined,
+          }}
         >
           {unit}
         </span>

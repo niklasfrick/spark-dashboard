@@ -53,15 +53,6 @@ describe('scaleOf', () => {
     ])
   })
 
-  it('puts the lower limit first when the limits lie below the value', () => {
-    const { ticks } = scaleOf(99, {
-      unit: 'percent',
-      max: 100,
-      limits: { warning: 70, critical: 40, below: true },
-    })
-    expect(ticks.map(({ limit }) => limit)).toEqual([undefined, 'critical', 'warning'])
-  })
-
   it('reaches a limit no reading has come near', () => {
     expect(scaleOf(3, { unit: 'count', max: null, limits: { warning: 20, critical: 40 } }).top)
       .toBeGreaterThan(40)
@@ -73,6 +64,19 @@ describe('scaleOf', () => {
     expect(ticks.map(({ label }) => label)).toEqual(['0', '150', '300 MB/s'])
     expect(labels(4450, { ...plain, unit: 'ms' })).toEqual(['0', '2.5', '5 s'])
     expect(labels(438, { ...plain, unit: 'ms' })).toEqual(['0', '250', '500'])
+  })
+
+  it('names the unit at every limit while the value is written in another', () => {
+    const GIB = 1024 ** 3
+    const pool = {
+      unit: 'bytes',
+      max: 128 * GIB,
+      limits: { warning: 102.4 * GIB, critical: 121.6 * GIB },
+    } as const
+    const at = (value: number) => [{ state: 'value', value } as const]
+    expect(labels(0, pool, at(900 * MIB))).toEqual(['0', '102 GB', '122 GB'])
+    expect(labels(0, pool, at(61 * GIB))).toEqual(['0', '102', '122'])
+    expect(labels(0, { ...pool, limits: null }, at(900 * MIB))).toEqual(['0', '64', '128 GB'])
   })
 
   it('leaves the unit out where the full scale fixes it', () => {

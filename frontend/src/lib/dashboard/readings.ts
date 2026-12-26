@@ -63,8 +63,10 @@ export interface SeriesReading {
   charted: boolean
   /** What the value is judged by, in its own unit. Null when nothing does. */
   limits: Limits | null
+  /** What a retained value is meant to reach, lowest first. */
+  targets: readonly number[]
   detail: string | null
-  /** Gives a stack its header value and its limits. */
+  /** The sum of the parts: it gives a stack its header value and its limits. */
   headline: boolean
   /** One of the description's additive parts. */
   part: boolean
@@ -80,14 +82,15 @@ export type Described =
   | { description: EngineDescription; subject: EngineSubject }
 
 /**
- * The shown series, read off the target. `selection` is the panel's `series`.
+ * The shown series, read off the target. `selection` is the panel's own
+ * (`shownSeries`).
  *
  * A series that is quiet at zero is left out of a panel that has others to
  * show. On its own it stays, since an empty panel would say nothing at all.
  */
 export function resolveReadings(
   described: Described,
-  selection: readonly string[] | undefined,
+  selection: readonly string[],
 ): SeriesReading[] {
   if (readsFrom(described, 'host') && described.description.family) {
     return familyReadings(described.description.family, described.subject)
@@ -101,12 +104,12 @@ export function resolveReadings(
       label: traits.label,
       unit: traits.unit,
       charted: hasHistory(traits),
-      headline: traits.headline ?? false,
+      headline: traits.id === parts?.of,
       part: parts?.series.includes(traits.id) ?? false,
       slot,
       ...measured[slot],
     }))
-    .filter(({ id }) => !selection || selection.includes(id))
+    .filter(({ id }) => selection.includes(id))
   const loud = shown.filter(({ slot, now }) => !series[slot].quietAtZero || !isQuiet(now))
 
   return loud.length > 0 ? loud : shown
@@ -164,7 +167,7 @@ export function overlaid(
 }
 
 /** What a target says about one series, over what its description declares. */
-interface Measured extends Pick<SeriesReading, 'now' | 'max' | 'limits' | 'history' | 'detail'> {
+interface Measured extends Pick<SeriesReading, 'now' | 'max' | 'limits' | 'targets' | 'history' | 'detail'> {
   /** In place of the declared label, when the value changes what it says. */
   label?: string
 }
@@ -197,6 +200,7 @@ function measureHardware<S, H extends string>(
     now: value === null ? NOT_REPORTED : { state: 'value', value },
     max: fullScale(typeof series.max === 'function' ? series.max(subject) : series.max),
     limits: (typeof series.limits === 'function' ? series.limits(subject) : series.limits) ?? null,
+    targets: [],
     history: value === null || !series.history ? null : historyKey(series.history),
     detail: series.detail?.(subject) ?? null,
   }
@@ -207,6 +211,7 @@ function measureEngine(series: EngineSeries, subject: EngineSubject): Measured {
   return {
     max: fullScale(typeof max === 'string' ? subject.metric(max) : max),
     limits: series.limits ?? null,
+    targets: series.targets ?? [],
     detail: series.detail?.(subject) ?? null,
     ...measureSource(series, subject),
   }
@@ -226,13 +231,25 @@ function measureSource(
 
   if ('latency' in source) {
     const { latency } = source
-    const shown = shownLatencyStatistic(statistic, reportedLatencyStatistics(latency, reports))
-    if (shown === null) return { now: NOT_REPORTED, history: null }
+    const reported = reportedLatencyStatistics(latency, reports)
+    const shown = shownLatencyStatistic(statistic, reported)
+    const statisticShown = shown ?? statistic
+    const named = `${label} ${statisticShown === 'avg' ? 'mean' : statisticShown}`
+    if (shown === null) {
+      // An engine with other statistics of this latency lacks only this one.
+      const others = Object.values(reported).some(Boolean)
+      return {
+        label: statistic === 'avg' && !others ? label : named,
+        now: NOT_REPORTED,
+        history: null,
+      }
+    }
     const { mean, percentiles } = LATENCY_FIELDS[latency]
     return {
-      // A mean standing in for the percentile the dashboard shows says what it
-      // is: under the percentile's name it would read as a healthy tail.
-      label: shown === statistic ? label : `${label} mean`,
+      // Off the average, each says which statistic it is: the control that
+      // chose it may be on another panel, and a mean standing in for a
+      // percentile would read as a healthy tail.
+      label: statistic === 'avg' ? label : named,
       now: valueOrPending(pickLatencyValue(shown, metric(mean), metric(percentiles))),
       history: engineSeries(LATENCY_SERIES[latency][shown], historyKey),
     }
@@ -295,6 +312,7 @@ function familyReadings(family: SeriesFamily, snapshot: MetricsSnapshot): Series
     history,
     charted: true,
     limits: null,
+    targets: [],
     detail: null,
     headline: false,
     part: false,

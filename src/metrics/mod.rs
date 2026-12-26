@@ -298,8 +298,8 @@ pub struct CoreMetrics {
 /// GH200) where CPU and GPU share one pool; on discrete-GPU systems GPU VRAM is
 /// reported separately via `gpu_memory_total_bytes` / `gpu_memory_used_bytes`.
 ///
-/// `display_total_bytes` is the value the UI should show as the headline pool
-/// size: on unified systems the kernel reserves a few GiB for firmware/GPU
+/// `display_total_bytes` is the capacity the UI names beside the usable
+/// `total_bytes`: on unified systems the kernel reserves a few GiB for firmware/GPU
 /// carve-outs, so `total_bytes` (from `/proc/meminfo`) under-reports the
 /// marketed capacity. NVML reports the full hardware-addressable unified pool,
 /// so we prefer it when available. Used/available stay sourced from the kernel

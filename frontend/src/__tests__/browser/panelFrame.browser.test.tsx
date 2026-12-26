@@ -1,20 +1,31 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { GridPanel } from '@/components/grid/GridPanel'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { FOLLOW } from '@/lib/dashboard/bindings'
+import { PANEL_TYPE_IDS, defaultPanelTitle } from '@/lib/dashboard/panels'
+import { panelDescription } from '@/lib/dashboard/descriptions'
+import type { SeriesReading } from '@/lib/dashboard/readings'
 import { DEFAULT_TIME_WINDOW } from '@/lib/dashboard/schema'
 import { PanelHeader } from '@/components/grid/PanelHeader'
 import type { PanelHeader as Header } from '@/components/grid/panelFrame'
 import {
   FRAME,
   bodyBox,
+  controlsWidth,
+  headerFigure,
   panelDensity,
   type HeaderFigures,
 } from '@/components/grid/panels/mode'
 import type { ElementSize } from '@/hooks/useElementSize'
 import { makeReading } from '@/test/readings'
 import '@/index.css'
+
+// The fallback face has other widths and line heights.
+beforeAll(async () => {
+  await Promise.all(['14px B612', '700 14px B612'].map((font) => document.fonts.load(font)))
+})
 
 // The panel frame, measured: the targets of its two buttons, and the room its
 // header takes from the form below, which `mode.ts` counts on.
@@ -46,8 +57,8 @@ describe('the controls on a panel frame', () => {
       </MetricsStoreProvider>,
     )
 
-    const gear = getByRole('button', { name: 'Configure GPU Power' }).getBoundingClientRect()
-    const remove = getByRole('button', { name: 'Remove GPU Power' }).getBoundingClientRect()
+    const gear = getByRole('button', { name: 'Configure GPU power' }).getBoundingClientRect()
+    const remove = getByRole('button', { name: 'Remove GPU power' }).getBoundingClientRect()
 
     for (const target of [gear, remove]) {
       expect(target.width).toBeGreaterThanOrEqual(24)
@@ -57,7 +68,64 @@ describe('the controls on a panel frame', () => {
   })
 })
 
+describe('a default title', () => {
+  // Panels of 2 x 1, 2 x 2, 3 x 1 and 4 x 3 on a 1280 x 800 laptop.
+  const SIZES = [
+    [205, 86],
+    [205, 178],
+    [310, 86],
+    [415, 270],
+  ]
+  const value = (unit: SeriesReading['unit'], now: number, max: number | null, limited: boolean) =>
+    makeReading({
+      unit,
+      max,
+      now: { state: 'value', value: now },
+      limits: limited ? { warning: 70, critical: 100 } : null,
+    })
+
+  it.each(SIZES)('is whole at %i x %i, with the value and with the buttons', (width, height) => {
+    const size = { width, height }
+    for (const type of PANEL_TYPE_IDS) {
+      const title = defaultPanelTitle(type)
+      const limited = panelDescription(type)?.series.some((series) => 'limits' in series) ?? false
+      for (const reading of [
+        value('percent', 97, 100, limited),
+        value('tokens-per-sec', 12_345, null, limited),
+      ]) {
+        for (const editing of [false, true]) {
+          const { container, unmount } = render(
+            <div style={{ width, padding: `0 ${FRAME[panelDensity(size)].padX}px`, boxSizing: 'border-box' }}>
+              <PanelHeader
+                title={title}
+                header={{
+                  source: 'GPU 0',
+                  figures: 'one',
+                  readings: [reading],
+                  excursions: reading.limits
+                    ? [{ reading, state: { level: 'warning', since: 1000 } }]
+                    : [],
+                  at: 92_000,
+                }}
+                size={size}
+                controls={editing && <span style={{ flex: 'none', width: controlsWidth(size) }} />}
+              />
+            </div>,
+          )
+          const heading = container.querySelector('h3')!
+          const row = heading.parentElement!.parentElement!
+          const what = `${title}, ${reading.unit}${editing ? ', edited' : ''}`
+          expect(heading.scrollWidth, what).toBeLessThanOrEqual(heading.clientWidth)
+          expect(row.scrollWidth, what).toBeLessThanOrEqual(row.clientWidth)
+          unmount()
+        }
+      }
+    }
+  })
+})
+
 describe('the room a panel leaves its form', () => {
+  const TITLE = 'GPU temperature'
   const temperature = makeReading({
     unit: 'celsius',
     now: { state: 'value', value: 99 },
@@ -77,10 +145,10 @@ describe('the room a panel leaves its form', () => {
     excursions: [{ reading: temperature, state: { level, since: 1000 } }],
   })
 
-  function headerHeight(size: ElementSize, value: Header): number {
+  function headerHeight(size: ElementSize, value: Header, controls?: ReactNode): number {
     const { container, unmount } = render(
       <div style={{ width: size.width, height: size.height }}>
-        <PanelHeader title="GPU temperature" header={value} size={size} />
+        <PanelHeader title={TITLE} header={value} size={size} controls={controls} />
       </div>,
     )
     const box = container.querySelector('[data-panel-header]')!
@@ -93,19 +161,23 @@ describe('the room a panel leaves its form', () => {
 
   it.each([
     [150, 110],
+    [230, 120],
     [300, 120],
     [300, 240],
     [420, 260],
     [620, 380],
-  ])('is what the form was picked for, in every state, at %i x %i', (width, height) => {
+  ])('is what the form was picked for, in every state and in edit mode, at %i x %i', (width, height) => {
     const size = { width, height }
     const { padY } = FRAME[panelDensity(size)]
     for (const figures of ['none', 'one', 'each'] as const) {
       // Under 200 px several values are a list, which leaves the header none.
       if (figures === 'each' && width < 200) continue
-      const left = height - 2 * padY - bodyBox(size, figures).height
+      const figure = figures === 'one' ? headerFigure(TITLE, temperature, size) : null
+      const left = height - 2 * padY - bodyBox(size, figures, figure).height
       for (const state of [{}, outside('warning'), outside('critical')]) {
         expect(headerHeight(size, header(figures, state)), figures).toBeCloseTo(left, 0)
+        const edited = headerHeight(size, header(figures, state), <button>Configure</button>)
+        expect(edited, `${figures}, edited`).toBeCloseTo(left, 0)
       }
     }
   })

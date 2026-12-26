@@ -1,31 +1,26 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { useEffect } from 'react'
 import { describe, expect, it } from 'vitest'
-import { render, waitFor } from '@testing-library/react'
-import { useEffect, type ReactNode } from 'react'
-import { EngineSpecDecodePanel } from '@/components/grid/panels/EngineSpecDecodePanel'
-import { EngineDecodeThroughputPanel } from '@/components/grid/panels/EngineThroughputPanel'
+import { GridPanel } from '@/components/grid/GridPanel'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { useMetricsStore } from '@/hooks/useMetricsStore'
 import { FOLLOW } from '@/lib/dashboard/bindings'
 import { DEFAULT_TIME_WINDOW, type DashboardPanel } from '@/lib/dashboard/schema'
 import type { EngineMetrics, EngineSnapshot, MetricsSnapshot } from '@/types/metrics'
+import '@/index.css'
 
-// An engine panel adapting to its own box (#81): the mode decision runs on a
-// measured content size, which only a real layout engine produces — jsdom
-// measures every box as 0×0 and would render the chart at any size. The
-// thresholds themselves are unit-tested in mode.test.ts; this spec proves the
-// measurement drives them at the sizes the grid can produce.
-//
-// Tailwind classes do not apply here (no Tailwind build in the browser
-// project), so assertions use structural hooks — the chart container's
-// [data-chart] attribute — never the product styling.
+// An engine panel in its own box (#81): which form it draws, how large its
+// table is and whether a name is cut short all follow a measured size, which
+// only a real layout engine produces. The thresholds are unit-tested in
+// mode.test.ts; this spec holds whole panels to their boxes.
 
-function engine(extra: Partial<EngineMetrics> = {}): EngineSnapshot {
+function engine(endpoint: string, name: string): EngineSnapshot {
   return {
     engine_type: 'Vllm',
-    endpoint: 'http://localhost:8000',
+    endpoint,
     status: { type: 'Running' },
     model: {
-      name: 'Qwen/Qwen3-8B',
+      name,
       parameter_size: null,
       quantization: null,
       precision: null,
@@ -36,21 +31,52 @@ function engine(extra: Partial<EngineMetrics> = {}): EngineSnapshot {
       avatar_url: null,
     },
     metrics: {
-      tokens_per_sec: 120,
-      avg_tokens_per_sec: 100,
-      per_request_tps: 40,
-      total_generation_tokens: 500_000,
-      ...extra,
+      tokens_per_sec: 1061.4,
+      avg_tokens_per_sec: 700.4,
+      per_request_tps: 32.3,
+      prompt_tokens_per_sec: 12_345,
+      avg_prompt_tokens_per_sec: 3511,
+      per_request_prompt_tps: 10_675,
+      total_prompt_tokens: 20_800_000,
+      total_generation_tokens: 4_200_000,
+      ttft_ms: 362,
+      inter_token_latency_ms: 30,
+      tpot_ms: 31,
+      e2e_latency_ms: 4170,
+      queue_time_ms: 3,
+      avg_batch_size: 98.5,
+      active_requests: 22,
+      queued_requests: 3,
+      swapped_requests: 3,
+      total_requests: 35_620,
+      preemptions_total: 76,
+      ttft_goodput_pct: 87.2,
+      itl_goodput_pct: 97.6,
+      tpot_goodput_pct: 98.8,
+      e2e_goodput_pct: 88.1,
+      kv_cache_percent: 74,
+      prefix_cache_hit_rate: 60,
+      prefix_cache_queries_total: 20_800_000,
+      spec_decode_draft_tokens_total: 4_200_000,
+      spec_decode_accepted_tokens_total: 2_800_000,
+      spec_decode_drafts_total: 1_400_000,
+      spec_decode_acceptance_rate: 68,
+      spec_decode_acceptance_rate_live: 71,
+      spec_decode_mean_acceptance_length: 2.04,
+      experts_total: 3072,
+      experts_on_gpu: 1791,
+      expert_gpu_cache_mib: 41_984,
+      expert_host_ram_mib: 70_963,
     } as EngineMetrics,
-    retained_since: null,
+    retained_since: 1,
     recent_requests: [],
     deployment_mode: 'Native',
   }
 }
 
-function snapshot(extra: Partial<EngineMetrics> = {}): MetricsSnapshot {
+function snapshot(ts: number): MetricsSnapshot {
   return {
-    timestamp_ms: 1000,
+    timestamp_ms: ts,
     gpu: {
       index: 0,
       name: 'GPU 0',
@@ -78,127 +104,221 @@ function snapshot(extra: Partial<EngineMetrics> = {}): MetricsSnapshot {
     },
     disk: { name: 'disk', read_bytes_per_sec: 1, write_bytes_per_sec: 2 },
     network: { name: 'net', rx_bytes_per_sec: 3, tx_bytes_per_sec: 4 },
-    engines: [engine(extra)],
+    engines: [
+      engine('http://127.0.0.1:8000', 'Qwen/Qwen3-32B'),
+      engine('http://127.0.0.1:8001', 'meta-llama/Llama-3.1-8B-Instruct'),
+    ],
     gpu_events: [],
   }
 }
 
-const panel: DashboardPanel = {
-  id: 'decode',
-  type: 'engine-decode-throughput',
-  geometry: { x: 0, y: 0, w: 3, h: 3 },
-  binding: FOLLOW,
-  window: DEFAULT_TIME_WINDOW,
-}
-
-function Ingest({ metrics }: { metrics: Partial<EngineMetrics> }) {
+function Ingest() {
   const store = useMetricsStore()
   useEffect(() => {
-    store.ingest(snapshot(metrics))
-  }, [store, metrics])
+    for (let ts = 1000; ts <= 60_000; ts += 1000) store.ingest(snapshot(ts))
+  }, [store])
   return null
 }
 
-function Harness({
-  width,
-  height,
-  metrics = {},
-  children = <EngineDecodeThroughputPanel panel={panel} />,
-}: {
-  width: number
-  height: number
-  metrics?: Partial<EngineMetrics>
-  children?: ReactNode
-}) {
-  return (
+async function show(
+  type: DashboardPanel['type'],
+  width: number,
+  height: number,
+  extra: Partial<DashboardPanel> = {},
+) {
+  const panel: DashboardPanel = {
+    id: 'panel',
+    type,
+    geometry: { x: 0, y: 0, w: 1, h: 1 },
+    binding: FOLLOW,
+    window: DEFAULT_TIME_WINDOW,
+    ...extra,
+  }
+  const view = render(
     <MetricsStoreProvider>
-      <Ingest metrics={metrics} />
-      <div style={{ width, height }}>{children}</div>
-    </MetricsStoreProvider>
+      <Ingest />
+      <div style={{ width, height }}>
+        <GridPanel panel={panel} />
+      </div>
+    </MetricsStoreProvider>,
   )
+  await waitFor(() => expect(view.container.querySelector('b, dl')).toBeTruthy())
+  await act(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  return view
 }
 
-/** The tile block's base font size in px — what `engineTileScale` decided for
- *  the box this panel got. Everything inside a tile is an em of it. */
-function tileScale(container: HTMLElement): number {
-  const tiles = container.querySelector('[data-panel-tiles]')
-  if (!(tiles instanceof HTMLElement)) throw new Error('no tile block rendered')
-  return Number.parseFloat(getComputedStyle(tiles).fontSize)
-}
+const TYPES = [
+  'engine-prefill-throughput',
+  'engine-decode-throughput',
+  'engine-latency',
+  'engine-requests',
+  'engine-slo-goodput',
+  'engine-cache',
+  'engine-spec-decode',
+  'engine-experts',
+] as const
 
-describe('an engine panel in a real layout engine', () => {
-  it('keeps its values and drops the chart in a short grid cell', async () => {
-    const { container, getByText } = render(<Harness width={320} height={140} />)
+// Cells of a 1920, a 1280 and an 820 px page, a phone's, and the smallest one.
+const SIZES = [
+  [932, 350],
+  [472, 378],
+  [374, 220],
+  [312, 272],
+  [206, 180],
+  [206, 86],
+  [129, 272],
+  [100, 180],
+] as const
 
-    await waitFor(() => {
-      // The values are what the panel is for, so they survive the squeeze…
-      expect(getByText('120.0')).toBeTruthy()
-      // …and nothing tries to squeeze a chart into what is left.
-      expect(container.querySelector('[data-chart]')).toBeNull()
-    })
+describe('an engine panel in the product stylesheet', () => {
+  it.each(TYPES)('keeps the names and values of %s whole at every size', async (type) => {
+    for (const [width, height] of SIZES) {
+      const { container, unmount } = await show(type, width, height)
+      const box = container.querySelector('section')!.getBoundingClientRect()
+      const list = container.querySelector('table')?.parentElement
+      for (const part of container.querySelectorAll('b, dt, tbody th, svg text')) {
+        const { left, right, top, bottom } = part.getBoundingClientRect()
+        // A clock label that is off the plot waits far outside it, and a row
+        // or a total past the last whole one is scrolled or wrapped out of
+        // sight.
+        if (right < -5000) continue
+        if (list?.contains(part) && top >= list.getBoundingClientRect().bottom - 1) continue
+        const line = part.closest('dl')?.getBoundingClientRect()
+        if (line && top >= line.bottom) continue
+        const what = `${part.textContent} at ${width} x ${height}`
+        expect(left, `left of ${what}`).toBeGreaterThanOrEqual(box.left)
+        expect(right, `right of ${what}`).toBeLessThanOrEqual(box.right)
+        expect(top, `top of ${what}`).toBeGreaterThanOrEqual(box.top)
+        expect(bottom, `bottom of ${what}`).toBeLessThanOrEqual(box.bottom)
+      }
+      unmount()
+    }
   })
 
-  it('charts under its values when its own box has room for both', async () => {
-    const { container, getByText } = render(<Harness width={320} height={320} />)
+  it('keeps the plate of a state off the name of its row', async () => {
+    for (const [width, height] of SIZES) {
+      const { container, unmount } = await show('engine-cache', width, height, { form: 'line' })
+      const plate = container.querySelector('[data-state="warning"]')!.getBoundingClientRect()
+      const name = document.createRange()
+      name.selectNodeContents(screen.getByText('KV cache'))
+      const words = name.getBoundingClientRect()
+      const apart = Math.max(plate.top - words.bottom, plate.left - words.right)
+      expect(apart, `${width} x ${height}`).toBeGreaterThanOrEqual(4)
+      unmount()
+    }
+  })
 
-    await waitFor(() => {
-      expect(getByText('120.0')).toBeTruthy()
-      expect(container.querySelector('[data-chart]')).toBeTruthy()
-    })
+  it('draws rows of a trend where there is height for them, and a list where not', async () => {
+    const roomy = await show('engine-latency', 312, 272)
+    expect(roomy.container.querySelector('[role="img"]')).not.toBeNull()
+    roomy.unmount()
+
+    const low = await show('engine-latency', 312, 180)
+    expect(low.container.querySelector('[role="img"]')).toBeNull()
+    expect(low.container.querySelectorAll('tbody tr')).toHaveLength(6)
+  })
+
+  it('cuts no name in a table short, down to a sliver of a panel', async () => {
+    for (const type of TYPES) {
+      for (const width of [312, 206, 129, 110, 100]) {
+        const { container, unmount } = await show(type, width, 272, { form: 'table' })
+        for (const name of container.querySelectorAll('tbody th')) {
+          expect(name.scrollWidth, `${name.textContent} at ${width}`).toBeLessThanOrEqual(
+            name.clientWidth + 1,
+          )
+        }
+        unmount()
+      }
+    }
+  })
+
+  it('cuts no name beside a row of a trend short, or lists the values instead', async () => {
+    for (const type of [...TYPES, 'disk-io', 'network-io'] as const) {
+      for (const form of ['line', 'columns'] as const) {
+        for (const [width, height] of [
+          [206, 180],
+          [206, 273],
+          [312, 180],
+          [312, 366],
+        ]) {
+          const { container, unmount } = await show(type, width, height, { form })
+          for (const name of container.querySelectorAll('p.truncate')) {
+            expect(
+              name.scrollWidth,
+              `${name.textContent} of ${type} as ${form} at ${width} x ${height}`,
+            ).toBeLessThanOrEqual(name.clientWidth + 1)
+          }
+          unmount()
+        }
+      }
+    }
+  }, 60_000)
+
+  it('drops a unit before a digit in the narrowest panel', async () => {
+    const { container } = await show('engine-requests', 61, 272)
+    for (const value of container.querySelectorAll('tbody b')) {
+      const cell = value.closest('td')!.getBoundingClientRect()
+      expect(value.getBoundingClientRect().right, value.textContent!).toBeLessThanOrEqual(
+        cell.right + 2,
+      )
+    }
+  })
+
+  it('has rows of a table that do not fit scrolled to, by keyboard too', async () => {
+    const { container } = await show('engine-latency', 206, 86)
+    const list = container.querySelector<HTMLElement>('[aria-label="All values"]')!
+    expect(list.tabIndex).toBe(0)
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
   })
 })
 
-// The tiles sizing to their own box. Same reasoning: only a real layout
-// engine measures anything, and only the base font size is assertable here —
-// the ems that hang off it are Tailwind classes, which this project does not
-// build. `engineTileScale` is unit-tested in mode.test.ts.
-
-const SPEC_METRICS: Partial<EngineMetrics> = {
-  spec_decode_draft_tokens_total: 400_000,
-  spec_decode_accepted_tokens_total: 300_000,
-  spec_decode_acceptance_rate: 75,
-  spec_decode_acceptance_rate_live: 71,
-  spec_decode_mean_acceptance_length: 2.4,
+/** The bottom edge in px of each row of a list that shows at all, and its own. */
+function rowsAndEdge(list: Element, rows: string) {
+  const edge = list.getBoundingClientRect().bottom
+  const shown = [...list.querySelectorAll(rows)]
+    .map((row) => row.getBoundingClientRect())
+    .filter(({ top }) => top < edge - 1)
+  return { edge, bottoms: shown.map(({ bottom }) => bottom) }
 }
 
-const specPanel: DashboardPanel = {
-  id: 'spec',
-  type: 'engine-spec-decode',
-  geometry: { x: 0, y: 0, w: 3, h: 3 },
-  binding: FOLLOW,
-  window: DEFAULT_TIME_WINDOW,
-}
-
-function specHarness(width: number, height: number) {
-  return (
-    <Harness width={width} height={height} metrics={SPEC_METRICS}>
-      <EngineSpecDecodePanel panel={specPanel} />
-    </Harness>
-  )
-}
-
-describe('engine tiles in a real layout engine', () => {
-  it('grows the numbers when the panel is given more box', async () => {
-    // The panel an operator drags out to half the page: it used to keep the
-    // numbers it had in a quarter of it and leave the rest empty.
-    const small = render(specHarness(280, 110))
-    const large = render(specHarness(620, 430))
-
-    await waitFor(() => {
-      expect(tileScale(large.container)).toBeGreaterThan(tileScale(small.container))
-    })
+describe('a list with more rows than its panel has room for', () => {
+  it.each([
+    [206, 86],
+    [206, 180],
+    [312, 86],
+    [472, 122],
+    [100, 86],
+    [100, 180],
+    [61, 180],
+  ])('shows only whole engines at %i x %i', async (width, height) => {
+    const { container } = await show('engines-overview', width, height)
+    const list = container.querySelector('[aria-label="Engines"]')!
+    const { edge, bottoms } = rowsAndEdge(list, 'tbody tr')
+    expect(bottoms.length).toBeGreaterThan(0)
+    for (const bottom of bottoms) expect(bottom).toBeLessThanOrEqual(edge + 1)
   })
 
-  it('shrinks them to what a small panel can hold', async () => {
-    // Dragged down to a 2×1 cell, where the old fixed sizes ran past the frame
-    // and were cut off by it.
-    const { container, getByText } = render(specHarness(240, 90))
+  it.each([
+    [206, 180],
+    [312, 180],
+  ])('shows only whole facts of an engine at %i x %i', async (width, height) => {
+    const { container } = await show('engine-status', width, height)
+    const list = container.querySelector('dl')!.closest('.overflow-y-auto')!
+    const { edge, bottoms } = rowsAndEdge(list, 'dl > div')
+    expect(bottoms.length).toBeGreaterThan(0)
+    for (const bottom of bottoms) expect(bottom).toBeLessThanOrEqual(edge + 1)
+  })
+})
 
-    await waitFor(() => {
-      // The values are still there and still the panel's point…
-      expect(getByText('75')).toBeTruthy()
-      // …at a base small enough for two rows of them to fit the box.
-      expect(tileScale(container)).toBeLessThan(13)
-    })
+describe('the engines of a host in a panel one column wide', () => {
+  // A twelfth of a 1280 and of an 820 px page.
+  it.each([100, 61])('names each engine whole over its value, %i px wide', async (width) => {
+    const { container } = await show('engines-overview', width, 272)
+    const names = [...container.querySelectorAll('tbody p:first-child')].slice(0, 2)
+    expect(names.map((name) => name.textContent)).toEqual(['All', 'Qwen3-32B'])
+    for (const name of names) {
+      expect(name.scrollWidth, name.textContent!).toBeLessThanOrEqual(name.clientWidth)
+      expect(name.scrollHeight, name.textContent!).toBeLessThanOrEqual(name.clientHeight)
+    }
   })
 })

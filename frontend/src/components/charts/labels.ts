@@ -2,11 +2,12 @@
 
 let context: CanvasRenderingContext2D | null | undefined
 
-/** What a 12 px label measures. Without a canvas, a fair guess. */
-export function textWidth(text: string, bold = false): number {
+/** What a label measures. It is hinted, so a width does not scale with its size.
+ *  Without a canvas, a fair guess. */
+export function textWidth(text: string, bold = false, px = 12): number {
   if (context === undefined) context = document.createElement('canvas').getContext('2d')
-  if (!context) return text.length * (bold ? 7.6 : 7.2)
-  context.font = `${bold ? 700 : 400} 12px B612, sans-serif`
+  if (!context) return text.length * (bold ? 0.63 : 0.6) * px
+  context.font = `${bold ? 700 : 400} ${px}px B612, sans-serif`
   return context.measureText(text).width
 }
 

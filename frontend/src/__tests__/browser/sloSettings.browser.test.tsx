@@ -12,7 +12,7 @@ import type { PanelType } from '@/lib/dashboard/panels'
 import { DEFAULT_TIME_WINDOW, type DashboardPage } from '@/lib/dashboard/schema'
 import type { EngineMetrics, EngineSnapshot, MetricsSnapshot } from '@/types/metrics'
 
-// The SLO Goodput panel's threshold settings, opened from the cog in the panel
+// The SLO goodput panel's threshold settings, opened from the cog in the panel
 // (#123). The dialog used to render inside the panel, so every clip between it
 // and the page cut it off: on a single-engine host the cog sits at the panel's
 // left edge and the dialog opened leftwards out of the panel, and on a short
@@ -319,7 +319,7 @@ function expectUsable(opened: HTMLElement): void {
   }
 
   // …and outside the panel frame, where no clip of the panel's can reach it.
-  expect(screen.getByRole('region', { name: 'SLO Goodput' }).contains(opened)).toBe(false)
+  expect(screen.getByRole('region', { name: 'SLO goodput' }).contains(opened)).toBe(false)
 }
 
 // What the issue was measured at: a laptop.
@@ -356,7 +356,7 @@ describe('the SLO settings dialog in a real layout engine', () => {
   it('applies a threshold, and is dismissed by an outside click, Escape and the cog', async () => {
     await renderSettled(sloPage({ x: 0, y: 0, w: 4, h: 4 }), ONE_ENGINE)
     const opened = await openSettings()
-    const panel = screen.getByRole('region', { name: 'SLO Goodput' })
+    const panel = screen.getByRole('region', { name: 'SLO goodput' })
 
     // A click inside the dialog is not an outside click, wherever it renders.
     const [ttft] = within(opened).getAllByRole('spinbutton')
@@ -367,7 +367,7 @@ describe('the SLO settings dialog in a real layout engine', () => {
     await userEvent.type(ttft, '250')
     await userEvent.click(within(opened).getByRole('button', { name: 'Apply' }))
     expect(dialog()).toBeNull()
-    expect(within(panel).getByText('TTFT ≤ 250ms')).toBeInTheDocument()
+    expect(within(panel).getByText('TTFT ≤ 250 ms')).toBeInTheDocument()
 
     await userEvent.click(cog())
     expect(dialog()).not.toBeNull()

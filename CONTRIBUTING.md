@@ -24,6 +24,8 @@ environment variables are required.
 - [`docs/adr/`](./docs/adr/) — architecture decision records. If a piece of the
   design looks arbitrary, the reasoning is probably there. If you want to
   contradict one, say so in the PR rather than changing it quietly.
+- [`DESIGN.md`](./DESIGN.md) — the visual authority for the frontend. Read it
+  before you change how anything looks.
 
 ## Tests
 
@@ -55,7 +57,12 @@ also smoke-test the image build before pushing (see [`deploy/docker/docker.md`](
 
 - **Rust**: `cargo fmt` + `cargo clippy -- -D warnings` before pushing.
 - **TypeScript**: follow the existing code — strict TS, no `any`, no
-  `console.log` in production paths.
+  `console.log` in production paths. Colours come from the tokens in
+  `frontend/src/index.css`, with a value for Day and for Night.
+- **Numeric panels** are drawn from their entry in
+  `frontend/src/lib/dashboard/descriptions.ts`. Add a metric there, not in a
+  component of its own
+  ([ADR-0006](./docs/adr/0006-panels-are-drawn-from-a-description.md)).
 - Keep files focused (under ~800 lines) and organized by feature, not file
   type.
 

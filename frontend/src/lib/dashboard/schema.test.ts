@@ -425,6 +425,6 @@ describe('panelTitle', () => {
   })
 
   it('falls back to the panel type default', () => {
-    expect(panelTitle({ type: 'gpu-utilization' })).toBe('GPU Utilization')
+    expect(panelTitle({ type: 'gpu-utilization' })).toBe('GPU utilization')
   })
 })

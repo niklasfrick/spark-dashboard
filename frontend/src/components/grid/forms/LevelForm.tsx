@@ -1,6 +1,6 @@
 import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
-import { panelDensity, levelGrid, NARROW_PX } from '../panels/mode'
+import { NARROW_LEVEL_FIGURE_PX, NARROW_PX, levelGrid, panelDensity } from '../panels/mode'
 import { Value } from './Value'
 import {
   FIGURE_MIN_PX,
@@ -20,6 +20,8 @@ import { INK_EDGE, Pointer } from './marks'
 const GAP_PX = 8
 /** How far the plate of a state reaches past its digits, above and below. */
 const PLATE_PX = 3
+/** From this height a row of several has numbers under its scale. */
+const NUMBERED_ROW_PX = 84
 /** A scale any higher says no more. */
 const SCALE_MAX_PX = 130
 
@@ -61,7 +63,9 @@ function Levels({ readings, size, panel, outside }: ValueFormProps) {
   const width = Math.floor((size.width - gutter * (grid.columns - 1)) / grid.columns)
   const height = Math.floor(size.height / grid.rows)
   const large = panelDensity(panel) === 'large'
-  const figure = height >= 40 && large ? 28 : height >= 28 && !grid.narrow ? 20 : 14
+  // Rows this far apart have room for the numbers that explain them.
+  const numbered = !grid.narrow && height >= NUMBERED_ROW_PX
+  const figure = height >= 40 && large ? 28 : height >= 28 && !grid.narrow ? 20 : NARROW_LEVEL_FIGURE_PX
 
   const names = Math.ceil(
     Math.min(width * 0.4, Math.max(...readings.map(({ label }) => label.length * 7.4))),
@@ -97,8 +101,8 @@ function Levels({ readings, size, panel, outside }: ValueFormProps) {
             reading={reading}
             level={level}
             width={scale}
-            height={grid.narrow ? height - 20 : Math.min(large ? 40 : 34, height)}
-            bare
+            height={grid.narrow ? height - 20 : Math.min(numbered ? 64 : large ? 40 : 34, height)}
+            bare={!numbered}
           />
         )
         return grid.narrow ? (
@@ -189,7 +193,7 @@ function Scale({
       )}
       {limitMarks(reading).map((limit) => (
         <path
-          key={limit.name}
+          key={limit.value}
           d={`M${x(limit.value)} ${ABOVE_PX}v${thick + (numbers ? 5 : 0)}`}
           className="stroke-ink-2"
           strokeWidth={1.5}

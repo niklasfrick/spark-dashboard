@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
 import { useEffect } from 'react'
 import { MetricsStoreProvider } from '../hooks/MetricsStoreProvider'
-import { useGpuEvents, useMetricSeries, useMetricsStore } from '../hooks/useMetricsStore'
+import { useGpuEvents, useMetricSeriesSet, useMetricsStore } from '../hooks/useMetricsStore'
 import { useMetrics } from '../hooks/useMetrics'
 import { MetricsHistoryStore } from '../lib/metricsHistoryStore'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
@@ -66,7 +66,7 @@ const renderCounts: Record<string, number> = {}
  *  dependency-less effect runs once per committed render, which is the count
  *  the spec asserts on — a skipped re-render leaves it untouched. */
 function Probe({ series }: { series: string }) {
-  const data = useMetricSeries(series)
+  const [data] = useMetricSeriesSet([series], '5m')
   useEffect(() => {
     renderCounts[series] = (renderCounts[series] ?? 0) + 1
   })

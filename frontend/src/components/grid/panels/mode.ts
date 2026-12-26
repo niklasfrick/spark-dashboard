@@ -1,7 +1,10 @@
 import type { ElementSize } from '@/hooks/useElementSize'
 import type { PanelDescription } from '@/lib/dashboard/descriptions'
-import type { PanelForm } from '@/lib/dashboard/forms'
+import { isTrendForm, type PanelForm } from '@/lib/dashboard/forms'
 import { overlaid, readingsFor, type SeriesReading } from '@/lib/dashboard/readings'
+import { textWidth } from '@/components/charts/labels'
+import { PLOT_MIN, rowNeeds, rowsLayout } from '@/components/charts/layout'
+import { readingText, reservedWidth } from '../forms/figure'
 
 /** How much a panel's own box lets it say (DESIGN.md, "Panel anatomy"). */
 export type Density = 'small' | 'medium' | 'wide' | 'large'
@@ -23,10 +26,10 @@ export const NARROW_PX = 200
 /** The panel frame in px, per density: what `GridPanel` draws, and what the
  *  body is known to have left before anything is drawn. */
 export const FRAME = {
-  small: { padY: 8, padX: 10, title: 18, subtitle: 0, figure: 28, gap: 5 },
-  medium: { padY: 10, padX: 12, title: 18, subtitle: 16, figure: 36, gap: 10 },
-  wide: { padY: 10, padX: 12, title: 18, subtitle: 16, figure: 48, gap: 10 },
-  large: { padY: 14, padX: 16, title: 22, subtitle: 20, figure: 64, gap: 14 },
+  small: { padY: 8, padX: 10, title: 18, titlePx: 13, subtitle: 0, figure: 28, gap: 5 },
+  medium: { padY: 10, padX: 12, title: 18, titlePx: 14, subtitle: 16, figure: 36, gap: 10 },
+  wide: { padY: 10, padX: 12, title: 18, titlePx: 15, subtitle: 16, figure: 48, gap: 10 },
+  large: { padY: 14, padX: 16, title: 22, titlePx: 18, subtitle: 20, figure: 64, gap: 14 },
 } as const satisfies Record<Density, Record<string, number>>
 
 /** The height of one row of a table, and of the head above them. */
@@ -37,6 +40,67 @@ export const TABLE_HEAD_PX = 20
  *  value, or a name and value for each line of the plot. */
 export type HeaderFigures = 'none' | 'one' | 'each'
 
+/** Between the title, the value and the buttons of one header. */
+export const HEADER_GAP_PX = 10
+/** The gear and the bin of edit mode: 24 px each, apart enough that aiming at
+ *  one does not hit the other. A panel under 240 px wide has the gear alone,
+ *  whose settings end in Remove panel, or the two would cut its title. */
+export const CONTROL_PX = 24
+export const CONTROLS_GAP_PX = 8
+export const hasBin = ({ width }: ElementSize) => width <= 0 || width >= 240
+export const controlsWidth = (box: ElementSize) =>
+  hasBin(box) ? 2 * CONTROL_PX + CONTROLS_GAP_PX : CONTROL_PX
+/** The state's icon before a small panel's title, and the sides of a plate. */
+const STATE_ICON_PX = 19
+const PLATE_PX = 14
+/** The sizes of a header's one value, and the least beside the title. */
+const FIGURE_STEPS = [64, 48, 36, 28, 24, 20]
+const BESIDE_MIN_PX = { small: 20, medium: 28, wide: 28, large: 28 } as const
+
+/** Where a header has its one value, and how large. */
+interface HeaderFigure {
+  px: number
+  under: boolean
+}
+
+/** The largest value that leaves the title whole beside it, or null where none
+ *  does. `reserved` is what else the row holds. */
+export function besideFigure(
+  title: string,
+  reading: SeriesReading,
+  box: ElementSize,
+  least: number,
+  reserved = 0,
+): number | null {
+  const density = panelDensity(box)
+  const { figure, padX, titlePx } = FRAME[density]
+  if (box.width <= 0) return figure
+  const state = reading.limits ? PLATE_PX + (density === 'small' ? STATE_ICON_PX : 0) : 0
+  const room =
+    box.width -
+    2 * padX -
+    textWidth(title, false, titlePx) -
+    HEADER_GAP_PX -
+    state -
+    reserved
+  return (
+    FIGURE_STEPS.find(
+      (px) => px <= figure && px >= least && reservedWidth(reading, px) <= room,
+    ) ?? null
+  )
+}
+
+/** A value steps down before it cuts the title, and then goes below it. */
+export function headerFigure(title: string, reading: SeriesReading, box: ElementSize): HeaderFigure {
+  const density = panelDensity(box)
+  const { figure } = FRAME[density]
+  if (box.width > 0 && box.width < NARROW_PX) return { px: figure, under: true }
+  const beside = besideFigure(title, reading, box, BESIDE_MIN_PX[density])
+  if (beside !== null) return { px: beside, under: false }
+  // A low panel has no more height for it.
+  return { px: density === 'small' ? SMALL_FIGURES_PX : figure, under: true }
+}
+
 /** Where several header figures stand beside the title rather than under it. */
 export const FIGURES_BESIDE_PX = 560
 /** Several figures in one header, against the ladder's step for one. */
@@ -46,21 +110,52 @@ const EACH_SHARE = 0.72
 const KEY_LINE_PX = 16
 export const SMALL_FIGURES_PX = 20
 
-/** The size of one of several figures in a header. */
+/** The size of one of several figures in a header, at most and at least. */
 export function eachFigurePx(density: Density): number {
   return density === 'small' ? 18 : Math.round(FRAME[density].figure * EACH_SHARE)
 }
+export const EACH_MIN_PX = 16
 
-/** The box a panel's header leaves to what it draws. Unmeasured stays so. */
-export function bodyBox(box: ElementSize, figures: HeaderFigures): ElementSize {
+/** Between two of several figures. */
+export const FIGURES_GAP_PX = 18
+/** A line key with its margin, and the gap from a name to its value, where they
+ *  share a line. */
+const KEY_PX = 26
+
+/** Several figures in one header say a unit they share once, after the last. */
+export function saysUnit(readings: readonly SeriesReading[], i: number): boolean {
+  const unit = (reading: SeriesReading) => readingText(reading).unit
+  return i === readings.length - 1 || readings.some((other) => unit(other) !== unit(readings[0]))
+}
+
+/** The width each of several header figures of this size takes at its longest. */
+export function eachWidths(readings: readonly SeriesReading[], px: number): number[] {
+  return readings.map((reading, i) => reservedWidth(reading, px, saysUnit(readings, i) ? 0.36 : 0))
+}
+
+/** Whether a header has room for a figure of every reading. */
+function eachFits(readings: readonly SeriesReading[], width: number, small: boolean): boolean {
+  const names = small ? readings.map(({ label }) => KEY_PX + textWidth(label)) : []
+  const needs = [...eachWidths(readings, small ? eachFigurePx('small') : EACH_MIN_PX), ...names]
+  return needs.reduce((sum, need) => sum + need, FIGURES_GAP_PX * (readings.length - 1)) <= width
+}
+
+/** The box a panel's header leaves to what it draws. `figure` is the place of
+ *  its one value. Unmeasured stays so. */
+export function bodyBox(
+  box: ElementSize,
+  figures: HeaderFigures,
+  figure: HeaderFigure | null = null,
+): ElementSize {
   if (box.width <= 0 || box.height <= 0) return { width: 0, height: 0 }
   const density = panelDensity(box)
   const frame = FRAME[density]
   const titles = frame.title + frame.subtitle
 
   let header = titles
-  if (figures === 'one') {
-    header = box.width < NARROW_PX ? titles + 2 + frame.figure : Math.max(titles, frame.figure)
+  if (figure) {
+    const { px, under } = figure
+    header = under ? titles + (density === 'small' ? 2 : 6) + px : Math.max(titles, px)
   } else if (figures === 'each') {
     if (density === 'small') header = titles + 2 + SMALL_FIGURES_PX
     else {
@@ -79,20 +174,37 @@ export interface Drawn {
   form: PanelForm
   density: Density
   figures: HeaderFigures
+  /** The readings those are of. */
+  headed: readonly SeriesReading[]
+  /** The place of its one value, where it has one. */
+  figure: HeaderFigure | null
   /** The operator's form, when neither the box nor the data could hold it.
    *  Null when it is drawn as chosen, and under automatic. */
   insteadOf: PanelForm | null
   /** Which of the two it was. */
   lacks: 'room' | 'data' | null
+  /** How many series that was to draw, where the box would hold one of them
+   *  alone. Null where fewer would not help, or cannot be picked. */
+  crowd: number | null
+  /** The totals that stand in a line under the form, which has no place for
+   *  them: `COUNTS_PX` of the box. */
+  counts: readonly SeriesReading[]
 }
+
+/** The line of totals under a form, and the space over it. */
+export const COUNTS_PX = 28
+/** The panel height from which a form can spare it. */
+const COUNTS_FROM_PX = 200
 
 /**
  * What a panel draws in its box: the operator's form, or the one recommended
  * for its type, by the same rules. A form the box cannot hold, or the data
  * cannot fill, gives way to a denser one of the same values, and comes back
- * when the box grows.
+ * when the box grows. Its title has a part in it: a long one sends the value
+ * below it.
  */
 export function drawnForm(
+  title: string,
   chosen: PanelForm | undefined,
   description: PanelDescription,
   readings: readonly SeriesReading[],
@@ -100,19 +212,44 @@ export function drawnForm(
 ): Drawn {
   const family = description.source === 'host' && description.family !== undefined
   let form = chosen ?? description.auto
+  const fits = (form: PanelForm, readings: readonly SeriesReading[], box: ElementSize) =>
+    formFits(title, form, readings, box)
   while (!fits(form, readings, box)) {
     const denser = denserForm(form, readings, family)
     if (denser === null) break
     form = denser
   }
   const insteadOf = chosen !== undefined && chosen !== form ? chosen : null
+  const lacks = insteadOf && (fits(insteadOf, readings, ANY_ROOM) ? 'room' : 'data')
+  const asked = insteadOf ? readingsFor(insteadOf, readings) : []
   return {
     form,
     density: panelDensity(box),
-    figures: headerFigures(form, readings, box),
+    ...headerOf(title, form, readings, box),
     insteadOf,
-    lacks: insteadOf && (fits(insteadOf, readings, ANY_ROOM) ? 'room' : 'data'),
+    lacks,
+    crowd:
+      insteadOf && !family && lacks === 'room' && asked.every((one) => fits(insteadOf, [one], box))
+        ? asked.length
+        : null,
+    counts: countsUnder(form, readings, box, (spared) => fits(form, readings, spared)),
   }
+}
+
+/** What is read only as a current value and has no scale: a trend and a gauge
+ *  cannot draw it, so it is written under them. */
+function countsUnder(
+  form: PanelForm,
+  readings: readonly SeriesReading[],
+  box: ElementSize,
+  fits: (box: ElementSize) => boolean,
+): readonly SeriesReading[] {
+  if (!isTrendForm(form) && form !== 'gauge' && form !== 'level') return []
+  if (panelDensity(box) === 'small') return []
+  const { height } = box
+  const spared = { ...box, height: height - COUNTS_PX }
+  if (height > 0 && (height < COUNTS_FROM_PX || !fits(spared))) return []
+  return readings.filter(({ charted, max }) => !charted && max === null)
 }
 
 /** An unmeasured box, which every form with something to draw fits. */
@@ -176,10 +313,34 @@ function headerFigures(
   }
 }
 
+/** What a form leaves to the header. */
+function headerOf(
+  title: string,
+  form: PanelForm,
+  readings: readonly SeriesReading[],
+  box: ElementSize,
+): Pick<Drawn, 'figures' | 'headed' | 'figure'> {
+  const figures = headerFigures(form, readings, box)
+  const drawn = readingsFor(form, readings)
+  if (figures !== 'one' || drawn.length === 0) return { figures, headed: drawn, figure: null }
+  const one = spokesman(form, drawn, readings)
+  return { figures, headed: [one], figure: headerFigure(title, one, box) }
+}
+
+/** The reading the header has where it has one: the busiest of many alike, the
+ *  sum of a stack, or the only one. */
+function spokesman(
+  form: PanelForm,
+  drawn: readonly SeriesReading[],
+  readings: readonly SeriesReading[],
+): SeriesReading {
+  if (form === 'stacked') return readings.find(({ headline }) => headline) ?? drawn[0]
+  const value = ({ now }: SeriesReading) => (now.state === 'value' ? now.value : -Infinity)
+  return drawn.reduce((most, reading) => (value(reading) > value(most) ? reading : most))
+}
+
 /** The clock under a plot. */
 const CLOCK_PX = 18
-/** The least a plot can be and still show a shape. */
-const PLOT_MIN = { width: 60, height: 24 }
 /** A row of small multiples: its name over its value. */
 const ROW_MIN_PX = 28
 /** A core in a heatmap. */
@@ -203,14 +364,19 @@ const LEVEL_MIN_PX = 58
 /** A level's pointer and the thinnest bar under it. */
 const LEVEL_BAR_MIN_PX = 22
 
-function fits(form: PanelForm, readings: readonly SeriesReading[], box: ElementSize): boolean {
+function formFits(
+  title: string,
+  form: PanelForm,
+  readings: readonly SeriesReading[],
+  box: ElementSize,
+): boolean {
   const drawn = readingsFor(form, readings)
   // One part of a whole is an area; nothing to draw is no form at all.
   if (drawn.length < (form === 'stacked' ? 2 : 1)) return false
   if (box.width <= 0 || box.height <= 0) return true
 
-  const figures = headerFigures(form, readings, box)
-  const { width, height } = bodyBox(box, figures)
+  const { figures, figure } = headerOf(title, form, readings, box)
+  const { width, height } = bodyBox(box, figures, figure)
   const several = drawn.length > 1
 
   switch (form) {
@@ -224,7 +390,11 @@ function fits(form: PanelForm, readings: readonly SeriesReading[], box: ElementS
         ? cellGrid(drawn.length, { width, height }, CELL_MIN.gauge) !== null
         : width >= GAUGE_MIN.width && height >= GAUGE_MIN.height
     case 'level':
-      if (several) return levelGrid(drawn.length, { width, height }) !== null
+      if (several) {
+        const grid = levelGrid(drawn.length, { width, height })
+        // Side by side over the scale, a name and a value need the width of both.
+        return grid !== null && (!grid.narrow || width >= narrowLevelWidth(drawn))
+      }
       return height >= (figures === 'one' ? LEVEL_BAR_MIN_PX : LEVEL_MIN_PX)
     case 'heatmap': {
       const plot = height - (height >= 100 ? CLOCK_PX : 0)
@@ -235,14 +405,35 @@ function fits(form: PanelForm, readings: readonly SeriesReading[], box: ElementS
     case 'columns':
     case 'stacked':
       if (figures !== 'one' && box.width < NARROW_PX) return false
+      if (figures === 'each' && !eachFits(drawn, width, panelDensity(box) === 'small')) return false
       return figures === 'none'
-        ? (height - CLOCK_PX) / drawn.length >= ROW_MIN_PX
+        ? (height - CLOCK_PX) / drawn.length >= ROW_MIN_PX &&
+            rowsPlotWidth(drawn, { width, height }) >= PLOT_MIN.width
         : width >= PLOT_MIN.width && height >= PLOT_MIN.height
   }
 }
 
+/** What the whole names and values of small multiples leave to their plots. */
+function rowsPlotWidth(readings: readonly SeriesReading[], size: ElementSize): number {
+  const { left, right } = rowsLayout(size, rowNeeds(readings), 0).plot
+  return right - left
+}
+
+/** The size of a value over its scale in a narrow level. */
+export const NARROW_LEVEL_FIGURE_PX = 14
+
+function narrowLevelWidth(readings: readonly SeriesReading[]): number {
+  const widest = (width: (reading: SeriesReading) => number) => Math.max(...readings.map(width))
+  // The plate of a state and the gap beside it.
+  return (
+    widest(({ label }) => textWidth(label)) +
+    widest((reading) => reservedWidth(reading, NARROW_LEVEL_FIGURE_PX)) +
+    22
+  )
+}
+
 /** How a value form lays several of itself out. */
-export interface CellGrid {
+interface CellGrid {
   columns: number
   rows: number
 }
@@ -279,101 +470,4 @@ export function levelGrid(
     if (columns >= count) break
   }
   return null
-}
-
-/**
- * How an engine panel renders inside its own measured box.
- *
- *   - `full`  — the tile values with their trend chart underneath.
- *   - `tiles` — the values alone; the box has no room left for a chart once the
- *               tiles have taken what they need.
- *
- * Engine tiles are read, not glanced at — several labelled numbers rather than
- * one gauge — so they claim their height first and the chart takes what is left.
- */
-export type EnginePanelMode = 'full' | 'tiles'
-
-/**
- * Below this content height (px) the tiles leave too little for a chart to say
- * anything. Deliberately higher than the hardware panels' threshold: those give
- * their chart the whole box beside a gauge, while here it shares the box with
- * two or three rows of values.
- */
-const TILES_ONLY_BELOW_PX = 200
-
-/** Pick the mode for a measured content box. One nothing has measured yet gets
- *  the richest layout. */
-export function enginePanelMode({ height }: ElementSize): EnginePanelMode {
-  return height > 0 && height < TILES_ONLY_BELOW_PX ? 'tiles' : 'full'
-}
-
-/**
- * What one tile row costs, in ems of the base: the label line, the gap under
- * it, the value line, and the gap to the next row. Everything inside a tile is
- * sized in `em`, so this ratio holds at every scale.
- */
-const ROW_EM = 3.2
-
-/** In `full` mode the chart shares the box, so the tiles size to this much of
- *  it rather than to all of it. */
-const TILES_SHARE = 0.55
-
-/** The identity row above the tiles: fixed-size chrome, not part of the scale. */
-const LABEL_ROW_PX = 16
-
-/** Width the tile block wants, in ems of the base — two columns of a value and
- *  its unit, with room for the longest label above them. Below this the base
- *  comes off the width instead of the height, so a tall sliver of a panel does
- *  not render numbers wider than itself. */
-const WIDTH_EM = 20
-
-/**
- * The size range for the base, which everything in a tile is an em of. The two
- * ends are set by the value — the headline number at 1.7em, the thing an
- * operator actually reads across the room — with the label above it at 0.8em
- * coming along for the ride:
- *
- *   - 10px  → a 17px value, 8px label. The floor is what a 1×2 cell can hold
- *             two rows of; higher and the panels that only just fit today start
- *             clipping a row, which costs a whole value rather than some of its
- *             stroke weight.
- *   - 18px  → a 31px value, 14px label: what the old breakpoints gave a 1920px
- *             display, which is the size these numbers have always been read
- *             at. Past it a panel given a quarter of the page reads as signage
- *             rather than as a dashboard.
- */
-const MIN_TILE_PX = 10
-const MAX_TILE_PX = 18
-
-/** The base for an unmeasured box (jsdom, the frame before ResizeObserver
- *  fires): what the tiles used to render at on a 1080p display, the same
- *  richest-layout fallback the modes take. */
-const UNMEASURED_TILE_PX = 13
-
-/**
- * The base font size (px) for an engine panel's tiles, from the box they have
- * to live in.
- *
- * Tile typography used to key off *viewport* breakpoints, which says nothing
- * about the panel it is inside: a 2×1 cell on a 4K display got the largest
- * numbers in the set and cut them off, while a panel given a quarter of the
- * page kept its 1080p numbers and left the rest of the box empty. One base
- * here scales the whole block, because every size inside a tile is an `em`.
- *
- * `rows` is what the panel stacks vertically — the row count of its tile grid,
- * passed in because only the panel knows it. Fractional is meaningful: a
- * headline tile half again as tall as the ones under it costs 1.5.
- */
-export function engineTileScale(
-  { width, height }: ElementSize,
-  rows: number,
-  mode: EnginePanelMode,
-): number {
-  if (width <= 0 || height <= 0) return UNMEASURED_TILE_PX
-
-  const forTiles = Math.max(0, height - LABEL_ROW_PX) * (mode === 'full' ? TILES_SHARE : 1)
-  const byHeight = forTiles / (Math.max(rows, 1) * ROW_EM)
-  const byWidth = width / WIDTH_EM
-
-  return Math.min(Math.max(Math.min(byHeight, byWidth), MIN_TILE_PX), MAX_TILE_PX)
 }
