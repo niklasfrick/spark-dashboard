@@ -1,0 +1,118 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+// For the type of `cdp()`, which the browser provider declares.
+import type {} from '@vitest/browser-playwright'
+import { cdp, page as browserPage } from 'vitest/browser'
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import App from '@/App'
+import { serveConfiguration } from '@/test/configurationServer'
+import { snapshotAt } from '@/test/snapshot'
+import { MockWebSocket, substituteWebSocket } from '@/test/websocket'
+import type { EngineSnapshot } from '@/types/metrics'
+import '@/index.css'
+
+// The popovers on a phone, in the styled app.
+//
+// Computed font sizes are a question for the real stylesheet. What cannot be
+// asserted here is iOS itself: Safari zooms the page when a field smaller than
+// 16px takes focus, so the font size stands in for the zoom.
+
+const PHONE = { width: 390, height: 844 }
+
+const realWebSocket = globalThis.WebSocket
+let restoreViewport = { width: 0, height: 0 }
+
+beforeAll(() => {
+  restoreViewport = { width: window.innerWidth, height: window.innerHeight }
+  substituteWebSocket()
+})
+
+afterAll(async () => {
+  globalThis.WebSocket = realWebSocket
+  await browserPage.viewport(restoreViewport.width, restoreViewport.height)
+})
+
+beforeEach(() => {
+  serveConfiguration()
+  window.history.replaceState(null, '', '/')
+})
+
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await touchScreen(false)
+})
+
+/** Whether the browser's main pointer is a finger, as on a phone or a tablet. */
+async function touchScreen(enabled: boolean): Promise<void> {
+  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled })
+  await vi.waitFor(() => expect(matchMedia('(pointer: coarse)').matches).toBe(enabled))
+}
+
+async function openApp(viewport: { width: number; height: number }): Promise<void> {
+  await browserPage.viewport(viewport.width, viewport.height)
+  render(<App />)
+  await screen.findByRole('button', { name: 'Page config' })
+}
+
+const click = (name: string | RegExp) =>
+  userEvent.click(screen.getAllByRole('button', { name })[0])
+
+const runningEngine = (endpoint: string): EngineSnapshot => ({
+  engine_type: 'Vllm',
+  endpoint,
+  status: { type: 'Running' },
+  model: null,
+  metrics: null,
+  retained_since: null,
+  recent_requests: [],
+  deployment_mode: 'Native',
+})
+
+const fontSizes = () =>
+  [...document.querySelectorAll('input:not([type=radio]), select')].map((field) =>
+    parseFloat(getComputedStyle(field).fontSize),
+  )
+
+describe('a field on a touch screen', () => {
+  it.each<[string, () => Promise<void>]>([
+    ['in the new page dialog', () => click('Add page')],
+    ['in the page config', () => click('Page config')],
+    [
+      'in a panel’s settings',
+      async () => {
+        await click('Edit layout')
+        await click(/^Configure /)
+      },
+    ],
+  ])('is large enough that iOS does not zoom into it: %s', async (_, open) => {
+    await touchScreen(true)
+    await openApp(PHONE)
+    const onThePage = fontSizes().length
+    await open()
+
+    const sizes = fontSizes()
+    expect(sizes.length).toBeGreaterThan(onThePage)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(16)
+  })
+
+  it('leaves the bar above the panels on one line', async () => {
+    await touchScreen(true)
+    await openApp({ width: 320, height: 568 })
+    // Rotation is offered from two running engines up.
+    const engines = ['http://a:8000', 'http://b:8000'].map(runningEngine)
+    act(() => MockWebSocket.instances.at(-1)!.receive(JSON.stringify({ ...snapshotAt(1), engines })))
+
+    const rotate = screen.getByRole('combobox', { name: 'Engine rotation' }).getBoundingClientRect()
+    const edit = screen.getByRole('button', { name: 'Edit layout' }).getBoundingClientRect()
+    expect(rotate.bottom).toBeGreaterThan(edit.top)
+  })
+
+  it('keeps its small size where the pointer is a mouse', async () => {
+    await openApp({ width: 1280, height: 800 })
+    await click('Page config')
+
+    expect(getComputedStyle(screen.getByRole('textbox', { name: 'Page name' })).fontSize).toBe(
+      '11px',
+    )
+  })
+})

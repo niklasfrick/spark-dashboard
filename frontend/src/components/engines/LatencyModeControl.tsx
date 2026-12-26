@@ -23,7 +23,15 @@ export function LatencyModeControl({ mode, onModeChange }: LatencyModeControlPro
   return (
     <div className="shrink-0 flex items-center gap-2 text-[11px] text-zinc-500 select-none">
       <span className="leading-none">Statistic</span>
-      <div className="relative">
+      <div className="relative rounded-md pointer-coarse:has-focus-visible:outline">
+        {/* On touch the select is 16px, which dwarfs its label, so there it lies
+            invisible over its value written small. */}
+        <span
+          aria-hidden
+          className="hidden pointer-coarse:block border rounded-md pl-2 pr-6 py-1 tabular-nums leading-none bg-white/[0.03] border-white/[0.06] text-zinc-200"
+        >
+          {OPTIONS.find((option) => option.value === mode)?.label}
+        </span>
         <select
           aria-label="Statistic display mode"
           value={mode}
@@ -32,7 +40,7 @@ export function LatencyModeControl({ mode, onModeChange }: LatencyModeControlPro
             if (isLatencyMode(next)) onModeChange(next)
             e.currentTarget.blur()
           }}
-          className="appearance-none border rounded-md pl-2 pr-6 py-1 text-[11px] tabular-nums leading-none transition-colors bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06] text-zinc-200 cursor-pointer"
+          className="appearance-none border rounded-md pl-2 pr-6 py-1 text-[11px] tabular-nums leading-none transition-colors bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06] text-zinc-200 cursor-pointer pointer-coarse:absolute pointer-coarse:inset-0 pointer-coarse:size-full pointer-coarse:opacity-0"
         >
           {OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value} className="bg-[#0d0d10] text-zinc-200">

@@ -51,12 +51,17 @@ export function EngineRotationControl() {
       }`}
     >
       <span>{running ? 'Rotating' : 'Rotate'}</span>
-      <span className="relative flex items-center">
+      <span className="relative flex items-center rounded-sm pointer-coarse:has-focus-visible:outline">
+        {/* On touch the select is 16px, which dwarfs the bar, so there it lies
+            invisible over its value written small. */}
+        <span aria-hidden className="hidden pointer-coarse:inline pr-3 tabular-nums">
+          {engineRotationLabel(setting)}
+        </span>
         <select
           aria-label="Engine rotation"
           value={serializeEngineRotation(setting)}
           onChange={(event) => choose(parseEngineRotation(event.target.value))}
-          className="appearance-none bg-transparent pr-3 uppercase tracking-wider tabular-nums cursor-pointer rounded-sm"
+          className="appearance-none bg-transparent pr-3 uppercase tracking-wider tabular-nums cursor-pointer rounded-sm pointer-coarse:absolute pointer-coarse:inset-0 pointer-coarse:size-full pointer-coarse:opacity-0"
         >
           {SETTINGS.map((option) => (
             <option

@@ -166,6 +166,14 @@
   .engine-rotation-bar { animation: none; transform: none; }
 }
 
+/* iOS Safari zooms the page into a field smaller than 16px when it takes focus,
+   and does not zoom back out. Outside any layer, so it outranks the text size
+   utility on the field, and with a line height that does not clip that size. A
+   mouse is a fine pointer, so a desktop is unaffected. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px; line-height: normal; }
+}
+
 /* Subtle scrollbar for dark theme */
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }

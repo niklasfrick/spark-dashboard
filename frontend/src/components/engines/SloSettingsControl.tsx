@@ -223,7 +223,7 @@ function SloField({ label, unit, value, onChange, onCommit }: SloFieldProps) {
               onCommit()
             }
           }}
-          className="w-16 text-right tabular-nums bg-white/[0.04] border border-white/[0.08] rounded px-1.5 py-0.5 text-zinc-100"
+          className="w-16 pointer-coarse:w-20 text-right tabular-nums bg-white/[0.04] border border-white/[0.08] rounded px-1.5 py-0.5 text-zinc-100"
         />
         <span className="text-[10px] text-zinc-500">{unit}</span>
       </span>
