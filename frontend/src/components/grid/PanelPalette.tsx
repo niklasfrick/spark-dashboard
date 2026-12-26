@@ -1,5 +1,9 @@
 import { useId } from 'react'
-import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
+import {
+  ANCHORED_POPOVER,
+  POPOVER_MAX_HEIGHT,
+  useAnchoredPosition,
+} from '@/hooks/useAnchoredPosition'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { defaultPanelTitle, panelTypesByGroup, type PanelType } from '@/lib/dashboard/panels'
 import { BarButton } from './BarButton'
@@ -53,11 +57,10 @@ export function PanelPalette({
           // fits a phone, over the panels, is measured in the browser test
           // project, which runs no Tailwind build.
           style={{
-            position: 'fixed',
+            ...ANCHORED_POPOVER,
             zIndex: 20,
             width: '14rem',
-            maxHeight: '60vh',
-            overflowY: 'auto',
+            maxHeight: `min(60vh, ${POPOVER_MAX_HEIGHT})`,
           }}
           className="rounded-md border border-white/[0.08] bg-[#0d0d10] p-1 shadow-xl"
         >

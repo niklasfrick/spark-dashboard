@@ -13,11 +13,15 @@ import '@/index.css'
 
 // The popovers on a phone, in the styled app.
 //
-// Computed font sizes are a question for the real stylesheet. What cannot be
-// asserted here is iOS itself: Safari zooms the page when a field smaller than
-// 16px takes focus, so the font size stands in for the zoom.
+// Computed font sizes, what a scroll container clips and where a dialog lands
+// are all questions for a real layout engine and the real stylesheet. What
+// cannot be asserted here is iOS itself: Safari zooms the page when a field
+// smaller than 16px takes focus, so the font size stands in for the zoom.
 
 const PHONE = { width: 390, height: 844 }
+/** What is left of a phone screen that is short, or half covered by a keyboard. */
+const SHORT = { width: 390, height: 400 }
+const SMALL = { width: 320, height: 568 }
 
 const realWebSocket = globalThis.WebSocket
 let restoreViewport = { width: 0, height: 0 }
@@ -114,5 +118,45 @@ describe('a field on a touch screen', () => {
     expect(getComputedStyle(screen.getByRole('textbox', { name: 'Page name' })).fontSize).toBe(
       '11px',
     )
+  })
+})
+
+describe('a popover on a phone', () => {
+  it.each([
+    ['a short one', SHORT],
+    ['a small one', SMALL],
+  ])('keeps the page config on screen and all of it in reach: %s', async (_, viewport) => {
+    await openApp(viewport)
+    await click('Page config')
+
+    const box = screen.getByRole('region', { name: 'Page configuration' }).getBoundingClientRect()
+    expect(box.left).toBeGreaterThanOrEqual(0)
+    expect(box.right).toBeLessThanOrEqual(viewport.width)
+    expect(box.top).toBeGreaterThanOrEqual(0)
+    expect(box.bottom).toBeLessThanOrEqual(viewport.height)
+
+    // The last control scrolls into view inside the popover. Before, the app
+    // around it scrolled instead, header and all, with no way to scroll back.
+    const last = screen.getByRole('button', { name: 'Reset dashboard' })
+    last.focus()
+    const at = last.getBoundingClientRect()
+    expect(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)).toBe(last)
+    expect(screen.getByRole('banner').getBoundingClientRect().top).toBe(0)
+  })
+
+  it('has the new page name on screen by the time it takes focus', async () => {
+    await openApp(PHONE)
+    const focusedAt: number[] = []
+    const record = (event: FocusEvent) => {
+      if (event.target instanceof HTMLInputElement) {
+        focusedAt.push(event.target.getBoundingClientRect().bottom)
+      }
+    }
+    document.addEventListener('focusin', record)
+    await click('Add page')
+    document.removeEventListener('focusin', record)
+
+    expect(focusedAt).toHaveLength(1)
+    expect(focusedAt[0]).toBeLessThanOrEqual(PHONE.height)
   })
 })

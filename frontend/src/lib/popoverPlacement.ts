@@ -43,7 +43,8 @@ export const VIEWPORT_MARGIN = 8
  *   the page is exactly where an operator on a single-engine host finds the
  *   SLO cog. Whatever is chosen is then shifted to fit.
  * - **Vertically**, one with no room below flips above the trigger when there
- *   is room there, and otherwise is shifted up until its bottom fits.
+ *   is room there. Whatever is chosen is then shifted to fit, which a trigger
+ *   that a phone's keyboard covers needs on either side.
  *
  * When the viewport is smaller than the popover, its top-left corner wins: the
  * start of a dialog is the part that says what it is.
@@ -63,10 +64,11 @@ export function placePopover(
   const below = anchor.bottom + POPOVER_GAP
   const above = anchor.top - POPOVER_GAP - popover.height
   const fitsBelow = below + popover.height <= viewport.height - VIEWPORT_MARGIN
-  const top =
-    !fitsBelow && above >= VIEWPORT_MARGIN
-      ? above
-      : clamp(below, VIEWPORT_MARGIN, viewport.height - VIEWPORT_MARGIN - popover.height)
+  const top = clamp(
+    !fitsBelow && above >= VIEWPORT_MARGIN ? above : below,
+    VIEWPORT_MARGIN,
+    viewport.height - VIEWPORT_MARGIN - popover.height,
+  )
 
   return { top, left }
 }

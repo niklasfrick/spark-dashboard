@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
+import { ANCHORED_POPOVER, useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { DEFAULT_SLO, type SloThresholds } from '@/lib/slo'
 
@@ -123,7 +123,7 @@ export function SloSettingsControl({
             // Inline: the placement is computed from this box, so its width
             // must hold anywhere the dialog renders — including the browser
             // test project, which runs no Tailwind build.
-            style={{ position: 'fixed', width: '14rem' }}
+            style={{ ...ANCHORED_POPOVER, width: '14rem' }}
             className="z-50 rounded-md border border-white/[0.08] bg-[#0d0d10]/95 backdrop-blur-sm shadow-xl p-3 text-[11px] text-zinc-200"
           >
             <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">

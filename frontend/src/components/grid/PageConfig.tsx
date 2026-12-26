@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
+import { ANCHORED_POPOVER, useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import type { PageActions } from '@/hooks/usePageActions'
@@ -50,7 +51,11 @@ export function PageConfig({
   readOnly,
   actions,
 }: PageConfigProps) {
-  const { open, setOpen, toggle, containerRef } = useDismissablePopover<HTMLDivElement>()
+  const { open, setOpen, toggle, containerRef, popoverRef } = useDismissablePopover<
+    HTMLDivElement,
+    HTMLElement
+  >()
+  useAnchoredPosition(open, containerRef, popoverRef)
 
   const snapshot = useLatestSnapshot()
   const { value, choices } = pageSourceChoices(page.source, snapshot?.engines ?? [])
@@ -61,15 +66,17 @@ export function PageConfig({
   }
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={containerRef} className="shrink-0">
       <BarButton onClick={toggle} expanded={open}>
         Page config
       </BarButton>
 
       {open && (
         <section
+          ref={popoverRef}
           aria-label="Page configuration"
-          className="absolute right-0 top-full z-20 mt-1 w-72 rounded-md border border-white/[0.08] bg-[#0d0d10] p-2 shadow-xl flex flex-col gap-2"
+          style={{ ...ANCHORED_POPOVER, width: '18rem' }}
+          className="z-20 rounded-md border border-white/[0.08] bg-[#0d0d10] p-2 shadow-xl flex flex-col gap-2"
         >
           {readOnly && (
             <p className="text-[11px] text-amber-300/90 leading-snug">
@@ -168,7 +175,7 @@ export function PageConfig({
 }
 
 function Divider() {
-  return <div className="h-px bg-white/[0.06]" />
+  return <div className="shrink-0 h-px bg-white/[0.06]" />
 }
 
 /**

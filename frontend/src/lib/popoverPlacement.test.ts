@@ -53,6 +53,13 @@ describe('placePopover', () => {
     expect(placePopover(cog, DIALOG, LAPTOP).top).toBe(cog.top - POPOVER_GAP - DIALOG.height)
   })
 
+  it('stays on screen when its trigger is below the bottom of it', () => {
+    // A trigger that the keyboard has covered, with room above it for the popover.
+    const { top } = placePopover(cogAt(600, 900), DIALOG, LAPTOP)
+
+    expect(top).toBe(LAPTOP.height - VIEWPORT_MARGIN - DIALOG.height)
+  })
+
   it('shifts up to fit when there is room neither below nor above', () => {
     const short = { width: 1280, height: 300 }
     const cog = cogAt(600, 120)

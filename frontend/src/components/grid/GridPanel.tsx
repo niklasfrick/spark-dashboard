@@ -1,7 +1,7 @@
 import { Settings2, X } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
+import { ANCHORED_POPOVER, useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { isKnownPanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
@@ -137,7 +137,7 @@ export function GridPanel({
             // Inline: the placement is computed from this box, so its width
             // must hold anywhere the dialog renders — including the browser
             // test project, which runs no Tailwind build.
-            style={{ position: 'fixed', width: '16rem' }}
+            style={{ ...ANCHORED_POPOVER, width: '16rem' }}
             className="z-50 rounded-md border border-[#76B900]/30 bg-[#0d0d10]/95 backdrop-blur-sm shadow-xl p-3 text-[11px] text-zinc-200"
           >
             <PanelSettings panel={panel} {...edits} onClose={close} />
