@@ -3,6 +3,7 @@ import type { PageActions } from '@/hooks/usePageActions'
 import { pagePath } from '@/lib/dashboard/routes'
 import type { DashboardDocument } from '@/lib/dashboard/schema'
 import { NewPageControl } from './NewPageControl'
+import { PageList } from './PageList'
 import { PageTabs } from './PageTabs'
 
 interface PageBarProps {
@@ -14,6 +15,8 @@ interface PageBarProps {
   /** A layout edit session is open on the page being viewed. */
   editing: boolean
   actions: Pick<PageActions, 'busy' | 'create'>
+  /** Set when the bar is in the mobile menu, which then closes on going to a page. */
+  closeMenu?: () => void
 }
 
 /**
@@ -25,21 +28,33 @@ interface PageBarProps {
  * lives in the page below and dies with it, so leaving mid-edit would silently
  * discard work the operator has been told is unsaved, and the way out is the
  * Save and Discard buttons that are already on screen.
+ *
+ * In the mobile menu the same pages and the same "+" are a list of rows.
  */
-export function PageBar({ document, activePageId, readOnly, editing, actions }: PageBarProps) {
+export function PageBar({ document, activePageId, readOnly, editing, actions, closeMenu }: PageBarProps) {
+  const Pages = closeMenu ? PageList : PageTabs
+
   return (
-    <PageTabs
+    <Pages
       pages={document.pages}
       activePageId={activePageId}
       locked={editing || actions.busy}
-      onSelect={(selected) => navigateTo(pagePath(selected))}
+      onSelect={(selected) => {
+        navigateTo(pagePath(selected))
+        closeMenu?.()
+      }}
       addPage={
         <NewPageControl
           pages={document.pages}
           readOnly={readOnly}
           locked={editing}
           busy={actions.busy}
-          onCreate={actions.create}
+          row={closeMenu !== undefined}
+          onCreate={async (layout, name) => {
+            const created = await actions.create(layout, name)
+            if (created) closeMenu?.()
+            return created
+          }}
         />
       }
     />

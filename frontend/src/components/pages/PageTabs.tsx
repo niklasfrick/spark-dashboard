@@ -254,16 +254,19 @@ function OverflowMenu({
   )
 }
 
-function PageLink({
+export function PageLink({
   page,
   active,
   locked,
   onSelect,
+  row = false,
 }: {
   page: DashboardPage
   active: boolean
   locked: boolean
   onSelect: (page: DashboardPage) => void
+  /** A row of the mobile menu, sized for a thumb, rather than a tab. */
+  row?: boolean
 }) {
   return (
     <a
@@ -282,7 +285,7 @@ function PageLink({
         event.preventDefault()
         if (!locked) onSelect(page)
       }}
-      className={`${tabClass(active)} ${locked ? 'cursor-not-allowed opacity-50' : ''}`}
+      className={`${tabClass(active, row)} ${locked ? 'cursor-not-allowed opacity-50' : ''}`}
     >
       {page.name}
     </a>
@@ -299,8 +302,9 @@ function PageLink({
  * The focus ring sits on the tab's border, not outside it, for the same reason:
  * the strip would clip the side of a ring on the first or last tab.
  */
-function tabClass(active: boolean): string {
-  return `block whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] transition-colors focus-visible:-outline-offset-1 ${
+function tabClass(active: boolean, row = false): string {
+  const size = row ? 'truncate px-3 py-[11px] text-sm' : 'px-2.5 py-1 text-[11px]'
+  return `block whitespace-nowrap rounded-md ${size} transition-colors focus-visible:-outline-offset-1 ${
     active
       ? 'bg-[#76B900]/15 text-[#cfe98a] border border-[#76B900]/30'
       : 'border border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]'

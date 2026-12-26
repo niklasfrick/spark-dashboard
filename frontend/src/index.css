@@ -159,11 +159,109 @@
   will-change: transform;
 }
 
+/* Mobile menu (MobileMenu). Every declared `transition` is the way *to* that
+   state: the plain rules time the close, the `data-open` rules the open. */
+.mobile-menu {
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --settle: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Behind a check, because an easing the browser does not know drops the whole
+   transition it is used in: iOS before 17.2 has no linear(). */
+@supports (transition-timing-function: linear(0, 1)) {
+  .mobile-menu { --spring: linear(0, 0.166, 0.503, 0.828, 1.049, 1.15, 1.158, 1.114, 1.057, 1.01, 0.983, 0.974, 0.977, 0.985, 0.994, 1.001, 1.004, 1.004, 1.003, 1.002, 1); }
+}
+
+/* The bars all sit in the centre, and closed is what pushes them apart. To
+   open, they fall together into one line, which then spins and fans out into
+   the X. To close, the X winds back into one line, and the bars spring out of
+   it. The spin and the fan are one move: the X is the line turned to 45deg and
+   to 135deg. */
+.mobile-menu-burger { transition: scale 300ms var(--spring); }
+button:active > .mobile-menu-burger { scale: 0.86; }
+.mobile-menu-burger > span {
+  position: absolute;
+  left: calc(50% - 10px);
+  top: calc(50% - 1px);
+  width: 20px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.mobile-menu-burger > :nth-child(1) {
+  translate: 0 -6px;
+  transition: rotate 200ms ease-in-out, translate 520ms var(--spring) 130ms;
+}
+.mobile-menu-burger > :nth-child(2) {
+  transition: scale 460ms var(--spring) 200ms;
+}
+.mobile-menu-burger > :nth-child(3) {
+  translate: 0 6px;
+  transition: rotate 180ms ease-in-out, translate 520ms var(--spring) 160ms;
+}
+.mobile-menu[data-open='true'] .mobile-menu-burger > :nth-child(1) {
+  translate: 0 0;
+  rotate: 135deg;
+  transition: translate 140ms ease-in-out, rotate 620ms var(--spring) 140ms;
+}
+.mobile-menu[data-open='true'] .mobile-menu-burger > :nth-child(2) {
+  scale: 0 1;
+  transition: scale 120ms ease-in 30ms;
+}
+.mobile-menu[data-open='true'] .mobile-menu-burger > :nth-child(3) {
+  translate: 0 0;
+  rotate: 45deg;
+  transition: translate 140ms ease-in-out 25ms, rotate 620ms var(--spring) 180ms;
+}
+
+/* `visibility` is set by the component. Here it only waits for the fade out. */
+.mobile-menu-scrim {
+  opacity: 0;
+  transition: opacity 240ms ease 60ms, visibility 0s 300ms;
+}
+.mobile-menu[data-open='true'] .mobile-menu-scrim {
+  opacity: 1;
+  transition: opacity 240ms ease;
+}
+.mobile-menu-panel {
+  opacity: 0;
+  translate: 0 -10px;
+  scale: 0.96;
+  transform-origin: calc(100% - 20px) 0;
+  transition: opacity 180ms ease 100ms, translate 200ms ease-in 80ms, scale 200ms ease-in 80ms,
+    visibility 0s 300ms;
+}
+.mobile-menu[data-open='true'] .mobile-menu-panel {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  transition: opacity 160ms ease, translate 420ms var(--settle), scale 420ms var(--settle);
+}
+
+/* The rows arrive from the top down and leave from the bottom up. */
+.mobile-menu-item {
+  --leave: 3;
+  opacity: 0;
+  translate: 0 -12px;
+  transition: opacity 140ms ease, translate 160ms ease-in;
+  transition-delay: calc(var(--leave) * 25ms);
+}
+li.mobile-menu-item:nth-last-child(1) { --leave: 0; }
+li.mobile-menu-item:nth-last-child(2) { --leave: 1; }
+li.mobile-menu-item:nth-last-child(3) { --leave: 2; }
+.mobile-menu[data-open='true'] .mobile-menu-item {
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity 240ms ease, translate 480ms var(--spring);
+  /* Capped, so a long page list is not still arriving when it is read. */
+  transition-delay: calc(60ms + min(var(--turn, 0), 8) * 40ms);
+}
+
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   .animate-pulse-dot { animation: none; }
   /* Held full rather than hidden: it is also what says rotation is running. */
   .engine-rotation-bar { animation: none; transform: none; }
+  .mobile-menu * { transition: none !important; }
 }
 
 /* iOS Safari zooms the page into a field smaller than 16px when it takes focus,

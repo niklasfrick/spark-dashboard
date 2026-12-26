@@ -747,10 +747,12 @@ A configuration holds any number of named **pages** — separate arrangements of
 panels, kept side by side rather than one being chosen permanently. They are
 switched between from the tabs in the header and added from the **+** after the
 last tab; tabs that do not fit the header move into an overflow menu rather than
-pushing it out of shape. The page in view is renamed, moved and deleted from
-its **Page config**, beside *Edit layout*. **Move left** and **Move right**
-swap it with the tab beside it and store the new order at once; the page keeps
-its URL.
+pushing it out of shape. On a screen 640 px wide or less the header is only the
+title and a menu button; the pages, **Add page** and the connection status are in
+the menu, and a dot on the button says when the connection is lost. The page in
+view is renamed, moved and deleted from its **Page config**, beside *Edit
+layout*. **Move left** and **Move right** swap it with the tab beside it and
+store the new order at once; the page keeps its URL.
 
 The **+** opens **New page**: a name, and what the page starts from — the
 **Standard layout**, chosen already, or an empty page to fill from the palette. An
@@ -1027,7 +1029,7 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │       ├── components/
 │       │   ├── grid/           GridPage, edit bar, palette, page and panel settings
 │       │   │   └── panels/     One component per panel type
-│       │   ├── pages/          Header page tabs, New page dialog
+│       │   ├── pages/          Header page tabs, mobile page list, New page dialog
 │       │   ├── engines/        Engine tiles, gauges and per-panel controls
 │       │   ├── charts/         TimeSeriesChart, CoreHeatmap
 │       │   └── gauges/         ArcGauge, HBar

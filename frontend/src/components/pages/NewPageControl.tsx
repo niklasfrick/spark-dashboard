@@ -18,6 +18,8 @@ interface NewPageControlProps {
   busy: boolean
   /** Makes the page and lands on it. Resolves to whether it was stored. */
   onCreate: (layout: StartingLayout | null, name: string) => Promise<boolean>
+  /** The trigger is a labelled row of the mobile menu rather than the bare "+". */
+  row?: boolean
 }
 
 /** What a page can start from: each starting layout, then nothing. The first is preselected. */
@@ -42,7 +44,7 @@ const CHOICES: ReadonlyArray<{ label: string; layout: StartingLayout | null }> =
  * Like any dialog here it renders into the body, placed against the viewport,
  * so on a phone it is not cut off at the header's edge.
  */
-export function NewPageControl({ pages, readOnly, locked, busy, onCreate }: NewPageControlProps) {
+export function NewPageControl({ pages, readOnly, locked, busy, onCreate, row = false }: NewPageControlProps) {
   const { open, setOpen, toggle, containerRef, popoverRef } =
     useDismissablePopover<HTMLButtonElement>()
   useAnchoredPosition(open, containerRef, popoverRef)
@@ -71,14 +73,14 @@ export function NewPageControl({ pages, readOnly, locked, busy, onCreate }: NewP
         // Sized inline, border and padding included: the strip reserves exactly
         // this width for it, and must hold where no stylesheet has loaded.
         style={{
-          width: ADD_PAGE_BUTTON_SIZE,
-          height: ADD_PAGE_BUTTON_SIZE,
+          width: row ? '100%' : ADD_PAGE_BUTTON_SIZE,
+          height: row ? 44 : ADD_PAGE_BUTTON_SIZE,
           padding: 0,
           boxSizing: 'border-box',
         }}
         className="flex items-center justify-center rounded-md border border-white/[0.08] text-sm leading-none text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition-colors"
       >
-        <span aria-hidden>+</span>
+        <span aria-hidden>{row ? '+ Add page' : '+'}</span>
       </button>
 
       {open &&
