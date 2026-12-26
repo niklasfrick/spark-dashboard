@@ -565,6 +565,7 @@ describe('MetricsHistoryStore memory and per-core series', () => {
     store.backfill([host(1_000, 50)])
     store.ingest(host(2_000, 60))
 
+    expect(values(store, 'memoryUsed')).toHaveLength(2)
     expect(values(store, 'memoryGpu')).toEqual([24, 24])
     expect(values(store, 'memoryCpu')).toEqual([40, 40])
     expect(values(store, 'memoryCached')).toEqual([8, 8])

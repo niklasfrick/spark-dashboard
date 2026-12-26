@@ -3,6 +3,7 @@ import { metricGroupOf } from '@/lib/engineMetrics'
 import { LATENCY_GROUPS, type LatencyDimension } from '@/lib/latencyMode'
 import type { MetricGroup } from '@/types/metrics'
 import { PANEL_DESCRIPTIONS, type EngineSource } from './descriptions'
+import { offeredForms } from './forms'
 import { panelBindingKind, panelMetricGroups } from './panels'
 
 const entries = Object.entries(PANEL_DESCRIPTIONS)
@@ -65,10 +66,13 @@ describe('every description', () => {
       if (!parts) continue
       const ids = series.map((s) => s.id)
       expect(ids, type).toEqual(expect.arrayContaining([...parts.series]))
-      if (parts.of) expect(ids, type).toContain(parts.of)
       const units = series.filter((s) => parts.series.includes(s.id)).map((s) => s.unit)
       expect(new Set(units).size, type).toBe(1)
     }
+  })
+
+  it('recommends a form its panel type offers', () => {
+    for (const [type, { auto }] of entries) expect(offeredForms(type), type).toContain(auto)
   })
 
   it('reads what its panel type binds to', () => {
@@ -79,8 +83,9 @@ describe('every description', () => {
   it('keeps no history of a running total, which would only plot as a ramp', () => {
     for (const [type, description] of entries) {
       if (description.source !== 'engine') continue
-      for (const { id, counter, source } of description.series) {
-        if (counter) expect(source, `${type} ${id}`).not.toHaveProperty('history')
+      for (const { id, source } of description.series) {
+        if (!('field' in source) || !/_total$|^total_/.test(source.field)) continue
+        expect(source, `${type} ${id}`).not.toHaveProperty('history')
       }
     }
   })

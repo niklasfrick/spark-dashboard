@@ -15,7 +15,7 @@
 
 import { formatGiB } from '@/lib/format'
 import { gpuIndexOf } from '@/lib/identity'
-import { gpuMemoryPercent, memoryParts, memoryUsedPercent } from '@/lib/memorySplit'
+import { gpuMemoryPercent, memoryParts } from '@/lib/memorySplit'
 import { THRESHOLDS } from '@/lib/theme'
 import type { EngineMetricReader, NumericEngineMetric } from '@/lib/engineMetrics'
 import type { LatencyDimension, LatencyMode } from '@/lib/latencyMode'
@@ -27,10 +27,12 @@ import type {
 } from '@/lib/metricsHistoryStore'
 import type { SloThresholds } from '@/lib/slo'
 import type { GpuMetrics, MetricGroup, MetricsSnapshot } from '@/types/metrics'
+import type { PanelForm } from './forms'
+import type { Limits } from './limits'
 import type { PANEL_TYPES, PanelType } from './panels'
 
-/** What a value is counted in. Decides how it is written (`formatReading`) and,
- *  unless a series says otherwise, which others it shares a y-axis with. */
+/** What a value is counted in. Decides how it is written (`formatReading`) and
+ *  which others it can share a plot with. */
 export type Unit =
   | 'percent'
   /** A percentage whose tenths matter: 99.4% goodput is not 100%. */
@@ -47,13 +49,6 @@ export type Unit =
   | 'count'
   | 'per-step'
   | 'tokens-per-draft'
-
-export interface Thresholds {
-  warning: number
-  critical: number
-  /** Read against the value's share of full scale, in percent (GPU power). */
-  of?: 'scale'
-}
 
 /** What a GPU panel reads. */
 export interface GpuSubject {
@@ -82,16 +77,9 @@ interface SeriesTraits {
   id: string
   label: string
   unit: Unit
-  /** The strip a trend form plots it in. Defaults to the unit. */
-  plot?: string
-  thresholds?: Thresholds
-  /** Which way is good: colours the trend arrow, and `'higher'` turns the
-   *  thresholds round. */
-  better?: 'higher' | 'lower'
-  /** Spans the row in the figure form. */
+  /** Speaks for the panel where there is room for one value: the header of a
+   *  stack, the first line of a figure. */
   headline?: true
-  /** A running total: counts up between samples, never plotted. */
-  counter?: true
   /** Shown only above zero, or to say it is not reported: the count appearing
    *  at all is the signal. */
   quietAtZero?: true
@@ -103,6 +91,8 @@ export interface HardwareSeries<S, H extends string> extends SeriesTraits {
   read: (subject: S) => number | null
   /** Full scale: a constant, or read off the device (the power limit). */
   max?: number | ((subject: S) => number | null)
+  /** What the value is judged by: constants, or read off the device. */
+  limits?: Limits | ((subject: S) => Limits | null)
   /** The history series. Absent on a current-value-only series. */
   history?: H
   /** A line under the value: "24.0 GB / 48.0 GB". */
@@ -123,6 +113,7 @@ export interface EngineSeries extends SeriesTraits {
   source: EngineSource
   /** Full scale: a constant, or another field (`experts_total`). */
   max?: number | NumericEngineMetric
+  limits?: Limits
   detail?: (subject: EngineSubject) => string | null
 }
 
@@ -143,13 +134,12 @@ export interface SeriesFamily {
 }
 
 interface DescriptionCommon<S> {
-  /** How Automatic shares the box: a readout beside the plot, or figures above it. */
-  arrangement: 'beside' | 'above'
-  /** The plot Automatic draws. Absent means a line. */
-  plot?: 'stacked'
-  /** Series that add up to a whole. The stacked form stacks them, and they
-   *  segment the gauge and the level of `of`. */
-  parts?: { series: readonly string[]; of?: string; whole?: (subject: S) => number | null }
+  /** The form recommended for the type: what a panel draws until its operator
+   *  picks another. */
+  auto: PanelForm
+  /** Series that add up to a whole, bottom of the stack first. `whole` is the
+   *  full scale they are read against, where there is one. */
+  parts?: { series: readonly string[]; whole?: (subject: S) => number | null }
   /** A sentence in place of every form: the device lacks the sensor, the
    *  feature is not in use. */
   notice?: (subject: S) => string | null
@@ -177,6 +167,14 @@ export type DescribedPanelType = {
   [K in PanelType]: (typeof PANEL_TYPES)[K] extends { bespoke: true } ? never : K
 }[PanelType]
 
+/** Limits given as percentages of a full scale, in its own unit. None without
+ *  a scale to take them of. */
+function shareOf(scale: number | null, percent: Limits): Limits | null {
+  return scale
+    ? { warning: (scale * percent.warning) / 100, critical: (scale * percent.critical) / 100 }
+    : null
+}
+
 /** The GPU by name, and on a host with several by index too: two of a kind
  *  share a name, and the metric alone would not say whose numbers these are. */
 function gpuDevice({ gpu, multiGpu }: GpuSubject): string | null {
@@ -195,22 +193,20 @@ function throughput(phase: {
 }): EngineDescription {
   return {
     source: 'engine',
-    arrangement: 'above',
+    auto: 'area',
     series: [
-      { id: 'live', label: 'Live', unit: 'tokens-per-sec', better: 'higher', source: phase.live },
-      { id: 'avg', label: 'Avg', unit: 'tokens-per-sec', better: 'higher', source: phase.average },
+      { id: 'live', label: 'Live', unit: 'tokens-per-sec', source: phase.live },
+      { id: 'avg', label: 'Avg', unit: 'tokens-per-sec', source: phase.average },
       {
         id: 'per-request',
         label: 'Per-Req Avg',
         unit: 'tokens-per-sec',
-        better: 'higher',
         source: phase.perRequest,
       },
       {
         id: 'total',
         label: phase.totalLabel,
         unit: 'tokens',
-        counter: true,
         source: phase.total,
       },
     ],
@@ -221,22 +217,19 @@ function throughput(phase: {
 const GOODPUT = {
   unit: 'percent-tenths',
   max: 100,
-  better: 'higher',
-  thresholds: { warning: 99, critical: 90 },
+  limits: { warning: 99, critical: 90, below: true },
 } as const
 
 const ACCEPTANCE = {
   unit: 'percent',
   max: 100,
-  better: 'higher',
-  thresholds: { warning: 70, critical: 40 },
 } as const
 
 /** Both counts are signs of an engine under memory pressure, so any is bad. */
 const PRESSURE = {
   unit: 'count',
   quietAtZero: true,
-  thresholds: { warning: 1, critical: 1 },
+  limits: { warning: 1, critical: 1 },
 } as const
 
 /** One entry per numeric panel type. A type added to `PANEL_TYPES` does not
@@ -244,7 +237,7 @@ const PRESSURE = {
 export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = {
   'gpu-utilization': {
     source: 'gpu',
-    arrangement: 'beside',
+    auto: 'line',
     device: gpuDevice,
     notice: ({ gpu }) =>
       gpu.utilization_percent === null ? 'This GPU does not report its utilization.' : null,
@@ -261,7 +254,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   'gpu-temperature': {
     source: 'gpu',
-    arrangement: 'beside',
+    auto: 'line',
     device: gpuDevice,
     notice: ({ gpu }) =>
       gpu.temperature_celsius === null ? 'This GPU does not report its temperature.' : null,
@@ -271,7 +264,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         label: 'GPU Temp',
         unit: 'celsius',
         max: 100,
-        thresholds: THRESHOLDS.gpuTemp,
+        limits: THRESHOLDS.gpuTemp,
         history: 'gpuTemp',
         read: ({ gpu }) => gpu.temperature_celsius,
       },
@@ -279,7 +272,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   'gpu-power': {
     source: 'gpu',
-    arrangement: 'beside',
+    auto: 'gauge',
     device: gpuDevice,
     notice: ({ gpu }) =>
       gpu.power_watts === null ? 'This GPU does not report its power draw.' : null,
@@ -295,7 +288,9 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
           gpu.power_limit_watts === null && gpu.power_peak_watts
             ? `${Math.round(gpu.power_peak_watts)} W peak`
             : null,
-        thresholds: { ...THRESHOLDS.gpuPower, of: 'scale' },
+        // Of the limit only: a share of the highest draw seen so far says
+        // nothing about what is safe.
+        limits: ({ gpu }) => shareOf(gpu.power_limit_watts, THRESHOLDS.gpuPower),
         history: 'gpuPower',
         read: ({ gpu }) => gpu.power_watts,
       },
@@ -303,7 +298,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   'gpu-clock': {
     source: 'gpu',
-    arrangement: 'beside',
+    auto: 'line',
     device: gpuDevice,
     notice: ({ gpu }) =>
       gpu.clock_graphics_mhz === null ? 'This GPU does not report its clock.' : null,
@@ -321,7 +316,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   // host's `memory` panel is the one with that machine's numbers.
   'gpu-memory': {
     source: 'gpu',
-    arrangement: 'beside',
+    auto: 'level',
     device: gpuDevice,
     notice: ({ gpu }) =>
       gpuMemoryPercent(gpu) === null ? 'This GPU does not report its own memory pool.' : null,
@@ -343,7 +338,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   'gpu-fan': {
     source: 'gpu',
-    arrangement: 'beside',
+    auto: 'level',
     device: gpuDevice,
     notice: ({ gpu }) => (gpu.fan_speed_percent === null ? 'This GPU has no fan to report.' : null),
     series: [
@@ -360,8 +355,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   'gpu-pcie': {
     source: 'gpu',
-    arrangement: 'beside',
-    plot: 'stacked',
+    auto: 'line',
     device: gpuDevice,
     notice: ({ gpu }) =>
       gpu.pcie_rx_bytes_per_sec === null && gpu.pcie_tx_bytes_per_sec === null
@@ -388,7 +382,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
 
   'cpu-utilization': {
     source: 'host',
-    arrangement: 'beside',
+    auto: 'line',
     device: ({ cpu }) => cpu.name,
     series: [
       {
@@ -396,7 +390,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         label: 'CPU',
         unit: 'percent',
         max: 100,
-        thresholds: THRESHOLDS.cpuUsage,
+        limits: THRESHOLDS.cpuUsage,
         history: 'cpuAggregate',
         read: ({ cpu }) => cpu.aggregate_percent,
       },
@@ -404,7 +398,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   'cpu-cores': {
     source: 'host',
-    arrangement: 'beside',
+    auto: 'heatmap',
     device: ({ cpu }) => cpu.name,
     notice: ({ cpu }) =>
       cpu.per_core.length === 0 ? 'This host reports no per-core load.' : null,
@@ -413,7 +407,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       label: 'CPU cores',
       unit: 'percent',
       max: 100,
-      bands: [10, 40, 70, 90],
+      bands: [20, 40, 60, 80],
       members: ({ cpu }) =>
         cpu.per_core.map((core) => ({
           id: `core:${core.id}`,
@@ -425,27 +419,24 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   memory: {
     source: 'host',
-    arrangement: 'beside',
+    auto: 'stacked',
     // The pool's size is this panel's "which hardware": on a unified host it is
     // the one pool the GPU also draws from.
     device: ({ memory }) => {
       const pool = formatGiB(memory.display_total_bytes ?? memory.total_bytes)
       return memory.is_unified ? `${pool} Unified` : pool
     },
-    parts: {
-      series: ['gpu', 'cpu', 'cache'],
-      of: 'used',
-      whole: ({ memory }) => memory.total_bytes,
-    },
+    parts: { series: ['gpu', 'cpu', 'cache'], whole: ({ memory }) => memory.total_bytes },
     series: [
       {
         id: 'used',
         label: 'Used',
-        unit: 'percent',
-        max: 100,
+        unit: 'bytes',
+        max: ({ memory }) => memory.total_bytes,
+        limits: ({ memory }) => shareOf(memory.total_bytes, THRESHOLDS.memoryUsage),
         headline: true,
-        history: 'memoryUsedPercent',
-        read: ({ memory }) => memoryUsedPercent(memory),
+        history: 'memoryUsed',
+        read: ({ memory }) => memory.used_bytes,
       },
       {
         id: 'gpu',
@@ -479,8 +470,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   'disk-io': {
     source: 'host',
-    arrangement: 'beside',
-    plot: 'stacked',
+    auto: 'line',
     device: ({ disk }) => disk.name,
     parts: { series: ['read', 'write'] },
     series: [
@@ -502,8 +492,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   'network-io': {
     source: 'host',
-    arrangement: 'beside',
-    plot: 'stacked',
+    auto: 'line',
     device: ({ network }) => network.name,
     parts: { series: ['rx', 'tx'] },
     series: [
@@ -538,58 +527,44 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
     total: { field: 'total_generation_tokens' },
     totalLabel: 'Generated',
   }),
-  // Three strips of milliseconds, by magnitude: a wait is hundreds, a token
-  // tens or fewer, a whole request thousands. On one axis the largest would
-  // flatten the rest.
   'engine-latency': {
     source: 'engine',
-    arrangement: 'above',
+    auto: 'line',
     series: [
       {
         id: 'ttft',
         label: 'TTFT',
         unit: 'ms',
-        plot: 'wait',
-        better: 'lower',
         source: { latency: 'ttft' },
       },
       {
         id: 'queue',
         label: 'Queue',
         unit: 'ms',
-        plot: 'wait',
-        better: 'lower',
         source: { field: 'queue_time_ms', history: 'queueTime' },
       },
       {
         id: 'itl',
         label: 'ITL',
         unit: 'ms',
-        plot: 'token',
-        better: 'lower',
         source: { latency: 'itl' },
       },
       {
         id: 'tpot',
         label: 'TPOT',
         unit: 'ms',
-        plot: 'token',
-        better: 'lower',
         source: { latency: 'tpot' },
       },
       {
         id: 'e2e',
         label: 'E2E',
         unit: 'ms',
-        plot: 'e2e',
-        better: 'lower',
         source: { latency: 'e2e' },
       },
       {
         id: 'batch',
         label: 'Batch',
         unit: 'per-step',
-        better: 'higher',
         source: { field: 'avg_batch_size', history: 'batchSize' },
       },
     ],
@@ -598,7 +573,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   // a series sampled as it arrives would hold figures read at old ones.
   'engine-slo-goodput': {
     source: 'engine',
-    arrangement: 'above',
+    auto: 'level',
     series: [
       {
         ...GOODPUT,
@@ -615,14 +590,13 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   },
   'engine-requests': {
     source: 'engine',
-    arrangement: 'above',
+    auto: 'columns',
     parts: { series: ['active', 'queued'] },
     series: [
       {
         id: 'active',
         label: 'Active',
         unit: 'count',
-        plot: 'in-flight',
         source: { field: 'active_requests', history: 'activeRequests' },
         detail: ({ metric, reports }) => {
           const slots = reports('RequestSlots') ? metric('request_slots') : null
@@ -633,39 +607,33 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         id: 'queued',
         label: 'Queued',
         unit: 'count',
-        plot: 'in-flight',
         source: { field: 'queued_requests', history: 'queuedRequests' },
       },
-      // The retained total keeps climbing, so it would flatten the two live
-      // counts on their axis.
       {
         id: 'total',
         label: 'Total',
         unit: 'count',
-        plot: 'served',
-        source: { field: 'total_requests', history: 'totalRequests' },
+        source: { field: 'total_requests' },
       },
       { ...PRESSURE, id: 'swapped', label: 'Swapped', source: { field: 'swapped_requests' } },
       {
         ...PRESSURE,
         id: 'preempted',
         label: 'Preempt',
-        counter: true,
         source: { field: 'preemptions_total' },
       },
     ],
   },
   'engine-cache': {
     source: 'engine',
-    arrangement: 'above',
+    auto: 'line',
     series: [
       {
         id: 'kv',
         label: 'KV Cache',
         unit: 'percent',
         max: 100,
-        thresholds: THRESHOLDS.kvCache,
-        better: 'lower',
+        limits: THRESHOLDS.kvCache,
         source: { field: 'kv_cache_percent', history: 'kvCache' },
       },
       {
@@ -679,14 +647,13 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         id: 'prefix-queries',
         label: 'Prefix Queries',
         unit: 'tokens',
-        counter: true,
         source: { field: 'prefix_cache_queries_total' },
       },
     ],
   },
   'engine-spec-decode': {
     source: 'engine',
-    arrangement: 'above',
+    auto: 'table',
     notice: specDecodeNotice,
     series: [
       {
@@ -705,21 +672,18 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         id: 'accept-length',
         label: 'Accept Len',
         unit: 'tokens-per-draft',
-        better: 'higher',
         source: { field: 'spec_decode_mean_acceptance_length', history: 'specAcceptanceLength' },
       },
       {
         id: 'accepted',
         label: 'Accepted',
         unit: 'tokens',
-        counter: true,
         source: { field: 'spec_decode_accepted_tokens_total' },
       },
       {
         id: 'drafted',
         label: 'Draft',
         unit: 'tokens',
-        counter: true,
         source: { field: 'spec_decode_draft_tokens_total' },
       },
     ],
@@ -728,7 +692,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
   // (ADR-0004), so they are not `parts` of anything.
   'engine-experts': {
     source: 'engine',
-    arrangement: 'above',
+    auto: 'table',
     series: [
       {
         id: 'on-gpu',

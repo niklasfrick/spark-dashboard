@@ -14,7 +14,17 @@ import {
 } from './forms'
 import { PANEL_TYPE_IDS } from './panels'
 
-const SCALE_AND_TREND: PanelForm[] = ['figure', 'gauge', 'level', 'line', 'area', 'columns']
+const TREND: PanelForm[] = ['figure', 'line', 'area', 'columns', 'table']
+const PARTS: PanelForm[] = ['figure', 'line', 'area', 'columns', 'stacked', 'table']
+const SCALE_AND_TREND: PanelForm[] = [
+  'figure',
+  'gauge',
+  'level',
+  'line',
+  'area',
+  'columns',
+  'table',
+]
 
 /** What each panel type offers in its settings, written out: the rules derive
  *  it, and this is what an operator should find there. */
@@ -22,23 +32,23 @@ const OFFERED: Record<string, PanelForm[]> = {
   'gpu-utilization': SCALE_AND_TREND,
   'gpu-temperature': SCALE_AND_TREND,
   'gpu-power': SCALE_AND_TREND,
-  'gpu-clock': ['figure', 'line', 'area', 'columns'],
+  'gpu-clock': TREND,
   'gpu-memory': SCALE_AND_TREND,
   'gpu-fan': SCALE_AND_TREND,
-  'gpu-pcie': ['figure', 'line', 'area', 'columns', 'stacked', 'table'],
+  'gpu-pcie': PARTS,
   'cpu-utilization': SCALE_AND_TREND,
-  'cpu-cores': ['level', 'heatmap', 'cells'],
-  memory: [...SCALE_AND_TREND, 'stacked', 'table'],
-  'disk-io': ['figure', 'line', 'area', 'columns', 'stacked', 'table'],
-  'network-io': ['figure', 'line', 'area', 'columns', 'stacked', 'table'],
-  'engine-prefill-throughput': ['figure', 'line', 'area', 'columns', 'table'],
-  'engine-decode-throughput': ['figure', 'line', 'area', 'columns', 'table'],
-  'engine-latency': ['figure', 'line', 'area', 'columns', 'table'],
+  'cpu-cores': ['level', 'heatmap', 'cells', 'table'],
+  memory: ['figure', 'gauge', 'level', 'line', 'area', 'columns', 'stacked', 'table'],
+  'disk-io': PARTS,
+  'network-io': PARTS,
+  'engine-prefill-throughput': TREND,
+  'engine-decode-throughput': TREND,
+  'engine-latency': TREND,
   'engine-slo-goodput': ['figure', 'gauge', 'level', 'table'],
-  'engine-requests': ['figure', 'line', 'area', 'columns', 'stacked', 'table'],
-  'engine-cache': [...SCALE_AND_TREND, 'table'],
-  'engine-spec-decode': [...SCALE_AND_TREND, 'table'],
-  'engine-experts': [...SCALE_AND_TREND, 'table'],
+  'engine-requests': PARTS,
+  'engine-cache': SCALE_AND_TREND,
+  'engine-spec-decode': SCALE_AND_TREND,
+  'engine-experts': SCALE_AND_TREND,
   'gpu-events': [],
   'engines-overview': [],
   'engine-status': [],
@@ -177,16 +187,20 @@ describe('formDraws', () => {
     expect(formDraws('stacked', 'memory', 'used')).toBe(false)
   })
 
-  it('counts the parts that segment a gauge as drawn', () => {
+  it('leaves out of a gauge what has no full scale', () => {
     expect(formDraws('gauge', 'memory', 'used')).toBe(true)
-    expect(formDraws('gauge', 'memory', 'gpu')).toBe(true)
-    expect(formDraws('gauge', 'memory', 'free')).toBe(false)
+    expect(formDraws('gauge', 'memory', 'gpu')).toBe(false)
   })
 
-  it('leaves nothing out of a figure, a table or automatic', () => {
-    for (const form of ['figure', 'table', undefined] as const) {
+  it('leaves nothing out of a figure or a table', () => {
+    for (const form of ['figure', 'table'] as const) {
       expect(formDraws(form, 'engine-cache', 'prefix-queries')).toBe(true)
     }
+  })
+
+  it('answers for the recommended form under automatic', () => {
+    expect(formDraws(undefined, 'engine-cache', 'prefix-queries')).toBe(false)
+    expect(formDraws(undefined, 'engine-experts', 'host-ram')).toBe(true)
   })
 
   it('draws no series the type does not have', () => {
@@ -199,18 +213,23 @@ describe('panelUsesWindow', () => {
   it('follows the chosen form', () => {
     expect(panelUsesWindow({ type: 'gpu-power', form: 'line' })).toBe(true)
     expect(panelUsesWindow({ type: 'gpu-power', form: 'gauge' })).toBe(false)
-    expect(panelUsesWindow({ type: 'gpu-power', form: 'figure' })).toBe(false)
     expect(panelUsesWindow({ type: 'cpu-cores', form: 'heatmap' })).toBe(true)
     expect(panelUsesWindow({ type: 'cpu-cores', form: 'level' })).toBe(false)
   })
 
-  it('needs a history under a table or automatic', () => {
-    expect(panelUsesWindow({ type: 'gpu-power' })).toBe(true)
-    expect(panelUsesWindow({ type: 'engine-latency', form: 'table' })).toBe(true)
+  it('reaches the low, peak and average of a figure or a table, where there is a history', () => {
+    for (const form of ['figure', 'table'] as const) {
+      expect(panelUsesWindow({ type: 'engine-latency', form })).toBe(true)
+      expect(panelUsesWindow({ type: 'engine-slo-goodput', form })).toBe(false)
+    }
+    expect(panelUsesWindow({ type: 'cpu-cores', form: 'table' })).toBe(true)
+  })
+
+  it('follows the recommended form under automatic', () => {
+    expect(panelUsesWindow({ type: 'gpu-utilization' })).toBe(true)
+    // A gauge and a level, which show now.
+    expect(panelUsesWindow({ type: 'gpu-power' })).toBe(false)
     expect(panelUsesWindow({ type: 'engine-slo-goodput' })).toBe(false)
-    expect(panelUsesWindow({ type: 'engine-slo-goodput', form: 'table' })).toBe(false)
-    // Automatic is cells there, which show now.
-    expect(panelUsesWindow({ type: 'cpu-cores' })).toBe(false)
   })
 
   it('takes a bespoke type’s own word for it', () => {
