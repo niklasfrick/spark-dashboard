@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import { ThemeSwitch } from './ThemeSwitch'
 import { ConnectionBadge } from './ConnectionBadge'
 import { SINGLE_COLUMN_BREAKPOINT } from './grid/breakpoint'
 import { MobileMenu } from './MobileMenu'
@@ -35,13 +36,7 @@ export function AppHeader({
     // Above the page while narrow, so the open menu covers the panels below it.
     // The dialogs in the body are z-50 and stay on top.
     <header className={`${narrow ? 'relative z-40 ' : ''}shrink-0 border-b border-white/[0.04] px-4 py-1.5 flex items-center gap-3`}>
-      <h1
-        className="shrink-0 text-xl font-semibold text-zinc-100 tracking-tight"
-        style={{ fontFamily: 'Inter, sans-serif' }}
-      >
-        <span className="text-[#76B900]">Spark</span>{' '}
-        <span className="text-zinc-500 font-normal">Dashboard</span>
-      </h1>
+      <h1 className="shrink-0 text-[15px] font-bold">Spark Dashboard</h1>
 
       {narrow ? (
         <MobileMenu status={status} isStale={isStale} pages={pages} />
@@ -51,7 +46,8 @@ export function AppHeader({
 
           {/* `ml-auto` rather than `justify-between`, so the badge stays hard right
               whether or not there are pages between it and the title. */}
-          <div className="ml-auto shrink-0">
+          <div className="ml-auto shrink-0 flex items-center gap-3">
+            <ThemeSwitch />
             <ConnectionBadge status={status} isStale={isStale} />
           </div>
         </>

@@ -11,7 +11,7 @@
 # deleted and the README's image link is pointed at the new GIF.
 #
 # Needs ffmpeg, Playwright's chromium (`cd frontend && npx playwright install
-# chromium`), and internet access for the Hugging Face avatars and Google Fonts.
+# chromium`), and internet access for the Hugging Face avatars.
 
 set -euo pipefail
 

@@ -3,7 +3,6 @@ import { HBar } from '@/components/gauges/HBar'
 import { TimeSeriesChart } from '@/components/charts/TimeSeriesChart'
 import { formatGiB } from '@/lib/format'
 import { gpuMemoryPercent } from '@/lib/memorySplit'
-import { NVIDIA_THEME } from '@/lib/theme'
 import { gpuLabel } from './gpuLabel'
 import { GpuPanelNotice, PanelNotice } from './PanelNotice'
 import { HardwarePanelBody } from './HardwarePanelBody'
@@ -41,7 +40,7 @@ export function GpuMemoryPanel({ panel }: PanelContentProps) {
     {
       value: used,
       total,
-      color: NVIDIA_THEME.accent,
+      color: 'var(--mark)',
       label: `${formatGiB(used, 1)} / ${formatGiB(total, 1)}`,
     },
   ]

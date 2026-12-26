@@ -4,7 +4,6 @@ import { useLatestSnapshot, useMetricSeries } from '@/hooks/useMetricsStore'
 import { aggregateEngines, groupRunningByProvider } from '@/lib/engineAggregate'
 import { fmtInt, fmtVal, formatTps, formatTtft } from '@/lib/format'
 import { ALL_ENGINES_KEY, engineSeries } from '@/lib/metricsHistoryStore'
-import { NVIDIA_THEME } from '@/lib/theme'
 import { EngineChip } from './engineIdentity'
 import { EnginePanelBody } from './EnginePanelBody'
 import { PanelNotice } from './PanelNotice'
@@ -78,7 +77,6 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
           data={decode}
           unit="tok/s"
           seriesLabel="All engines"
-          color={NVIDIA_THEME.chartLine}
         />
       }
     />

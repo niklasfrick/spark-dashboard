@@ -5,6 +5,7 @@ import { useMetricsStore } from './hooks/useMetricsStore'
 import { useLastViewedPage } from './hooks/useLastViewedPage'
 import { usePageActions } from './hooks/usePageActions'
 import { useRoute } from './hooks/useRoute'
+import { useTheme } from './hooks/useTheme'
 import { LogStreamProvider } from './hooks/LogStreamProvider'
 import { MetricsStoreProvider } from './hooks/MetricsStoreProvider'
 import { AppHeader } from './components/AppHeader'
@@ -66,7 +67,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   const actions = usePageActions(document, page?.id, save, reset)
 
   return (
-    <div className="h-dvh flex flex-col bg-[#08080a] overflow-hidden">
+    <div className="h-dvh flex flex-col overflow-hidden">
       <AppHeader
         status={connectionStatus}
         isStale={isStale}
@@ -128,7 +129,7 @@ function MissingPage({ pageId }: { pageId: string }) {
         <p className="text-zinc-400 mb-4">
           The dashboard configuration has no page “{pageId}”. It may have been deleted.
         </p>
-        <a href="/" className="text-[#76B900] hover:underline">
+        <a href="/" className="underline">
           Back to the dashboard
         </a>
       </div>
@@ -147,6 +148,8 @@ function findPage(document: DashboardDocument, pageId: string): DashboardPage | 
  */
 function App() {
   const route = useRoute()
+  // Here as well as in the switch, which is not on screen in every mode.
+  useTheme()
 
   return (
     <MetricsStoreProvider>

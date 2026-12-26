@@ -168,7 +168,7 @@ Every panel the palette offers:
 │  └─ engine_collector │                                  │  └─ circular bufs  │
 │     (vLLM/Docker)    │                                  │                    │
 │                      │  Static files (rust-embed)       │  Recharts, Tailwind│
-│  Axum router         │ ◀──── production only ─────────  │  shadcn/ui         │
+│  Axum router         │ ◀──── production only ─────────  │  gridstack         │
 └──────────────────────┘                                  └────────────────────┘
   Linux host (e.g. DGX Spark)                                  Browser
 ```

@@ -1,5 +1,4 @@
 import React, { useId } from 'react'
-import { NVIDIA_THEME, thresholdColor } from '@/lib/theme'
 
 export interface GaugeSegment {
   value: number
@@ -80,7 +79,7 @@ export const ArcGauge = React.memo(function ArcGauge({
           cy={cy}
           r={radius}
           fill="none"
-          stroke={NVIDIA_THEME.gaugeTrack}
+          stroke="var(--plot)"
           strokeWidth={strokeWidth}
           strokeDasharray={`${arc} ${circumference}`}
           strokeLinecap="butt"
@@ -122,8 +121,12 @@ export const ArcGauge = React.memo(function ArcGauge({
             const percent = Math.min(Math.max(v / max, 0), 1)
             const offset = arc - percent * arc
             const color = thresholds
-              ? thresholdColor(v, thresholds.warning, thresholds.critical)
-              : NVIDIA_THEME.accent
+              ? v >= thresholds.critical
+                ? 'var(--crit)'
+                : v >= thresholds.warning
+                  ? 'var(--warn)'
+                  : 'var(--mark)'
+              : 'var(--mark)'
             return (
               <circle
                 cx={cx}

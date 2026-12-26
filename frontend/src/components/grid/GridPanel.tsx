@@ -70,7 +70,7 @@ export function GridPanel({
   return (
     <section
       aria-label={title}
-      className={`h-full min-h-0 flex flex-col rounded-md border bg-[#151519] px-2 py-1.5 overflow-hidden ${
+      className={`h-full min-h-0 flex flex-col rounded-md border bg-panel px-2 py-1.5 overflow-hidden ${
         editing ? 'select-none' : ''
       } ${movable ? 'cursor-move' : ''} ${editing ? (configuring ? 'border-[#76B900]' : 'border-[#76B900]/40') : 'border-white/[0.04]'}`}
     >

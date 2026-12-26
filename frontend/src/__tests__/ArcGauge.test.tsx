@@ -13,15 +13,15 @@ describe('ArcGauge', () => {
     expect(screen.getByText('%')).toBeDefined()
   })
 
-  it('uses NVIDIA green when no thresholds', () => {
+  it('is neutral when no thresholds', () => {
     const { container } = render(
       <ArcGauge value={50} max={100} label="GPU Util" unit="%" />,
     )
     const valueArc = container.querySelector('[data-testid="arc-value"]')
-    expect(valueArc?.getAttribute('stroke')).toBe('#76B900')
+    expect(valueArc?.getAttribute('stroke')).toBe('var(--mark)')
   })
 
-  it('uses yellow for warning threshold', () => {
+  it('takes the warning colour at the warning threshold', () => {
     const { container } = render(
       <ArcGauge
         value={75}
@@ -32,10 +32,10 @@ describe('ArcGauge', () => {
       />,
     )
     const valueArc = container.querySelector('[data-testid="arc-value"]')
-    expect(valueArc?.getAttribute('stroke')).toBe('#eab308')
+    expect(valueArc?.getAttribute('stroke')).toBe('var(--warn)')
   })
 
-  it('uses red for critical threshold', () => {
+  it('takes the critical colour at the critical threshold', () => {
     const { container } = render(
       <ArcGauge
         value={90}
@@ -46,7 +46,7 @@ describe('ArcGauge', () => {
       />,
     )
     const valueArc = container.querySelector('[data-testid="arc-value"]')
-    expect(valueArc?.getAttribute('stroke')).toBe('#ef4444')
+    expect(valueArc?.getAttribute('stroke')).toBe('var(--crit)')
   })
 
   it('renders the label text', () => {

@@ -1,7 +1,6 @@
 import { useGpuEvents, useLatestSnapshot } from '@/hooks/useMetricsStore'
 import { formatAge } from '@/lib/format'
 import { gpuIndexOf } from '@/lib/identity'
-import { gpuEventColor } from '@/lib/theme'
 import { usePanelDevice } from '../panelDevice'
 import { PanelList } from './PanelList'
 import { GpuPanelNotice, PanelNotice } from './PanelNotice'
@@ -57,14 +56,9 @@ export function GpuEventsPanel({ panel }: PanelContentProps) {
 }
 
 function EventRow({ event, now }: { event: GpuEventData; now: number }) {
-  const color = gpuEventColor(event.event_type)
-
   return (
     <li className="flex items-baseline gap-1.5 min-w-0 leading-tight">
-      <span
-        className="shrink-0 rounded px-1 text-[9px] font-medium uppercase tracking-wider"
-        style={{ color, backgroundColor: `${color}1a` }}
-      >
+      <span className="shrink-0 text-xs font-bold">
         {event.event_type.replace(/_/g, ' ')}
       </span>
       <span className="flex-1 min-w-0 truncate text-[11px] text-zinc-300" title={event.detail}>
