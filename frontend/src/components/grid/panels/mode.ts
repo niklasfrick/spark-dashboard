@@ -183,8 +183,8 @@ const HEAT_MIN_WIDTH_PX = 180
 export const CELL_MIN = {
   /** A name over a 28 px value. */
   figure: { width: 92, height: 48 },
-  /** A half arc with 20 px digits in it, under its name. */
-  gauge: { width: 88, height: 62 },
+  /** A half arc with 20 px digits and their plate in it, under its name. */
+  gauge: { width: 112, height: 76 },
   /** Name, scale and value side by side; the narrow one has the scale below. */
   level: { width: 220, height: 22 },
   narrowLevel: { width: 110, height: 40 },

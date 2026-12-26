@@ -1,0 +1,164 @@
+import { useId } from 'react'
+import { textWidth } from './labels'
+import { namesLimits, plotLayout, type PlotBox } from './layout'
+import { highest, honestLine, pileUp, sliceLength, type Run } from './line'
+import { ClockMarks, Excess, Ground, LimitLines, Line, OnTime, Pointer, ScaleNumbers } from './marks'
+import { acrossOf, betweenPath } from './paths'
+import { readingAt } from './readout'
+import { scaleOf, tickLabel, yOf, type YOf } from './scale'
+import type { Plotted } from './SeriesPlot'
+import { TimePlot, type PlotProps } from './TimePlot'
+import { useExcursion } from './useExcursion'
+
+const PART = [
+  { fill: 'fill-part-1', name: 'fill-on-part-1' },
+  { fill: 'fill-part-2', name: 'fill-on-part-2' },
+  { fill: 'fill-part-3', name: 'fill-on-part-3' },
+]
+/** The ground left between two parts. */
+const PART_GAP_PX = 2
+
+/**
+ * Parts of one whole, the first at the bottom. The headline, which is what the
+ * lower parts add up to, or else the bottom part, has the ink line on its edge,
+ * the limits and the pointer.
+ */
+export function StackPlot({
+  parts,
+  headline,
+  whole,
+  size,
+  span,
+  label,
+}: PlotProps & {
+  parts: readonly Plotted[]
+  headline: Plotted | null
+  whole: number | null
+}) {
+  const clip = useId()
+  const { domain } = span
+  const reported = parts.filter(({ reading }) => reading.history !== null)
+  const piled = pileUp(reported.map(({ data }) => data))
+  const { reading: judged, data: edge } = headline ?? {
+    reading: (reported[0] ?? parts[0]).reading,
+    data: piled[0] ?? [],
+  }
+  const { limits } = judged
+
+  const scale = scaleOf(highest(piled.at(-1) ?? [], domain[0])?.value ?? 0, {
+    unit: judged.unit,
+    max: whole,
+    limits,
+  })
+  const named = namesLimits(size)
+  const { plot, numbers, clock } = plotLayout(
+    size,
+    Math.max(...scale.ticks.map((tick) => textWidth(tickLabel(tick, named)))),
+  )
+  const across = acrossOf(domain, plot.right - plot.left)
+  const y = yOf(scale.top, plot.height)
+  const lineOf = (data: Plotted['data']) => honestLine(data, 0, sliceLength(across.pxPerMs))
+
+  // Each part as the stretch between the top of the ones below it and its own.
+  // They share their times, so their runs and slices line up.
+  const tops = piled.map(lineOf)
+  const bodies = tops.map((runs, n) =>
+    runs.map((run, r) =>
+      run.map((v, i) => ({ ...v, hi: v.value, lo: n === 0 ? 0 : tops[n - 1][r][i].value })),
+    ),
+  )
+  const { value, state, since } = useExcursion(judged, edge)
+
+  return (
+    <TimePlot
+      label={label}
+      size={size}
+      span={span}
+      plot={plot}
+      readers={[
+        {
+          top: 0,
+          height: plot.height,
+          data: piled[0] ?? [],
+          read: (t) =>
+            reported.flatMap(({ reading, data }, n) => {
+              const own = readingAt(data, t)
+              const top = readingAt(piled[n], t)
+              if (!own || !top) return []
+              return [{ label: reading.label, value: own.value, unit: reading.unit, y: y(top.value) }]
+            }),
+        },
+      ]}
+    >
+      <Ground plot={plot} y={y} scale={scale} limits={limits} half={numbers} />
+      <OnTime clip={clip} plot={plot}>
+        {bodies.map((runs, n) => (
+          <path
+            key={reported[n].reading.id}
+            d={betweenPath(
+              runs,
+              across,
+              ({ hi }) => y(hi),
+              ({ hi, lo }) => Math.max(y(hi), y(lo) - (n === 0 ? 0 : PART_GAP_PX)),
+            )}
+            className={PART[n].fill}
+          />
+        ))}
+        <Line runs={lineOf(edge)} across={across} y={y}>
+          {limits && (
+            <Excess runs={lineOf(edge)} across={across} y={y} limits={limits} since={since} />
+          )}
+        </Line>
+      </OnTime>
+      {limits && <LimitLines left={plot.left} right={plot.right} y={y} limits={limits} />}
+      {numbers && (
+        <>
+          <PartNames parts={reported} bodies={bodies} plot={plot} y={y} domain={domain} />
+          <ScaleNumbers plot={plot} y={y} ticks={scale.ticks} named={named} />
+        </>
+      )}
+      {value !== null && <Pointer plot={plot} y={y} value={value} state={state} />}
+      {clock && <ClockMarks domain={domain} plot={plot} y={plot.height} />}
+    </TimePlot>
+  )
+}
+
+const NAME_LEFT_PX = 8
+/** What a name needs of its part's height. */
+const NAME_HEIGHT_PX = 18
+
+/** Each part's name on the part itself, at the left, where it is high enough
+ *  along the whole name. */
+function PartNames({
+  parts,
+  bodies,
+  plot,
+  y,
+  domain: [start, end],
+}: {
+  parts: readonly Plotted[]
+  bodies: readonly Run[][]
+  plot: PlotBox
+  y: YOf
+  domain: [number, number]
+}) {
+  const pxPerMs = (plot.right - plot.left) / (end - start)
+  return parts.map(({ reading: { id, label } }, n) => {
+    const reach = start + (NAME_LEFT_PX + textWidth(label, true)) / pxPerMs
+    const behind = bodies[n].flat().filter(({ t }) => t >= start && t <= reach)
+    if (behind.length === 0) return null
+    const top = Math.max(...behind.map(({ hi }) => y(hi)))
+    const bottom = Math.min(...behind.map(({ lo }) => y(lo)))
+    if (bottom - top < NAME_HEIGHT_PX) return null
+    return (
+      <text
+        key={id}
+        x={NAME_LEFT_PX}
+        y={(top + bottom) / 2 + 4}
+        className={`${PART[n].name} text-xs font-bold`}
+      >
+        {label}
+      </text>
+    )
+  })
+}

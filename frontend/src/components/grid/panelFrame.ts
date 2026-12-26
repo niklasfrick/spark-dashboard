@@ -12,6 +12,8 @@ export interface PanelHeader {
   source: string | null
   /** The source in full, for a header too narrow to hold it. */
   sourceTitle?: string
+  /** What else the source line says: "215 W peak", "of 8 slots". */
+  detail?: string | null
   logo?: ProviderLogo | null
   /** Why the source's name may be wrong. */
   warning?: string | null
@@ -23,7 +25,8 @@ export interface PanelHeader {
   keys?: 'line' | 'part'
   /** The panel shows more than one series, so a state names its own. */
   several?: boolean
-  /** The readings outside their limits, worst first, as of `at`. */
+  /** The readings outside their limits, worst first, as of `at`. None while the
+   *  connection is lost. */
   excursions?: readonly Excursion[]
   at?: number
   /** The operator's form, while another one stands in for it. */

@@ -1,0 +1,102 @@
+/** Where the words on a plot go, so none lies on a line or on another. */
+
+let context: CanvasRenderingContext2D | null | undefined
+
+/** What a 12 px label measures. Without a canvas, a fair guess. */
+export function textWidth(text: string, bold = false): number {
+  if (context === undefined) context = document.createElement('canvas').getContext('2d')
+  if (!context) return text.length * (bold ? 7.6 : 7.2)
+  context.font = `${bold ? 700 : 400} 12px B612, sans-serif`
+  return context.measureText(text).width
+}
+
+const NAME_GAP_PX = 14
+const NAME_TOP_PX = 6
+const NAME_BOTTOM_PX = 4
+
+/** Where the name of each line goes, given where the lines end: beside its own
+ *  end, or as near to it as the other names leave room. */
+export function placeNames(ends: readonly number[], height: number): number[] {
+  const order = ends.map((_, i) => i).sort((a, b) => ends[a] - ends[b])
+  const placed = [...ends]
+  let floor = NAME_TOP_PX
+  for (const i of order) {
+    placed[i] = Math.max(floor, ends[i])
+    floor = placed[i] + NAME_GAP_PX
+  }
+  let ceiling = height - NAME_BOTTOM_PX
+  for (const i of order.reverse()) {
+    placed[i] = Math.min(ceiling, placed[i])
+    ceiling = placed[i] - NAME_GAP_PX
+  }
+  return placed
+}
+
+export interface Point {
+  x: number
+  y: number
+}
+
+export const NOTE_HEIGHT = 18
+/** The room a note keeps from the line beside it. */
+const NOTE_MARGIN_PX = 3
+/** A note's top relative to the ring: above it, below it, or beside its middle. */
+const ABOVE = -26
+const BESIDE = -9
+
+/**
+ * The top left corner of the peak's note: the first place around its ring that
+ * is inside the plot and free of the line. Null when there is none.
+ *
+ * `line` is the line's lowest and highest reading at each point, in plot pixels
+ * from left to right. `solid` says the ground below the line is filled, which
+ * leaves only the places above it.
+ */
+export function placeNote(
+  ring: Point,
+  width: number,
+  plot: { left: number; right: number; height: number },
+  line: readonly { x: number; top: number; bottom: number }[],
+  solid: boolean,
+): Point | null {
+  const half = width / 2
+  const places: [dx: number, dy: number][] = [
+    ...(solid ? [ABOVE] : [ABOVE, 12, 24]).flatMap((dy): [number, number][] => [
+      [0, dy],
+      [12 - half, dy],
+      [half - 12, dy],
+    ]),
+    ...[10, 24, 40].flatMap((gap): [number, number][] => [
+      [-half - gap, BESIDE],
+      [half + gap, BESIDE],
+    ]),
+  ]
+  const corner = places.map(([dx, dy]) => ({ x: ring.x + dx - half, y: ring.y + dy }))
+  // A ring at the plot's top edge still has room beside it, a little lower.
+  for (const place of corner) if (place.y === ring.y + BESIDE) place.y = Math.max(1, place.y)
+  return (
+    corner.find(
+      ({ x, y }) =>
+        x >= plot.left + 2 &&
+        x + width <= plot.right - 2 &&
+        y >= 0 &&
+        y + NOTE_HEIGHT <= plot.height &&
+        isClear(line, x - NOTE_MARGIN_PX, x + width + NOTE_MARGIN_PX, y - 2, y + NOTE_HEIGHT + 2),
+    ) ?? null
+  )
+}
+
+/** Whether no segment of the line passes through the box. */
+function isClear(
+  line: readonly { x: number; top: number; bottom: number }[],
+  left: number,
+  right: number,
+  top: number,
+  bottom: number,
+): boolean {
+  return line.every((to, i) => {
+    const from = line[i - 1] ?? to
+    if (to.x < left || from.x > right) return true
+    return Math.max(from.bottom, to.bottom) < top || Math.min(from.top, to.top) > bottom
+  })
+}

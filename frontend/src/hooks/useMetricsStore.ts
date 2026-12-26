@@ -1,4 +1,11 @@
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   EVENTS_SERIES,
   MetricsHistoryStore,
@@ -51,6 +58,45 @@ export function useMetricSeries(
     return store.getChartData(series, window)
   }, [store, series, window, version])
   return useHeldWhileFrozen(data)
+}
+
+/**
+ * Several chart series over one window, one array per key in the keys' order.
+ * The arrays are the same ones until any of the series gains data. Subscribed
+ * and frozen on the same terms as `useMetricSeries`, except that asking for
+ * other series or another window while frozen reads those once and holds them:
+ * the panel settings change both during an edit.
+ */
+export function useMetricSeriesSet(keys: readonly string[], window: TimeWindow): DataPoint[][] {
+  const store = useMetricsStore()
+  const live = useLiveMotion()
+  // The keys by value: a caller reads them off its panel, anew on every render.
+  const joined = JSON.stringify(keys)
+  const series = useMemo(() => JSON.parse(joined) as string[], [joined])
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (!live) return noop
+      const stops = series.map((key) => store.subscribe(key, listener))
+      return () => stops.forEach((stop) => stop())
+    },
+    [store, series, live],
+  )
+  const getVersion = useCallback(
+    () => series.map((key) => store.seriesVersion(key)).join(),
+    [store, series],
+  )
+  const versions = useSyncExternalStore(subscribe, getVersion)
+  const data = useMemo(() => {
+    void versions // one of the series changed; re-read the window
+    return series.map((key) => store.getChartData(key, window))
+  }, [store, series, window, versions])
+
+  const [held, setHeld] = useState({ live, joined, window, data })
+  if (held.live !== live || held.joined !== joined || held.window !== window) {
+    setHeld({ live, joined, window, data })
+    return data
+  }
+  return live ? data : held.data
 }
 
 /**
