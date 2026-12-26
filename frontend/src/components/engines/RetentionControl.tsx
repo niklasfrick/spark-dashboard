@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
-import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
+import { ANCHORED_POPOVER, useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import { formatEndpoint, formatRetainedSince, formatRetainedSinceFull } from '@/lib/format'
@@ -56,7 +56,7 @@ export function RetentionControl({ engine, since }: RetentionControlProps) {
             onKeyDown={(event) => {
               if (event.key === 'Escape') containerRef.current?.focus()
             }}
-            style={{ position: 'fixed', width: '16rem' }}
+            style={{ ...ANCHORED_POPOVER, width: '16rem' }}
             className="z-50 rounded-md border border-white/[0.08] bg-[#0d0d10]/95 backdrop-blur-sm shadow-xl p-3 text-[11px] text-zinc-200 flex flex-col gap-2"
           >
             <RetentionDialog

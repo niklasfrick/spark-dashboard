@@ -1,5 +1,23 @@
-import { useLayoutEffect, type RefObject } from 'react'
-import { placePopover } from '@/lib/popoverPlacement'
+import { useLayoutEffect, type CSSProperties, type RefObject } from 'react'
+import { placePopover, VIEWPORT_MARGIN } from '@/lib/popoverPlacement'
+
+/** The height there is to show a popover in, set on it by `useAnchoredPosition`. */
+export const POPOVER_MAX_HEIGHT = 'var(--popover-max-height)'
+
+/**
+ * What every popover placed by `useAnchoredPosition` wears, beside its width.
+ *
+ * It starts in the top-left corner rather than wherever it falls in the page,
+ * which for a portal is below the last pixel of the screen: a field in it takes
+ * focus before the first placement, and a phone scrolls to where that field is.
+ */
+export const ANCHORED_POPOVER: CSSProperties = {
+  position: 'fixed',
+  top: 0,
+  left: 0,
+  maxHeight: POPOVER_MAX_HEIGHT,
+  overflowY: 'auto',
+}
 
 /**
  * Keeps a `position: fixed` popover next to its trigger and inside the
@@ -20,6 +38,9 @@ import { placePopover } from '@/lib/popoverPlacement'
  * the page), a resized window and a popover that changes size. Nothing runs
  * while it is closed, and a frame in which nothing moved writes nothing.
  *
+ * What it is kept inside is the part of the page an on-screen keyboard leaves,
+ * and a popover taller than that scrolls.
+ *
  * The coordinates are written straight onto the element rather than held in
  * state: they change on every frame of a move, and nothing else in the render
  * depends on them. The first placement runs as a layout effect, so the popover
@@ -36,21 +57,33 @@ export function useAnchoredPosition(
     if (!active || !anchor || !popover) return
 
     let placed = ''
+    let visible: VisiblePart | null = null
     function place() {
       if (!anchor || !popover) return
+      const now = visiblePart(visible)
+      if (now.height !== visible?.height) {
+        popover.style.setProperty(
+          '--popover-max-height',
+          `${now.height - 2 * VIEWPORT_MARGIN}px`,
+        )
+      }
+      visible = now
       const box = popover.getBoundingClientRect()
+      const from = anchor.getBoundingClientRect()
       const { top, left } = placePopover(
-        anchor.getBoundingClientRect(),
-        { width: box.width, height: box.height },
         {
-          width: document.documentElement.clientWidth,
-          height: document.documentElement.clientHeight,
+          left: from.left,
+          right: from.right,
+          top: from.top - visible.top,
+          bottom: from.bottom - visible.top,
         },
+        { width: box.width, height: box.height },
+        { width: document.documentElement.clientWidth, height: visible.height },
       )
-      const at = `${top},${left}`
+      const at = `${top + visible.top},${left}`
       if (at === placed) return
       placed = at
-      popover.style.top = `${top}px`
+      popover.style.top = `${top + visible.top}px`
       popover.style.left = `${left}px`
     }
 
@@ -62,4 +95,21 @@ export function useAnchoredPosition(
 
     return () => cancelAnimationFrame(frame)
   }, [active, anchorRef, popoverRef])
+}
+
+interface VisiblePart {
+  top: number
+  height: number
+}
+
+/**
+ * The part of the page's height that is on screen. A keyboard shrinks only the
+ * visual viewport, never the page. So does a pinch, but that is the operator
+ * looking closer, and a popover that moved to stay in view would run from the
+ * finger: until they zoom back out, what was visible `before` still counts.
+ */
+function visiblePart(before: VisiblePart | null): VisiblePart {
+  const visual = window.visualViewport
+  if (visual && visual.scale <= 1.01) return { top: visual.offsetTop, height: visual.height }
+  return before ?? { top: 0, height: document.documentElement.clientHeight }
 }
