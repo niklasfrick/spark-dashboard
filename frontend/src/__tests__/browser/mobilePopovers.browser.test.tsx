@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // For the type of `cdp()`, which the browser provider declares.
 import type {} from '@vitest/browser-playwright'
 import { cdp, page as browserPage } from 'vitest/browser'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '@/App'
 import { serveConfiguration } from '@/test/configurationServer'
@@ -77,6 +77,12 @@ const runningEngine = (endpoint: string): EngineSnapshot => ({
   deployment_mode: 'Native',
 })
 
+/** Rotation is offered from two running engines up. */
+function runTwoEngines(): void {
+  const engines = ['http://a:8000', 'http://b:8000'].map(runningEngine)
+  act(() => MockWebSocket.instances.at(-1)!.receive(JSON.stringify({ ...snapshotAt(1), engines })))
+}
+
 const fontSizes = () =>
   [...document.querySelectorAll('input:not([type=radio]), select')].map((field) =>
     parseFloat(getComputedStyle(field).fontSize),
@@ -106,14 +112,45 @@ describe('a field on a touch screen', () => {
 
   it('leaves the bar above the panels on one line', async () => {
     await touchScreen(true)
-    await openApp({ width: 320, height: 568 })
-    // Rotation is offered from two running engines up.
-    const engines = ['http://a:8000', 'http://b:8000'].map(runningEngine)
-    act(() => MockWebSocket.instances.at(-1)!.receive(JSON.stringify({ ...snapshotAt(1), engines })))
+    await openApp(SMALL)
+    runTwoEngines()
 
     const rotate = screen.getByRole('combobox', { name: 'Engine rotation' }).getBoundingClientRect()
     const edit = screen.getByRole('button', { name: 'Edit layout' }).getBoundingClientRect()
     expect(rotate.bottom).toBeGreaterThan(edit.top)
+  })
+
+  it('opens the rotation choices from anywhere on the button', async () => {
+    await touchScreen(true)
+    await openApp(PHONE)
+    runTwoEngines()
+    const select = screen.getByRole('combobox', { name: 'Engine rotation' })
+
+    const expectSelectEverywhere = (label: string, value: string) => {
+      const button = screen.getByTitle(/following engine panels/i)
+      const box = button.getBoundingClientRect()
+      const middle = (element: Element) => {
+        const at = element.getBoundingClientRect()
+        return [at.left + at.width / 2, at.top + at.height / 2]
+      }
+      const [x, y] = middle(button)
+      const points = {
+        label: middle(within(button).getByText(label)),
+        value: middle(within(button).getByText(value, { selector: 'span' })),
+        left: [box.left + 0.5, y],
+        right: [box.right - 0.5, y],
+        top: [x, box.top + 0.5],
+        bottom: [x, box.bottom - 0.5],
+      }
+      const missed = Object.entries(points)
+        .filter(([, [left, top]]) => document.elementFromPoint(left, top) !== select)
+        .map(([name]) => name)
+      expect(missed).toEqual([])
+    }
+
+    expectSelectEverywhere('Rotate', 'Off')
+    await userEvent.selectOptions(select, '10 s')
+    expectSelectEverywhere('Rotating', '10 s')
   })
 
   it('keeps its small size where the pointer is a mouse', async () => {
