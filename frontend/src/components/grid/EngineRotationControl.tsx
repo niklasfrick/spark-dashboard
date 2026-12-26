@@ -46,14 +46,15 @@ export function EngineRotationControl() {
           ? `Following engine panels step through all models and each running engine every ${engineRotationLabel(setting)}.`
           : 'Step following engine panels through all models and each running engine.'
       }
-      className={`relative shrink-0 overflow-hidden flex items-center gap-1.5 rounded border pl-2 pr-1.5 py-1 text-[10px] uppercase tracking-wider leading-none transition-colors ${
+      className={`relative shrink-0 flex items-center gap-1.5 rounded border pl-2 pr-1.5 py-1 text-[10px] uppercase tracking-wider leading-none transition-colors pointer-coarse:has-focus-visible:outline ${
         running ? 'border-[#76B900]/40 text-[#cfe98a]' : 'border-white/[0.08] text-zinc-300'
       }`}
     >
       <span>{running ? 'Rotating' : 'Rotate'}</span>
-      <span className="relative flex items-center rounded-sm pointer-coarse:has-focus-visible:outline">
+      <span className="relative flex items-center pointer-coarse:static">
         {/* On touch the select is 16px, which dwarfs the bar, so there it lies
-            invisible over its value written small. */}
+            invisible over the whole button, border included, and its value is
+            written small. */}
         <span aria-hidden className="hidden pointer-coarse:inline pr-3 tabular-nums">
           {engineRotationLabel(setting)}
         </span>
@@ -61,7 +62,7 @@ export function EngineRotationControl() {
           aria-label="Engine rotation"
           value={serializeEngineRotation(setting)}
           onChange={(event) => choose(parseEngineRotation(event.target.value))}
-          className="appearance-none bg-transparent pr-3 uppercase tracking-wider tabular-nums cursor-pointer rounded-sm pointer-coarse:absolute pointer-coarse:inset-0 pointer-coarse:size-full pointer-coarse:opacity-0"
+          className="appearance-none bg-transparent pr-3 uppercase tracking-wider tabular-nums cursor-pointer rounded-sm pointer-coarse:absolute pointer-coarse:-inset-px pointer-coarse:size-[calc(100%+2px)] pointer-coarse:opacity-0"
         >
           {SETTINGS.map((option) => (
             <option
@@ -76,7 +77,7 @@ export function EngineRotationControl() {
         <svg
           aria-hidden="true"
           viewBox="0 0 10 6"
-          className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 h-1.5 w-2 opacity-70"
+          className="pointer-events-none absolute right-0 pointer-coarse:right-1.5 top-1/2 -translate-y-1/2 h-1.5 w-2 opacity-70"
         >
           <path
             d="M1 1l4 4 4-4"
@@ -90,15 +91,19 @@ export function EngineRotationControl() {
       </span>
 
       {running && (
-        <span
-          // Keyed by the step, so a new countdown restarts the animation from
-          // full rather than continuing the last one.
-          key={stepKey}
-          data-testid="engine-rotation-countdown"
-          aria-hidden="true"
-          className="engine-rotation-bar absolute inset-x-0 bottom-0 h-0.5 bg-[#76B900]/70"
-          style={countdown}
-        />
+        // Clipped here, to the inside of the border: clipping the button would
+        // cut the select off its border.
+        <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[3px]">
+          <span
+            // Keyed by the step, so a new countdown restarts the animation from
+            // full rather than continuing the last one.
+            key={stepKey}
+            data-testid="engine-rotation-countdown"
+            aria-hidden="true"
+            className="engine-rotation-bar absolute inset-x-0 bottom-0 h-0.5 bg-[#76B900]/70"
+            style={countdown}
+          />
+        </span>
       )}
     </div>
   )
