@@ -22,13 +22,7 @@ import type { GpuMetrics, MetricsSnapshot } from '../types/metrics'
 // reload — the round trip is the whole point of a configuration.
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => ({
-  TimeSeriesChart: (props: { data?: Array<{ value: number }> }) => (
-    // Values live in an attribute, not text, so text assertions only ever match
-    // what the panels themselves render.
-    <div data-testid="chart" data-values={props.data?.map((p) => p.value).join(',')} />
-  ),
-}))
+vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
 
 const GIB = 1_073_741_824
 

@@ -60,6 +60,11 @@ export interface PanelTypeSpec {
    */
   windowed?: boolean
   /**
+   * The type draws itself: a list, a log, an identity rather than numbers. Every
+   * other type is drawn from its entry in `descriptions.ts`.
+   */
+  bespoke?: true
+  /**
    * The metric groups the panel shows (ADR-0004). Bound to an engine that
    * reports none of them, the panel keeps its slot and says so; reporting only
    * some, it omits the parts that are missing. Absent on a panel that shows no
@@ -92,7 +97,7 @@ export const PANEL_TYPES = {
   // A discrete list rather than a series — but still windowed, unlike `logs`
   // below: the history store keeps a bounded ring of events and filters it by
   // the window, so choosing 15m over 5m genuinely shows the operator more.
-  'gpu-events': { group: 'gpu', binds: 'gpu', title: 'GPU Events' },
+  'gpu-events': { group: 'gpu', binds: 'gpu', title: 'GPU Events', bespoke: true },
 
   // ── Host-wide hardware ──────────────────────────────────────────────────
   'cpu-utilization': { group: 'host', binds: 'none', title: 'CPU' },
@@ -106,8 +111,8 @@ export const PANEL_TYPES = {
   // ── Engines ─────────────────────────────────────────────────────────────
   // The only engine panel that binds to nothing: it is about the host, not
   // about one target.
-  'engines-overview': { group: 'engine', binds: 'none', title: 'All Engines' },
-  'engine-status': { group: 'engine', binds: 'engine', title: 'Engine' },
+  'engines-overview': { group: 'engine', binds: 'none', title: 'All Engines', bespoke: true },
+  'engine-status': { group: 'engine', binds: 'engine', title: 'Engine', bespoke: true },
   'engine-prefill-throughput': {
     group: 'engine',
     binds: 'engine',
@@ -179,7 +184,12 @@ export const PANEL_TYPES = {
   // Windowed for the same reason as `gpu-events`, and it needs the window
   // twice over: the requests are filtered by it, and the timeline draws each
   // one against it as the axis it is positioned on.
-  'inference-timeline': { group: 'engine', binds: 'engine', title: 'Inference Requests' },
+  'inference-timeline': {
+    group: 'engine',
+    binds: 'engine',
+    title: 'Inference Requests',
+    bespoke: true,
+  },
   // The log socket addresses an engine by endpoint, so logs bind like any
   // other engine panel instead of being a fixed drawer. A line of container
   // output is long, and a tail has no window to cover.
@@ -189,6 +199,7 @@ export const PANEL_TYPES = {
     title: 'Logs',
     size: { w: 6, h: 4 },
     windowed: false,
+    bespoke: true,
   },
 } as const satisfies Record<string, PanelTypeSpec>
 
@@ -250,14 +261,13 @@ export function defaultPanelSize(type: string): PanelSize {
 }
 
 /**
- * Whether the panel's own time window reaches its rendering — the question the
- * settings ask before offering the operator a window to choose.
+ * Whether the panel type's rendering covers the time window it carries.
  *
  * An unimplemented type answers false: it renders a placeholder, so nothing it
  * carries reaches a chart. Its stored window is left untouched all the same,
  * because the build that understands the type will want it.
  */
-export function panelUsesWindow(type: string): boolean {
+export function isWindowedType(type: string): boolean {
   return isKnownPanelType(type) && panelSpec(type).windowed !== false
 }
 

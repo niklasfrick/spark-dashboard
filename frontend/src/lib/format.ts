@@ -1,3 +1,4 @@
+import type { Unit } from '@/lib/dashboard/descriptions'
 import type { GroupCoverage } from '@/lib/engineAggregate'
 import type { EngineIdentity } from '@/lib/identity'
 import type {
@@ -527,4 +528,45 @@ export function fmtVal(v: number | null, fmt: (n: number) => string): string {
 /** Render a nullable metric as a rounded integer, '--' when absent. */
 export function fmtInt(v: number | null): string {
   return v === null ? '--' : String(Math.round(v))
+}
+
+/** A panel's value written in its unit, the two apart so a form can set the
+ *  number larger than what it is counted in. */
+export function formatReading(value: number, unit: Unit): { value: string; unit: string } {
+  switch (unit) {
+    case 'percent':
+      return { value: fmtInt(value), unit: '%' }
+    case 'percent-tenths':
+      return { value: value.toFixed(value >= 99.95 ? 0 : 1), unit: '%' }
+    case 'celsius':
+      return { value: fmtInt(value), unit: '°C' }
+    case 'watts':
+      return { value: fmtInt(value), unit: 'W' }
+    case 'mhz':
+      return { value: fmtInt(value), unit: 'MHz' }
+    case 'bytes':
+      return splitUnit(formatBytes(value))
+    case 'bytes-per-sec':
+      return splitUnit(formatRate(value))
+    case 'mib':
+      return { value: formatMibAsGb(value), unit: 'GB' }
+    case 'tokens-per-sec':
+      return { value: formatTps(value), unit: 'tok/s' }
+    case 'tokens':
+      return { value: formatCompactTokens(value), unit: 'tok' }
+    case 'ms':
+      return formatDurationMs(value)
+    case 'count':
+      return { value: fmtInt(value), unit: '' }
+    case 'per-step':
+      return { value: value.toFixed(1), unit: '/step' }
+    case 'tokens-per-draft':
+      return { value: formatAcceptanceLength(value), unit: 'tok/draft' }
+  }
+}
+
+/** "24.0 GB" as its number and its unit. */
+function splitUnit(text: string): { value: string; unit: string } {
+  const [value, unit] = text.split(' ')
+  return { value, unit }
 }

@@ -242,6 +242,44 @@ describe('parseDashboardDocument', () => {
     }
   })
 
+  it('keeps the chart type and the series an operator chose', () => {
+    const document = parseDashboardDocument(
+      rawDocument({
+        pages: [
+          {
+            id: 'p',
+            name: 'P',
+            panels: [{ id: 'a', type: 'engine-latency', form: 'columns', series: ['itl', 'ttft'] }],
+          },
+        ],
+      }),
+    )
+
+    // The series in the panel type's own order, however they were written.
+    expect(document!.pages[0].panels[0]).toMatchObject({ form: 'columns', series: ['ttft', 'itl'] })
+  })
+
+  it('never loses a panel over a chart type or a selection it cannot read', () => {
+    const unreadable = [
+      { type: 'gpu-clock', form: 'gauge' },
+      { type: 'gpu-clock', form: 'pie' },
+      { type: 'disk-io', form: 4, series: 'read' },
+      { type: 'disk-io', form: null, series: [] },
+      { type: 'disk-io', series: ['read', 'write'] },
+      { type: 'logs', form: 'line', series: ['a'] },
+    ]
+    const document = parseDashboardDocument(
+      rawDocument({ pages: [{ id: 'p', name: 'P', panels: unreadable }] }),
+    )
+
+    const { panels } = document!.pages[0]
+    expect(panels.map((panel) => panel.type)).toEqual(unreadable.map((panel) => panel.type))
+    for (const panel of panels) {
+      expect(panel).not.toHaveProperty('form')
+      expect(panel).not.toHaveProperty('series')
+    }
+  })
+
   it('drops a panel that is not an object at all', () => {
     const document = parseDashboardDocument(
       rawDocument({
@@ -334,6 +372,32 @@ describe('serializeDashboardDocument', () => {
     expect(JSON.parse(serializeDashboardDocument(document)).pages[0].panels[0]).not.toHaveProperty(
       'title',
     )
+  })
+
+  it('round-trips a chart type and a series selection, and omits ones never chosen', () => {
+    const document = parseDashboardDocument(
+      rawDocument({
+        pages: [
+          {
+            id: 'p',
+            name: 'P',
+            panels: [
+              { id: 'auto', type: 'disk-io' },
+              { id: 'chosen', type: 'disk-io', form: 'area', series: ['write'] },
+              // Written by a build that knows the type: kept for it.
+              { id: 'newer', type: 'gpu-voltage', form: 'gauge', series: ['core'] },
+            ],
+          },
+        ],
+      }),
+    )!
+    const written = JSON.parse(serializeDashboardDocument(document))
+
+    expect(written.pages[0].panels[0]).not.toHaveProperty('form')
+    expect(written.pages[0].panels[0]).not.toHaveProperty('series')
+    expect(written.pages[0].panels[1]).toMatchObject({ form: 'area', series: ['write'] })
+    expect(written.pages[0].panels[2]).toMatchObject({ form: 'gauge', series: ['core'] })
+    expect(parseDashboardDocument(written)).toEqual(document)
   })
 
   it('round-trips a page source and omits one that was never set', () => {

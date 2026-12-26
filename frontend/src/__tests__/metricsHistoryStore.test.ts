@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   ALL_ENGINES_KEY,
   engineSeries,
-  gpuMemoryPercent,
   gpuSeries,
   MetricsHistoryStore,
+  type EngineSeriesName,
 } from '../lib/metricsHistoryStore'
+import { engineKey } from '../lib/identity'
 import type { EngineSnapshot, GpuMetrics, MetricsSnapshot } from '../types/metrics'
 
 /** The GPU the snapshots below carry, for the specs that read one field of it. */
@@ -540,20 +541,97 @@ describe('gpuSeries', () => {
   })
 })
 
-describe('gpuMemoryPercent', () => {
-  it('is the used share of the device’s own pool', () => {
-    expect(gpuMemoryPercent({ ...GPU, memory_used_bytes: 6, memory_total_bytes: 24 })).toBe(25)
+describe('MetricsHistoryStore memory and per-core series', () => {
+  /** A host with an uneven pair of cores and a GPU sharing its memory. */
+  const host = (ts: number, load: number): MetricsSnapshot => {
+    const snapshot = makeSnapshot(ts)
+    return {
+      ...snapshot,
+      cpu: {
+        ...snapshot.cpu,
+        per_core: [
+          { id: 0, usage_percent: load },
+          { id: 7, usage_percent: 3 },
+        ],
+      },
+      memory: { ...snapshot.memory, gpu_estimated_bytes: 24 },
+    }
+  }
+  const values = (store: MetricsHistoryStore, key: string) =>
+    store.getChartData(key, '15m').map((p) => p.value)
+
+  it('charts each part of the memory pool, from the backend’s history on', () => {
+    const store = new MetricsHistoryStore()
+    store.backfill([host(1_000, 50)])
+    store.ingest(host(2_000, 60))
+
+    expect(values(store, 'memoryGpu')).toEqual([24, 24])
+    expect(values(store, 'memoryCpu')).toEqual([40, 40])
+    expect(values(store, 'memoryCached')).toEqual([8, 8])
+    expect(values(store, 'memoryFree')).toEqual([56, 56])
   })
 
-  it('is absent on a GPU that reports no pool of its own', () => {
-    // The unified-memory SoCs: NVML answers NotSupported, and the host memory
-    // panel is the one with the numbers. A zero here would be a lie.
-    expect(gpuMemoryPercent({ ...GPU, memory_total_bytes: null })).toBeNull()
-    expect(gpuMemoryPercent({ ...GPU, memory_used_bytes: null })).toBeNull()
-    expect(gpuMemoryPercent({ ...GPU, memory_total_bytes: undefined })).toBeNull()
+  it('has no GPU part on a host that estimates none', () => {
+    const store = new MetricsHistoryStore()
+    store.ingest(makeSnapshot(1_000))
+    expect(store.getChartData('memoryGpu')).toEqual([])
   })
 
-  it('does not divide by a pool of zero bytes', () => {
-    expect(gpuMemoryPercent({ ...GPU, memory_total_bytes: 0 })).toBeNull()
+  it('charts each core under its own id, from the backend’s history on', () => {
+    const store = new MetricsHistoryStore()
+    store.backfill([host(1_000, 50)])
+    store.ingest(host(2_000, 60))
+
+    expect(values(store, 'cpuCore:0')).toEqual([50, 60])
+    expect(values(store, 'cpuCore:7')).toEqual([3, 3])
+    expect(values(store, 'cpuCore:1')).toEqual([])
+  })
+
+  it('notifies a core’s subscriber', () => {
+    const store = new MetricsHistoryStore()
+    const listener = vi.fn()
+    store.subscribe('cpuCore:7', listener)
+    store.ingest(host(1_000, 50))
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('MetricsHistoryStore speculative decoding and expert series', () => {
+  it('charts them for the engine and for all models', () => {
+    const engine = makeEngine(100)
+    const store = new MetricsHistoryStore()
+    store.ingest(
+      makeSnapshot(1_000, {
+        engines: [
+          {
+            ...engine,
+            metrics: {
+              ...engine.metrics!,
+              spec_decode_draft_tokens_total: 100,
+              spec_decode_accepted_tokens_total: 60,
+              spec_decode_drafts_total: 40,
+              spec_decode_acceptance_rate: 60,
+              spec_decode_acceptance_rate_live: 55,
+              spec_decode_mean_acceptance_length: 1.5,
+              experts_total: 960,
+              experts_on_gpu: 384,
+              expert_gpu_cache_mib: 17_282,
+              expert_host_ram_mib: 43_205,
+            },
+          },
+        ],
+      }),
+    )
+
+    for (const key of [engineKey(engine), ALL_ENGINES_KEY]) {
+      const latest = (name: EngineSeriesName) =>
+        store.getChartData(engineSeries(name, key), '15m').map((p) => p.value)
+      expect(latest('specAcceptanceRate')).toEqual([60])
+      expect(latest('specAcceptanceRateLive')).toEqual([55])
+      expect(latest('specAcceptanceLength')).toEqual([1.5])
+      expect(latest('expertsOnGpu')).toEqual([384])
+      expect(latest('expertGpuCache')).toEqual([17_282])
+      expect(latest('expertHostRam')).toEqual([43_205])
+    }
   })
 })

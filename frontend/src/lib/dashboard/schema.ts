@@ -4,7 +4,8 @@
  *
  * One instance-scoped document holds N pages; each page holds panels; each panel
  * carries a type, an optional operator-authored title, its grid geometry, a
- * binding and a time window. The server stores it as opaque bytes and knows none
+ * binding, a time window and, where the operator chose them, the form it is
+ * drawn in and the series it shows. The server stores it as opaque bytes and knows none
  * of this — all schema knowledge lives here, deliberately, so the project has
  * one cross-language contract (the metrics wire format) rather than two.
  *
@@ -21,6 +22,7 @@
  */
 
 import { readBinding, type PanelBinding } from './bindings'
+import { readForm, readSeriesSelection, type PanelForm } from './forms'
 import { readGeometry, type PanelGeometry } from './grid'
 import { isRecord } from './json'
 import { readPageSource, type PageSource } from './pageSource'
@@ -38,8 +40,9 @@ import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
  * is what makes rolling the dashboard back recoverable.
  *
  * - v2 added the optional per-page `source` (`lib/dashboard/pageSource`).
+ * - v3 added the optional per-panel `form` and `series` (`lib/dashboard/forms`).
  */
-export const DASHBOARD_SCHEMA_VERSION = 2
+export const DASHBOARD_SCHEMA_VERSION = 3
 
 /** Time window a panel's chart covers when the operator has not chosen one. */
 export const DEFAULT_TIME_WINDOW: TimeWindow = '5m'
@@ -81,6 +84,10 @@ export interface DashboardPanel {
   geometry: PanelGeometry
   binding: PanelBinding
   window: TimeWindow
+  /** The chart type the operator chose. Absent means automatic. */
+  form?: PanelForm
+  /** The series shown, by id, in the panel type's own order. Absent means all. */
+  series?: string[]
 }
 
 /**
@@ -128,23 +135,33 @@ export function serializeDashboardDocument(document: DashboardDocument): string 
                 ? { kind: 'engine', endpoint: page.source.endpoint }
                 : { kind: 'all' },
           }),
-      panels: page.panels.map((panel) => ({
-        id: panel.id,
-        type: panel.type,
-        // Omitted rather than written as null, so "never renamed" stays
-        // distinguishable from "renamed to nothing".
-        ...(panel.title === undefined ? {} : { title: panel.title }),
-        geometry: {
-          x: panel.geometry.x,
-          y: panel.geometry.y,
-          w: panel.geometry.w,
-          h: panel.geometry.h,
-        },
-        binding: panel.binding,
-        window: panel.window,
-      })),
+      panels: page.panels.map(writePanel),
     })),
   })
+}
+
+/**
+ * One panel as it is stored. The dirty check compares panels in this form too,
+ * so what an edit session calls a change is exactly what a save would write.
+ */
+export function writePanel(panel: DashboardPanel): Record<string, unknown> {
+  return {
+    id: panel.id,
+    type: panel.type,
+    // Omitted rather than written as null, so "never renamed" stays
+    // distinguishable from "renamed to nothing".
+    ...(panel.title === undefined ? {} : { title: panel.title }),
+    geometry: {
+      x: panel.geometry.x,
+      y: panel.geometry.y,
+      w: panel.geometry.w,
+      h: panel.geometry.h,
+    },
+    binding: panel.binding,
+    window: panel.window,
+    ...(panel.form === undefined ? {} : { form: panel.form }),
+    ...(panel.series === undefined ? {} : { series: panel.series }),
+  }
 }
 
 /** What the panel's header reads: the operator's title, or the type's default. */
@@ -166,14 +183,19 @@ function readPage(raw: Record<string, unknown>): DashboardPage {
 
 function readPanel(raw: Record<string, unknown>): DashboardPanel {
   const title = readText(raw.title)
+  const type = readText(raw.type) ?? ''
+  const form = readForm(raw.form, type)
+  const series = readSeriesSelection(raw.series, type)
 
   return {
     id: readId(raw.id),
-    type: readText(raw.type) ?? '',
+    type,
     ...(title === undefined ? {} : { title }),
     geometry: readGeometry(raw.geometry),
     binding: readBinding(raw.binding),
     window: readWindow(raw.window),
+    ...(form === undefined ? {} : { form }),
+    ...(series === undefined ? {} : { series }),
   }
 }
 

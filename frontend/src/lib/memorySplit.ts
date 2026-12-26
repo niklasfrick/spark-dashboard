@@ -1,43 +1,45 @@
-import { formatBytes } from './format'
-import type { MemoryMetrics } from '@/types/metrics'
+import type { GpuMetrics, MemoryMetrics } from '@/types/metrics'
 
-/** One slice of the memory pool, in the shape the gauges render. */
-export interface MemorySegment {
-  value: number
-  total: number
-  color: string
-  label: string
-}
-
-export interface MemorySplit {
-  /** Used share of the pool, 0–100. */
-  usedPercent: number
-  /** GPU / CPU / cache / free, labelled with their absolute sizes. */
-  segments: MemorySegment[]
+/** The host's memory pool in bytes, divided the way the dashboard shows it. */
+export interface MemoryParts {
+  /** The GPU processes' estimated share. Null on a host with no GPU to estimate it from. */
+  gpu: number | null
+  /** What is used besides the GPU's share. */
+  cpu: number
+  /** Reclaimable cache. */
+  cache: number
+  /** Truly free. */
+  free: number
 }
 
 /**
- * How the dashboard divides the host's memory pool for display: the GPU's
- * estimated share, the CPU remainder, reclaimable cache, and truly free —
- * one definition, so nothing rendering the pool can disagree about the split
- * or its colors.
+ * How the dashboard divides the host's memory pool: one definition, so the
+ * history and everything rendering the pool agree about the split.
  */
-export function memorySplit(memory: MemoryMetrics): MemorySplit {
-  const usedPercent =
-    memory.total_bytes > 0 ? (memory.used_bytes / memory.total_bytes) * 100 : 0
-
-  const gpuUsed = memory.gpu_estimated_bytes ?? 0
-  const cpuUsed = Math.max(0, memory.used_bytes - gpuUsed)
-  const cached = Math.min(memory.cached_bytes, memory.available_bytes)
-  const free = Math.max(0, memory.available_bytes - cached)
+export function memoryParts(memory: MemoryMetrics): MemoryParts {
+  const gpu = memory.gpu_estimated_bytes
+  const cache = Math.min(memory.cached_bytes, memory.available_bytes)
 
   return {
-    usedPercent,
-    segments: [
-      { value: gpuUsed, total: memory.total_bytes, color: '#76B900', label: `GPU: ${formatBytes(gpuUsed)}` },
-      { value: cpuUsed, total: memory.total_bytes, color: '#3B82F6', label: `CPU: ${formatBytes(cpuUsed)}` },
-      { value: cached, total: memory.total_bytes, color: '#71717A', label: `Cache: ${formatBytes(cached)}` },
-      { value: free, total: memory.total_bytes, color: '#27272A', label: `Free: ${formatBytes(free)}` },
-    ],
+    gpu,
+    cpu: Math.max(0, memory.used_bytes - (gpu ?? 0)),
+    cache,
+    free: Math.max(0, memory.available_bytes - cache),
   }
+}
+
+/** Used share of the host's memory pool, 0–100. Null for a pool of no size. */
+export function memoryUsedPercent(memory: MemoryMetrics): number | null {
+  return memory.total_bytes > 0 ? (memory.used_bytes / memory.total_bytes) * 100 : null
+}
+
+/**
+ * A GPU's used share of its own memory, 0–100. Null when the device reports
+ * no pool — NVML answers `NotSupported` for the unified-memory SoCs, where the
+ * host memory panel is the one that has the numbers.
+ */
+export function gpuMemoryPercent(gpu: GpuMetrics): number | null {
+  const { memory_used_bytes: used, memory_total_bytes: total } = gpu
+  if (used === null || used === undefined || !total) return null
+  return (used / total) * 100
 }

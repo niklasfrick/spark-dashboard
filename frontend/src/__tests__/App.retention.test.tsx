@@ -17,9 +17,7 @@ import type { EngineMetrics, EngineSnapshot, MetricsSnapshot } from '../types/me
 
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => ({
-  TimeSeriesChart: () => <div data-testid="chart" />,
-}))
+vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
 
 const ALPHA = 'http://localhost:8000'
 const BETA = 'http://localhost:8001'

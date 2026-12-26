@@ -3,6 +3,7 @@ import { DEFAULT_TIME_WINDOW } from './dashboard/schema'
 import { aggregateEngineMetrics } from './engineAggregate'
 import { engineKey, gpuIndexOf, snapshotGpus } from './identity'
 import { LiveClock } from './liveClock'
+import { gpuMemoryPercent, memoryParts, memoryUsedPercent } from './memorySplit'
 import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 import type { GpuEventData, InferenceRequestData, MetricsSnapshot } from '@/types/metrics'
 
@@ -21,23 +22,7 @@ const BUFFER_CAPACITY = (900_000 + CHART_READ_MARGIN_MS) / SAMPLE_INTERVAL_MS
 const EVENT_BUFFER_CAPACITY = 100
 const REQUEST_BUFFER_CAPACITY = 50
 
-type MetricKey =
-  | 'gpuUtil'
-  | 'gpuTemp'
-  | 'gpuPower'
-  | 'gpuClockGraphics'
-  | 'gpuMemory'
-  | 'gpuFan'
-  | 'gpuPcieRx'
-  | 'gpuPcieTx'
-  | 'cpuAggregate'
-  | 'memoryUsedPercent'
-  | 'diskRead'
-  | 'diskWrite'
-  | 'networkRx'
-  | 'networkTx'
-
-const SYSTEM_METRIC_KEYS: MetricKey[] = [
+const GPU_METRIC_KEYS = [
   'gpuUtil',
   'gpuTemp',
   'gpuPower',
@@ -46,35 +31,33 @@ const SYSTEM_METRIC_KEYS: MetricKey[] = [
   'gpuFan',
   'gpuPcieRx',
   'gpuPcieTx',
+] as const
+
+/** The per-GPU series. */
+export type GpuSeriesMetric = (typeof GPU_METRIC_KEYS)[number]
+
+const HOST_METRIC_KEYS = [
   'cpuAggregate',
   'memoryUsedPercent',
+  'memoryGpu',
+  'memoryCpu',
+  'memoryCached',
+  'memoryFree',
   'diskRead',
   'diskWrite',
   'networkRx',
   'networkTx',
-]
+] as const
 
-const GPU_METRIC_KEYS: MetricKey[] = [
-  'gpuUtil',
-  'gpuTemp',
-  'gpuPower',
-  'gpuClockGraphics',
-  'gpuMemory',
-  'gpuFan',
-  'gpuPcieRx',
-  'gpuPcieTx',
-]
+/** The host-wide series. */
+export type HostSeriesKey = (typeof HOST_METRIC_KEYS)[number]
 
-/** The per-GPU series. Narrower than `MetricKey`: only these exist per GPU. */
-export type GpuSeriesMetric =
-  | 'gpuUtil'
-  | 'gpuTemp'
-  | 'gpuPower'
-  | 'gpuClockGraphics'
-  | 'gpuMemory'
-  | 'gpuFan'
-  | 'gpuPcieRx'
-  | 'gpuPcieTx'
+type MetricKey = GpuSeriesMetric | HostSeriesKey
+
+const SYSTEM_METRIC_KEYS: readonly MetricKey[] = [...GPU_METRIC_KEYS, ...HOST_METRIC_KEYS]
+
+/** The series key of one CPU core's load. */
+export type CoreSeriesKey = `cpuCore:${number}`
 
 /**
  * The series key for one GPU's metric. Multi-GPU hosts read the
@@ -123,6 +106,12 @@ const ENGINE_SERIES = [
   ['activeRequests', (m) => m.active_requests],
   ['queuedRequests', (m) => m.queued_requests],
   ['totalRequests', (m) => m.total_requests],
+  ['specAcceptanceRate', (m) => m.spec_decode_acceptance_rate],
+  ['specAcceptanceRateLive', (m) => m.spec_decode_acceptance_rate_live],
+  ['specAcceptanceLength', (m) => m.spec_decode_mean_acceptance_length],
+  ['expertsOnGpu', (m) => m.experts_on_gpu],
+  ['expertGpuCache', (m) => m.expert_gpu_cache_mib],
+  ['expertHostRam', (m) => m.expert_host_ram_mib],
 ] as const satisfies ReadonlyArray<readonly [string, (m: EngineMetricsShape) => number | null]>
 
 /** The per-engine series, named by the table above so a panel cannot ask for
@@ -154,9 +143,11 @@ export function requestsSeries(key?: string): string {
   return key ? `requests:${key}` : 'requests'
 }
 
-function createBuffers(): Record<MetricKey, CircularBuffer<DataPoint>> {
-  const buffers = {} as Record<MetricKey, CircularBuffer<DataPoint>>
-  for (const key of SYSTEM_METRIC_KEYS) {
+function createBuffers<K extends MetricKey>(
+  keys: readonly K[],
+): Record<K, CircularBuffer<DataPoint>> {
+  const buffers = {} as Record<K, CircularBuffer<DataPoint>>
+  for (const key of keys) {
     buffers[key] = new CircularBuffer<DataPoint>(BUFFER_CAPACITY)
   }
   return buffers
@@ -170,7 +161,7 @@ function createEngineBuffers(): Record<string, CircularBuffer<DataPoint>> {
   return buffers
 }
 
-function extractGpuValue(gpu: MetricsSnapshot['gpu'], key: MetricKey): number | null {
+function extractGpuValue(gpu: MetricsSnapshot['gpu'], key: GpuSeriesMetric): number | null {
   switch (key) {
     case 'gpuUtil':
       return gpu.utilization_percent
@@ -191,20 +182,7 @@ function extractGpuValue(gpu: MetricsSnapshot['gpu'], key: MetricKey): number | 
       return gpu.pcie_rx_bytes_per_sec
     case 'gpuPcieTx':
       return gpu.pcie_tx_bytes_per_sec
-    default:
-      return null
   }
-}
-
-/**
- * A GPU's used share of its own memory, 0–100. Null when the device reports
- * no pool — NVML answers `NotSupported` for the unified-memory SoCs, where the
- * host memory panel is the one that has the numbers.
- */
-export function gpuMemoryPercent(gpu: MetricsSnapshot['gpu']): number | null {
-  const { memory_used_bytes: used, memory_total_bytes: total } = gpu
-  if (used === null || used === undefined || !total) return null
-  return (used / total) * 100
 }
 
 function extractValue(metrics: MetricsSnapshot, key: MetricKey): number | null {
@@ -221,9 +199,15 @@ function extractValue(metrics: MetricsSnapshot, key: MetricKey): number | null {
     case 'cpuAggregate':
       return metrics.cpu.aggregate_percent
     case 'memoryUsedPercent':
-      return metrics.memory.total_bytes > 0
-        ? (metrics.memory.used_bytes / metrics.memory.total_bytes) * 100
-        : null
+      return memoryUsedPercent(metrics.memory)
+    case 'memoryGpu':
+      return memoryParts(metrics.memory).gpu
+    case 'memoryCpu':
+      return memoryParts(metrics.memory).cpu
+    case 'memoryCached':
+      return memoryParts(metrics.memory).cache
+    case 'memoryFree':
+      return memoryParts(metrics.memory).free
     case 'diskRead':
       return metrics.disk.read_bytes_per_sec
     case 'diskWrite':
@@ -246,15 +230,17 @@ function extractValue(metrics: MetricsSnapshot, key: MetricKey): number | null {
  * version counter inside a hook — invalidated every consumer on every flush.
  *
  * Series keys are the vocabulary `getChartData` always accepted:
- * system series (`gpuUtil`), per-GPU series (`gpu:<index>:gpuUtil`), engine
- * series (`<engineKey>:tps`), plus `events` and `requests[:<engineKey>]`.
+ * system series (`gpuUtil`), per-GPU series (`gpu:<index>:gpuUtil`), per-core
+ * series (`cpuCore:<id>`), engine series (`<engineKey>:tps`), plus `events` and
+ * `requests[:<engineKey>]`.
  *
  * Reads take a `TimeWindow`. The buffers retain the largest window (15 min);
  * the window is purely a read-side filter.
  */
 export class MetricsHistoryStore {
-  private buffers = createBuffers()
-  private gpuBuffers: Record<string, Record<MetricKey, CircularBuffer<DataPoint>>> = {}
+  private buffers = createBuffers(SYSTEM_METRIC_KEYS)
+  private gpuBuffers: Record<string, Record<GpuSeriesMetric, CircularBuffer<DataPoint>>> = {}
+  private coreBuffers = new Map<string, CircularBuffer<DataPoint>>()
   private engineBuffers: Record<string, Record<string, CircularBuffer<DataPoint>>> = {}
   private eventBuffer = new CircularBuffer<GpuEventData>(EVENT_BUFFER_CAPACITY)
   /** The stored onset of each event still active in the last snapshot. */
@@ -325,10 +311,21 @@ export class MetricsHistoryStore {
       }
     }
 
+    for (const core of metrics.cpu.per_core) {
+      const key: CoreSeriesKey = `cpuCore:${core.id}`
+      let buffer = this.coreBuffers.get(key)
+      if (!buffer) {
+        buffer = new CircularBuffer<DataPoint>(BUFFER_CAPACITY)
+        this.coreBuffers.set(key, buffer)
+      }
+      buffer.push({ timestamp: ts, value: core.usage_percent })
+      changed.add(key)
+    }
+
     for (const gpu of snapshotGpus(metrics)) {
       const gpuKey = String(gpuIndexOf(gpu))
       if (!this.gpuBuffers[gpuKey]) {
-        this.gpuBuffers[gpuKey] = createBuffers()
+        this.gpuBuffers[gpuKey] = createBuffers(GPU_METRIC_KEYS)
       }
       const gb = this.gpuBuffers[gpuKey]
       for (const key of GPU_METRIC_KEYS) {
@@ -474,16 +471,20 @@ export class MetricsHistoryStore {
   }
 
   /** The buffer a series key names: a system series (`gpuUtil`), a per-GPU
-   *  series (`gpu:<index>:gpuUtil`), or an engine series (`<engineKey>:tps`). */
+   *  series (`gpu:<index>:gpuUtil`), a per-core series (`cpuCore:<id>`), or an
+   *  engine series (`<engineKey>:tps`). */
   private resolveBuffer(metric: string): CircularBuffer<DataPoint> | undefined {
     const systemBuffer = this.buffers[metric as MetricKey]
     if (systemBuffer) return systemBuffer
+
+    const coreBuffer = this.coreBuffers.get(metric)
+    if (coreBuffer) return coreBuffer
 
     const gpuMatch = metric.match(
       /^gpu:(\d+):(gpuUtil|gpuTemp|gpuPower|gpuClockGraphics|gpuMemory|gpuFan|gpuPcieRx|gpuPcieTx)$/,
     )
     if (gpuMatch) {
-      return this.gpuBuffers[gpuMatch[1]]?.[gpuMatch[2] as MetricKey]
+      return this.gpuBuffers[gpuMatch[1]]?.[gpuMatch[2] as GpuSeriesMetric]
     }
 
     const colonIndex = metric.lastIndexOf(':')

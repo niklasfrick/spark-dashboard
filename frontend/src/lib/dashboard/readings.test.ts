@@ -1,0 +1,354 @@
+import { describe, expect, it } from 'vitest'
+import { engineMetricReader } from '@/lib/engineMetrics'
+import { ALL_ENGINES_KEY } from '@/lib/metricsHistoryStore'
+import { DEFAULT_SLO } from '@/lib/slo'
+import type { EngineMetrics, GpuMetrics, MetricGroup, MetricsSnapshot } from '@/types/metrics'
+import {
+  PANEL_DESCRIPTIONS,
+  type DescribedPanelType,
+  type EngineSubject,
+  type GpuSubject,
+} from './descriptions'
+import { partsWhole, resolveReadings, type Described, type SeriesReading } from './readings'
+
+const GPU: GpuMetrics = {
+  index: 1,
+  name: 'NVIDIA GB10',
+  utilization_percent: 70,
+  memory_total_bytes: 48 * 1024 ** 3,
+  memory_used_bytes: 24 * 1024 ** 3,
+  temperature_celsius: 60,
+  power_watts: 150,
+  power_limit_watts: 300,
+  clock_graphics_mhz: 2100,
+  clock_sm_mhz: null,
+  clock_memory_mhz: null,
+  fan_speed_percent: null,
+  pcie_rx_bytes_per_sec: null,
+  pcie_tx_bytes_per_sec: null,
+}
+
+const SNAPSHOT = {
+  cpu: {
+    name: 'Grace',
+    aggregate_percent: 0,
+    per_core: [
+      { id: 0, usage_percent: 90 },
+      { id: 4, usage_percent: 5 },
+    ],
+  },
+  memory: {
+    total_bytes: 128,
+    used_bytes: 64,
+    available_bytes: 64,
+    cached_bytes: 8,
+    gpu_estimated_bytes: 24,
+    gpu_memory_total_bytes: null,
+    gpu_memory_used_bytes: null,
+    is_unified: true,
+  },
+} as MetricsSnapshot
+
+const KEY = 'Vllm-http://localhost:8000'
+
+/** An engine subject over the metrics named, reporting every group but those
+ *  left out. */
+function engine(
+  metrics: Partial<EngineMetrics>,
+  { without = [], ...rest }: Partial<EngineSubject> & { without?: MetricGroup[] } = {},
+): EngineSubject {
+  return {
+    metric: engineMetricReader({
+      status: { type: 'Running' },
+      model: null,
+      model_metadata_error: 'Unavailable',
+      metrics: metrics as EngineMetrics,
+    }),
+    reports: (group) => !without.includes(group),
+    historyKey: KEY,
+    statistic: 'avg',
+    slo: DEFAULT_SLO,
+    label: null,
+    aggregate: false,
+    ...rest,
+  }
+}
+
+function read(
+  type: DescribedPanelType,
+  subject: GpuSubject | MetricsSnapshot | EngineSubject,
+  selection?: string[],
+): SeriesReading[] {
+  return resolveReadings(
+    { description: PANEL_DESCRIPTIONS[type], subject } as Described,
+    selection,
+  )
+}
+
+const byId = (readings: SeriesReading[], id: string) => readings.find((r) => r.id === id)!
+const value = (value: number) => ({ state: 'value', value })
+const NOT_REPORTED = { state: 'not-reported' }
+const PENDING = { state: 'pending' }
+
+describe('reading a GPU', () => {
+  it('charts one of several GPUs under its own index, and a lone one under none', () => {
+    expect(read('gpu-utilization', { gpu: GPU, multiGpu: true })[0]).toMatchObject({
+      now: value(70),
+      max: 100,
+      history: 'gpu:1:gpuUtil',
+    })
+    expect(read('gpu-utilization', { gpu: GPU, multiGpu: false })[0].history).toBe('gpuUtil')
+  })
+
+  it('does not report a value the device lacks, and charts none', () => {
+    const [rx] = read('gpu-pcie', { gpu: GPU, multiGpu: false })
+    expect(rx).toMatchObject({ now: NOT_REPORTED, history: null })
+  })
+
+  it('reads power against the limit, else the peak it names, else nothing', () => {
+    const power = (gpu: Partial<GpuMetrics>) =>
+      read('gpu-power', { gpu: { ...GPU, ...gpu }, multiGpu: false })[0]
+
+    expect(power({})).toMatchObject({ now: value(150), max: 300, detail: null })
+    expect(power({ power_limit_watts: null, power_peak_watts: 214.6 })).toMatchObject({
+      max: 214.6,
+      detail: '215 W peak',
+    })
+    expect(power({ power_limit_watts: null })).toMatchObject({ max: null, detail: null })
+  })
+
+  it('says what the memory percentage is a share of', () => {
+    expect(read('gpu-memory', { gpu: GPU, multiGpu: false })[0]).toMatchObject({
+      now: value(50),
+      detail: '24.0 GB / 48.0 GB',
+    })
+  })
+})
+
+describe('reading the host', () => {
+  it('keeps a zero a value', () => {
+    expect(read('cpu-utilization', SNAPSHOT)[0].now).toEqual(value(0))
+  })
+
+  it('reads memory as its used share and the parts that make up the pool', () => {
+    const readings = read('memory', SNAPSHOT)
+
+    expect(byId(readings, 'used')).toMatchObject({ now: value(50), max: 100, part: false })
+    expect(byId(readings, 'gpu')).toMatchObject({
+      now: value(24),
+      max: null,
+      part: true,
+      history: 'memoryGpu',
+    })
+    expect(byId(readings, 'free').part).toBe(false)
+    expect(partsWhole({ description: PANEL_DESCRIPTIONS.memory, subject: SNAPSHOT } as Described)).toBe(128)
+  })
+
+  it('has no whole where the parts are read against none', () => {
+    const disk = { description: PANEL_DESCRIPTIONS['disk-io'], subject: SNAPSHOT } as Described
+    expect(partsWhole(disk)).toBeNull()
+  })
+
+  it('gives every core a reading, all on one scale and in one strip', () => {
+    const cores = read('cpu-cores', SNAPSHOT)
+
+    expect(cores.map(({ id, label, now, history }) => ({ id, label, now, history }))).toEqual([
+      { id: 'core:0', label: 'Core 0', now: value(90), history: 'cpuCore:0' },
+      { id: 'core:4', label: 'Core 4', now: value(5), history: 'cpuCore:4' },
+    ])
+    expect(new Set(cores.map(({ max, plot, slot }) => `${max} ${plot} ${slot}`)).size).toBe(1)
+  })
+})
+
+describe('reading an engine', () => {
+  it('tells a value, one that has yet to arrive and one never reported apart', () => {
+    const readings = read(
+      'engine-cache',
+      engine({ kv_cache_percent: 42 }, { without: ['PrefixCache'] }),
+    )
+    expect(byId(readings, 'kv')).toMatchObject({ now: value(42), history: `${KEY}:kvCache` })
+    expect(byId(readings, 'prefix-hit')).toMatchObject({ now: NOT_REPORTED, history: null })
+    expect(read('engine-cache', engine({}))[0]).toMatchObject({
+      now: PENDING,
+      history: `${KEY}:kvCache`,
+    })
+  })
+
+  it('charts the combined figures under all models', () => {
+    const [live] = read(
+      'engine-decode-throughput',
+      engine({ tokens_per_sec: 90 }, { historyKey: ALL_ENGINES_KEY, aggregate: true }),
+    )
+    expect(live.history).toBe('all-engines:tps')
+  })
+
+  it('reads a full scale off another field, and has none where it is zero', () => {
+    const onGpu = (experts_total: number) =>
+      byId(read('engine-experts', engine({ experts_on_gpu: 0, experts_total })), 'on-gpu')
+
+    expect(onGpu(960)).toMatchObject({ max: 960, detail: 'of 960 experts' })
+    expect(onGpu(0).max).toBeNull()
+  })
+
+  it('counts active requests against the slots of an engine that reports them', () => {
+    const metrics = { active_requests: 3, request_slots: 8 }
+    expect(read('engine-requests', engine(metrics))[0].detail).toBe('of 8 slots')
+    expect(
+      read('engine-requests', engine(metrics, { without: ['RequestSlots'] }))[0].detail,
+    ).toBeNull()
+  })
+})
+
+describe('reading a latency', () => {
+  const metrics: Partial<EngineMetrics> = {
+    ttft_ms: 210,
+    ttft_percentiles: { p50_ms: 200, p95_ms: 400, p99_ms: 900 },
+  }
+  const ttft = (options: Parameters<typeof engine>[1]) =>
+    byId(read('engine-latency', engine(metrics, options)), 'ttft')
+
+  it('follows the dashboard’s statistic, value and line together', () => {
+    expect(ttft({})).toMatchObject({ label: 'TTFT', now: value(210), history: `${KEY}:ttft` })
+    expect(ttft({ statistic: 'p95' })).toMatchObject({
+      label: 'TTFT',
+      now: value(400),
+      history: `${KEY}:ttftP95`,
+    })
+  })
+
+  it('names the mean when it stands in for a percentile not reported', () => {
+    expect(ttft({ statistic: 'p99', without: ['TtftTail'] })).toMatchObject({
+      label: 'TTFT mean',
+      now: value(210),
+      history: `${KEY}:ttft`,
+    })
+  })
+
+  it('is not reported in the mean when only percentiles are', () => {
+    expect(ttft({ without: ['TtftMean'] })).toMatchObject({
+      label: 'TTFT',
+      now: NOT_REPORTED,
+      history: null,
+    })
+  })
+
+  it('shares a strip only with latencies of its own magnitude', () => {
+    const plots = Object.fromEntries(
+      read('engine-latency', engine(metrics)).map(({ id, plot }) => [id, plot]),
+    )
+    expect(plots.ttft).toBe(plots.queue)
+    expect(plots.itl).toBe(plots.tpot)
+    expect(new Set(Object.values(plots)).size).toBe(4)
+  })
+})
+
+describe('reading goodput', () => {
+  const metrics: Partial<EngineMetrics> = {
+    // Half within 100 ms, all within 1 s.
+    ttft_buckets: [
+      { le_seconds: 0.1, cumulative_count: 50 },
+      { le_seconds: 1, cumulative_count: 100 },
+    ],
+    ttft_goodput_pct: 12,
+    itl_goodput_pct: 98,
+    e2e_goodput_pct: 97,
+    tpot_goodput_pct: 1,
+  }
+
+  it('recomputes it at the operator’s objective, which the label names', () => {
+    const slo = { ...DEFAULT_SLO, ttftMs: 100 }
+    const readings = read('engine-slo-goodput', engine(metrics, { slo }))
+
+    expect(byId(readings, 'ttft')).toMatchObject({ label: 'TTFT ≤ 100ms', now: value(50) })
+    // The worst of TTFT, ITL and E2E; TPOT is not one of the combined three.
+    expect(byId(readings, 'combined')).toMatchObject({ label: 'Combined', now: value(50) })
+  })
+
+  it('falls back to the backend’s figure for an engine shipping no buckets', () => {
+    const readings = read('engine-slo-goodput', engine(metrics))
+    expect(byId(readings, 'itl').now).toEqual(value(98))
+  })
+
+  it('leaves an unreported latency out of the combined figure', () => {
+    const readings = read('engine-slo-goodput', engine(metrics, { without: ['TtftTail'] }))
+    expect(byId(readings, 'ttft').now).toEqual(NOT_REPORTED)
+    expect(byId(readings, 'combined').now).toEqual(value(97))
+  })
+
+  it('combines nothing on an engine reporting none of the three', () => {
+    const readings = read(
+      'engine-slo-goodput',
+      engine(metrics, { without: ['TtftTail', 'ItlPercentiles', 'E2ePercentiles'] }),
+    )
+    expect(byId(readings, 'combined').now).toEqual(NOT_REPORTED)
+    expect(byId(readings, 'tpot').now).toEqual(value(1))
+  })
+})
+
+describe('the series a panel shows', () => {
+  const ids = (readings: SeriesReading[]) => readings.map((r) => r.id)
+
+  it('keeps each one’s colour slot when a neighbour is hidden', () => {
+    const slots = read('engine-latency', engine({}), ['queue', 'e2e']).map((r) => [r.id, r.slot])
+    expect(slots).toEqual([
+      ['queue', 1],
+      ['e2e', 4],
+    ])
+  })
+
+  it('leaves out a memory-pressure count until it is above zero', () => {
+    const calm = { swapped_requests: 0, preemptions_total: null }
+    expect(ids(read('engine-requests', engine(calm)))).toEqual(['active', 'queued', 'total'])
+    expect(ids(read('engine-requests', engine({ ...calm, swapped_requests: 2 })))).toContain(
+      'swapped',
+    )
+  })
+
+  it('says so when an engine keeps no such count', () => {
+    const readings = read('engine-requests', engine({}, { without: ['Preemptions'] }))
+    expect(byId(readings, 'swapped').now).toEqual(NOT_REPORTED)
+    expect(byId(readings, 'preempted').now).toEqual(NOT_REPORTED)
+  })
+
+  it('shows a quiet count that is all the operator chose', () => {
+    expect(ids(read('engine-requests', engine({ swapped_requests: 0 }), ['swapped']))).toEqual([
+      'swapped',
+    ])
+  })
+})
+
+describe('a panel’s notice and device', () => {
+  const notice = (type: DescribedPanelType, subject: unknown) =>
+    PANEL_DESCRIPTIONS[type].notice?.(subject as never) ?? null
+
+  it('says which reading a GPU lacks', () => {
+    expect(notice('gpu-fan', { gpu: GPU })).toBe('This GPU has no fan to report.')
+    expect(notice('gpu-pcie', { gpu: GPU })).toBe('This GPU has no PCIe link to report.')
+    expect(notice('gpu-power', { gpu: GPU })).toBeNull()
+  })
+
+  it('tells an engine without a drafter from one that has yet to draft', () => {
+    expect(notice('engine-spec-decode', engine({}))).toBe(
+      'This engine is not using speculative decoding.',
+    )
+    expect(
+      notice('engine-spec-decode', engine({ spec_decode_drafts_total: 0 }, { label: 'vLLM a:1' })),
+    ).toBe('vLLM a:1 has drafted no tokens yet.')
+    expect(
+      notice('engine-spec-decode', engine({}, { label: 'All models', aggregate: true })),
+    ).toBe('No model is using speculative decoding.')
+    // SGLang answers with its gauges alone.
+    expect(
+      notice('engine-spec-decode', engine({ spec_decode_mean_acceptance_length: 1.8 })),
+    ).toBeNull()
+  })
+
+  it('names a GPU by its index too on a host with several', () => {
+    const device = (gpu: Partial<GpuMetrics>, multiGpu: boolean) =>
+      PANEL_DESCRIPTIONS['gpu-power'].device?.({ gpu: { ...GPU, ...gpu }, multiGpu } as never)
+
+    expect(device({}, false)).toBe('NVIDIA GB10')
+    expect(device({}, true)).toBe('GPU 1 · NVIDIA GB10')
+    expect(device({ name: null }, true)).toBe('GPU 1')
+  })
+})
