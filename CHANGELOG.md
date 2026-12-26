@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.22.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.21.1...spark-dashboard-v0.22.0) (2026-12-26)
+
+
+### Features
+
+* **frontend:** put the header in a burger menu on phones ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([52eb8c5](https://github.com/niklasfrick/spark-dashboard/commit/52eb8c5ba57d94153a759cd577da005695520a65))
+
+
+### Bug Fixes
+
+* **frontend:** keep popovers whole on a phone screen and above its keyboard ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([6e7f0d2](https://github.com/niklasfrick/spark-dashboard/commit/6e7f0d24985b39d9e3df07fb2755d794a976477f))
+* **frontend:** open the rotation choices from the whole button on touch ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([aa04afc](https://github.com/niklasfrick/spark-dashboard/commit/aa04afcd2bd532dd0d71fb1ad8ad8f9e84428948))
+* **frontend:** stop iOS zooming into fields when they take focus ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([2c60ed8](https://github.com/niklasfrick/spark-dashboard/commit/2c60ed8a39034a483620cdfb7d933fb8beef2e33))
+
 ## [0.21.1](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.21.0...spark-dashboard-v0.21.1) (2026-12-25)
 
 
