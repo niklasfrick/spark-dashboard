@@ -9,6 +9,7 @@ import { AlarmList, type Alarm } from '@/components/AlarmList'
 // widths, and the column they are on a phone.
 
 const ALARMS: Alarm[] = Array.from({ length: 6 }, (_, index) => ({
+  id: `value-${index}`,
   panelId: `panel-${index}`,
   level: index === 5 ? 'critical' : 'warning',
   label: `Temperature ${index}`,

@@ -225,12 +225,9 @@ const ACCEPTANCE = {
   max: 100,
 } as const
 
-/** Both counts are signs of an engine under memory pressure, so any is bad. */
-const PRESSURE = {
-  unit: 'count',
-  quietAtZero: true,
-  limits: { warning: 1, critical: 1 },
-} as const
+/** Signs of an engine under memory pressure, which is news only once there are
+ *  any. */
+const PRESSURE = { unit: 'count', quietAtZero: true } as const
 
 /** One entry per numeric panel type. A type added to `PANEL_TYPES` does not
  *  compile until it is described here or marked `bespoke`. */
@@ -615,7 +612,15 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         unit: 'count',
         source: { field: 'total_requests' },
       },
-      { ...PRESSURE, id: 'swapped', label: 'Swapped', source: { field: 'swapped_requests' } },
+      {
+        ...PRESSURE,
+        id: 'swapped',
+        label: 'Swapped',
+        limits: { warning: 1, critical: 1 },
+        source: { field: 'swapped_requests' },
+      },
+      // A total since the figures were last reset. One from last week says
+      // nothing about now, so it has no limit.
       {
         ...PRESSURE,
         id: 'preempted',

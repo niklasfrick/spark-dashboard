@@ -214,6 +214,16 @@ describe('reading an engine', () => {
   })
 })
 
+describe('reading requests under memory pressure', () => {
+  const metrics = { swapped_requests: 2, preemptions_total: 76 }
+
+  it('judges the swapped ones, a live count, and not a total of past preemptions', () => {
+    const readings = read('engine-requests', engine(metrics))
+    expect(byId(readings, 'swapped').limits).not.toBeNull()
+    expect(byId(readings, 'preempted')).toMatchObject({ now: value(76), limits: null })
+  })
+})
+
 describe('reading a latency', () => {
   const metrics: Partial<EngineMetrics> = {
     ttft_ms: 210,

@@ -27,7 +27,6 @@ import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
 import { contributesGroup, reportedMetricGroups } from '@/lib/engineMetrics'
 import { engineDescription, engineModelLabel, goodputNotReportedMessage } from '@/lib/format'
 import { engineKey } from '@/lib/identity'
-import { ALL_ENGINES_KEY } from '@/lib/metricsHistoryStore'
 import { CellsForm } from '../forms/CellsForm'
 import { FigureForm } from '../forms/FigureForm'
 import { GaugeForm } from '../forms/GaugeForm'
@@ -36,11 +35,12 @@ import { TableForm } from '../forms/TableForm'
 import { readingText, type ValueFormProps } from '../forms/figure'
 import { usePanelHeader, usePanelSize, type PanelHeader } from '../panelFrame'
 import type { PanelContentProps } from '../panelRegistry'
-import { engineIdentity, engineLabel } from './engineLabel'
+import { engineIdentity } from './engineLabel'
 import { bodyBox, drawnForm } from './mode'
 import { EnginePanelNotice, GpuPanelNotice, PanelNotice, WaitingNotice } from './PanelNotice'
 import { TimedRequestsNote } from './TimedRequestsNote'
 import {
+  engineSubject,
   useEnginePanel,
   type EnginePanelNoticeState,
   type EnginePanelResolution,
@@ -143,20 +143,8 @@ function EngineReadings({
     engine?.model?.name ?? null,
   )
   const described = useMemo(() => {
-    if (resolution.status !== 'resolved' && resolution.status !== 'aggregate') return null
-    return {
-      description,
-      subject: {
-        metric: resolution.metric,
-        reports: resolution.reports,
-        historyKey:
-          resolution.status === 'resolved' ? engineKey(resolution.engine) : ALL_ENGINES_KEY,
-        statistic,
-        slo: thresholds,
-        label: engineLabel(resolution),
-        aggregate: resolution.status === 'aggregate',
-      },
-    }
+    const subject = engineSubject(resolution, statistic, thresholds)
+    return subject && { description, subject }
   }, [resolution, description, statistic, thresholds])
 
   const source = engineSource(resolution)
