@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionLostContext } from '@/hooks/useConnectionLost'
 import { LiveMotionContext } from '@/hooks/useLiveMotion'
 import { MetricsStoreContext } from '@/hooks/useMetricsStore'
+import type { Limits } from '@/lib/dashboard/limits'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { MetricsHistoryStore } from '@/lib/metricsHistoryStore'
 import { makeReading } from '@/test/readings'
@@ -118,23 +119,27 @@ describe('a trend in motion', () => {
     expect(before.slice(6, -1).every((vertex) => after.has(vertex))).toBe(true)
   })
 
-  it.each(['columns', 'heatmap'] as const)('keeps the finished slices of %s where they are', (form) => {
-    const live = utilization(330)
-    const { container } = render(plot(live.store, { form }))
+  it.each(['columns', 'heatmap'] as const)('never changes a finished slice of %s in view', (form) => {
+    const live = utilization(1100)
+    const { container } = render(plot(live.store, { form, window: '15m' }))
     const boxes = () =>
       [...marks(container).querySelectorAll('path')].flatMap(
         (path) => path.getAttribute('d')?.match(/M[^Z]+Z/g) ?? [],
       )
-    const before = boxes()
-
-    for (let i = 0; i < 20; i++) {
-      frames(1000)
-      live.land()
+    /** Those that end right of the plot's left side. */
+    const inView = (drawn: string[]) => {
+      const [scale, , , , left] = marks(container).getAttribute('transform')!.slice(7).split(',')
+      return drawn.filter((box) => Number(/H([\d.]+)/.exec(box)![1]) * Number(scale) > -Number(left))
     }
 
-    const after = new Set(boxes())
-    expect(before.filter((box) => !after.has(box)).length).toBeLessThanOrEqual(3)
-    expect(after.size).toBeGreaterThan(before.length - 3)
+    for (let i = 0; i < 60; i++) {
+      const before = boxes()
+      frames(1000)
+      live.land()
+      const after = new Set(boxes())
+      expect(before.length).toBeGreaterThan(10)
+      expect(inView(before).filter((box) => !after.has(box))).toEqual([])
+    }
   })
 
   it('moves slices by whole pixels, so their gaps do not shimmer', () => {
@@ -206,6 +211,30 @@ describe('a value beyond its limits', () => {
     const { container } = render(plot(store, { readings: judged(95.5) }))
     expect(filled(container, 'fill-warn')).toBe(true)
     expect(filled(container, 'fill-crit')).toBe(true)
+  })
+
+  it('colours what a column has above its limit, and all of one below a lower limit', () => {
+    const heights = (container: HTMLElement, fill: string) => {
+      const boxes = container.querySelector(`[data-marks] .${fill}`)!.getAttribute('d')!
+      return [...boxes.matchAll(/M\S+ ([\d.]+)H\S+?V([\d.]+)/g)].map(([, top, bottom]) => [
+        Number(top),
+        Number(bottom),
+      ])
+    }
+    const at = (value: number, over: Limits) => {
+      const { store } = utilization(300, () => value)
+      const { container, unmount } = render(
+        plot(store, { form: 'columns', readings: [reading(value, { limits: over })] }),
+      )
+      const warned = heights(container, 'fill-warn')[0]
+      unmount()
+      return warned
+    }
+    // 182 px stand for 100. Above, a pixel of ground parts it from the rest.
+    const [top, bottom] = at(80, limits)
+    expect(top).toBeCloseTo(36.4)
+    expect(bottom).toBeCloseTo(53.6)
+    expect(at(50, { warning: 70, critical: 40, below: true })).toEqual([91, 182])
   })
 
   it('has no colour once the connection is lost', () => {
@@ -365,6 +394,27 @@ describe('the reading line', () => {
     expect(screen.getByText(/^Peak 9[01] at/)).toBeTruthy()
     fireEvent.keyDown(handle('First'), { key: 'ArrowLeft' })
     expect(screen.queryByText(/^Peak/)).toBeNull()
+  })
+
+  it('outlives the row it was on', () => {
+    const { store } = utilization(330)
+    const rows = [
+      reading(50),
+      reading(25, { id: 'cpu', label: 'CPU', unit: 'watts', history: 'cpuAggregate' }),
+      reading(40, { id: 'temp', label: 'Temperature', unit: 'celsius', history: 'gpuTemp' }),
+    ]
+    const { rerender } = render(plot(store, { readings: rows, label: 'First' }))
+    vi.spyOn(handle('First'), 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 180,
+    } as DOMRect)
+    fireEvent.pointerMove(handle('First'), { clientX: 150, clientY: 170 })
+    expect(handle('First').getAttribute('aria-valuetext')).toMatch(/40 °C$/)
+
+    rerender(plot(store, { readings: rows.slice(0, 2), label: 'First' }))
+    expect(handle('First').getAttribute('aria-valuetext')).toBe('now')
   })
 
   it('is not there to grab while the page is edited', () => {

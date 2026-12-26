@@ -132,8 +132,8 @@ describe('MetricsHistoryStore windowed reads', () => {
 
     const fiveMin = store.getChartData('gpuUtil', '5m')
     const fifteenMin = store.getChartData('gpuUtil', '15m')
-    // now − 300 s, inclusive, plus the 10 s a chart scrolls past its left edge.
-    expect(fiveMin.length).toBe(311)
+    // now − 300 s, inclusive, plus the 60 s a chart reads past its left edge.
+    expect(fiveMin.length).toBe(361)
     expect(fifteenMin.length).toBe(601) // window exceeds retained history
     expect(fifteenMin.length).toBeGreaterThan(fiveMin.length)
 
@@ -151,7 +151,7 @@ describe('MetricsHistoryStore windowed reads', () => {
     for (let i = 1; i <= 2_000; i++) store.ingest(makeSnapshot(i * 500))
 
     const fifteenMin = store.getChartData('gpuUtil', '15m')
-    const cutoff = 2_000 * 500 - 900_000 - 10_000
+    const cutoff = 2_000 * 500 - 900_000 - 60_000
     // The oldest sample held is the one just inside the cutoff.
     expect(fifteenMin[0].timestamp - cutoff).toBeGreaterThanOrEqual(0)
     expect(fifteenMin[0].timestamp - cutoff).toBeLessThanOrEqual(500)
@@ -634,5 +634,43 @@ describe('MetricsHistoryStore speculative decoding and expert series', () => {
       expect(latest('expertGpuCache')).toEqual([17_282])
       expect(latest('expertHostRam')).toEqual([43_205])
     }
+  })
+})
+
+describe('a history held as it is', () => {
+  it('gains nothing more, and keeps what the live one lets go of', () => {
+    const store = new MetricsHistoryStore()
+    const engine = makeEngine(100)
+    const key = engineKey(engine)
+    const read = (from: MetricsHistoryStore) =>
+      ['gpuUtil', 'gpu:0:gpuUtil', engineSeries('tps', key)].map((series) =>
+        from.getChartData(series, '15m').map(({ value }) => value),
+      )
+    store.ingest(makeSnapshot(1_000, { engines: [engine] }))
+    const held = store.held()
+    const before = read(held)
+    expect(before).toEqual([[11], [11], [100]])
+
+    // Longer than anything is kept.
+    for (let i = 1; i <= 2_000; i++) {
+      store.ingest(makeSnapshot(1_000 + i * 500, { util: 90, engines: [makeEngine(200)] }))
+    }
+    expect(read(held)).toEqual(before)
+    expect(held.latest()?.timestamp_ms).toBe(1_000)
+    expect(store.getChartData('gpuUtil', '15m').some(({ value }) => value === 11)).toBe(false)
+  })
+
+  it('tells its own readers nothing of what the live one takes in', () => {
+    const store = new MetricsHistoryStore()
+    store.ingest(makeSnapshot(1_000))
+    const held = store.held()
+    const listener = vi.fn()
+    held.subscribeAll(listener)
+    held.subscribe('gpuUtil', listener)
+    const end = held.clock.settledAxisEnd()
+
+    store.ingest(makeSnapshot(2_000))
+    expect(listener).not.toHaveBeenCalled()
+    expect(held.clock.settledAxisEnd()).toBe(end)
   })
 })

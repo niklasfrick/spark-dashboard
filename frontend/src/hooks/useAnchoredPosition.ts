@@ -17,6 +17,8 @@ export const ANCHORED_POPOVER: CSSProperties = {
   left: 0,
   maxHeight: POPOVER_MAX_HEIGHT,
   overflowY: 'auto',
+  // At its end the page under it stays where it is.
+  overscrollBehavior: 'contain',
 }
 
 /**
@@ -61,29 +63,27 @@ export function useAnchoredPosition(
     let visible: VisiblePart | null = null
     function place() {
       if (!anchor || !popover) return
-      const now = visiblePart(visible)
-      if (now.height !== visible?.height) {
-        popover.style.setProperty(
-          '--popover-max-height',
-          `${now.height - 2 * VIEWPORT_MARGIN}px`,
-        )
-      }
-      visible = now
-      const box = popover.getBoundingClientRect()
+      visible = visiblePart(visible)
       const from = anchor.getBoundingClientRect()
-      const { top, left } = placement(
+      const box = popover.getBoundingClientRect()
+      const { top, left, maxHeight = visible.height - 2 * VIEWPORT_MARGIN } = placement(
         {
           left: from.left,
           right: from.right,
           top: from.top - visible.top,
           bottom: from.bottom - visible.top,
         },
-        { width: box.width, height: box.height },
+        {
+          width: box.width,
+          // All of it, also while it scrolls in less.
+          height: box.height + popover.scrollHeight - popover.clientHeight,
+        },
         { width: document.documentElement.clientWidth, height: visible.height },
       )
-      const at = `${top + visible.top},${left}`
+      const at = `${top + visible.top},${left},${maxHeight}`
       if (at === placed) return
       placed = at
+      popover.style.setProperty('--popover-max-height', `${maxHeight}px`)
       popover.style.top = `${top + visible.top}px`
       popover.style.left = `${left}px`
     }

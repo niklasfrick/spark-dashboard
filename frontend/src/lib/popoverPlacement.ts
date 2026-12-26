@@ -26,6 +26,8 @@ export interface BoxSize {
 export interface PopoverPlacement {
   top: number
   left: number
+  /** The height there is, where that is less than the viewport's own. */
+  maxHeight?: number
 }
 
 /** Between the trigger and the popover. */
@@ -33,6 +35,9 @@ export const POPOVER_GAP = 4
 
 /** Between a panel and the settings beside it: the gap of the grid. */
 export const BESIDE_GAP = 6
+
+/** Less than this above or below a panel is no place to work through a form. */
+const LEAST_ROOM = 280
 
 /** Kept clear between the popover and the viewport's edges. */
 export const VIEWPORT_MARGIN = 8
@@ -78,8 +83,9 @@ export function placePopover(
 
 /**
  * Beside a panel, so the operator sees what a setting changes in it: to its
- * right, or to its left, with top edges aligned. A panel as wide as the page has
- * no room on either side, and then it goes where any popover does.
+ * right, or to its left, with top edges aligned. A panel with no room on either
+ * side has it below or above, as high as the room there is. One that leaves none
+ * anywhere is covered from the side with the most, and by no more than it takes.
  */
 export function placeBeside(
   panel: AnchorBox,
@@ -88,13 +94,30 @@ export function placeBeside(
 ): PopoverPlacement {
   const right = panel.right + BESIDE_GAP
   const left = panel.left - BESIDE_GAP - popover.width
-  const fitsRight = right + popover.width <= viewport.width - VIEWPORT_MARGIN
-  if (!fitsRight && left < VIEWPORT_MARGIN) return placePopover(panel, popover, viewport)
+  const lastLeft = viewport.width - VIEWPORT_MARGIN - popover.width
+  const top = clamp(
+    panel.top,
+    VIEWPORT_MARGIN,
+    viewport.height - VIEWPORT_MARGIN - popover.height,
+  )
+  if (right <= lastLeft) return { top, left: right }
+  if (left >= VIEWPORT_MARGIN) return { top, left }
 
-  return {
-    top: clamp(panel.top, VIEWPORT_MARGIN, viewport.height - VIEWPORT_MARGIN - popover.height),
-    left: fitsRight ? right : left,
+  const below = viewport.height - VIEWPORT_MARGIN - panel.bottom - BESIDE_GAP
+  const above = panel.top - BESIDE_GAP - VIEWPORT_MARGIN
+  const under = popover.height <= below || below >= above
+  const room = under ? below : above
+  if (room >= Math.min(popover.height, LEAST_ROOM)) {
+    return {
+      top: under
+        ? panel.bottom + BESIDE_GAP
+        : panel.top - BESIDE_GAP - Math.min(popover.height, room),
+      left: clamp(panel.right - popover.width, VIEWPORT_MARGIN, lastLeft),
+      maxHeight: room,
+    }
   }
+  const roomier = viewport.width - panel.right >= panel.left ? lastLeft : VIEWPORT_MARGIN
+  return { top, left: Math.max(VIEWPORT_MARGIN, roomier) }
 }
 
 /** `value` within `[min, max]`, with `min` winning when the range is empty. */

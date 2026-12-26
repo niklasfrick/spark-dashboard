@@ -61,7 +61,7 @@ export function placeNote(
 ): Point | null {
   const half = width / 2
   const places: [dx: number, dy: number][] = [
-    ...(solid ? [ABOVE] : [ABOVE, 12, 24]).flatMap((dy): [number, number][] => [
+    ...(solid ? [ABOVE] : [ABOVE, 12, 24, 40]).flatMap((dy): [number, number][] => [
       [0, dy],
       [12 - half, dy],
       [half - 12, dy],
@@ -71,9 +71,14 @@ export function placeNote(
       [half + gap, BESIDE],
     ]),
   ]
-  const corner = places.map(([dx, dy]) => ({ x: ring.x + dx - half, y: ring.y + dy }))
-  // A ring at the plot's top edge still has room beside it, a little lower.
-  for (const place of corner) if (place.y === ring.y + BESIDE) place.y = Math.max(1, place.y)
+  const corner = places.map(([dx, dy]) => {
+    const { x, y } = { x: ring.x + dx - half, y: ring.y + dy }
+    // A ring at the plot's top edge still has room beside it, a little lower,
+    // and one near a side has room above or below it, a little further in.
+    return dy === BESIDE
+      ? { x, y: Math.max(1, y) }
+      : { x: Math.max(plot.left + 2, Math.min(plot.right - 2 - width, x)), y }
+  })
   return (
     corner.find(
       ({ x, y }) =>

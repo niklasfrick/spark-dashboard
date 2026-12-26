@@ -22,7 +22,7 @@ import type { GpuMetrics, MetricsSnapshot } from '../types/metrics'
 // reload — the round trip is the whole point of a configuration.
 substituteWebSocket()
 
-vi.mock('@/components/charts/TimeSeriesChart', () => import('@/test/chart'))
+vi.mock('@/components/charts/TrendPlot', () => import('@/test/trendPlot'))
 
 const GIB = 1_073_741_824
 
@@ -437,6 +437,7 @@ describe('undoing a removal', () => {
     await configure('GPU Power')
     await userEvent.type(within(settings()).getByLabelText('Title'), 'Node 3 power')
     await userEvent.selectOptions(within(settings()).getByLabelText('Source'), 'gpu:1')
+    await userEvent.click(within(settings()).getByRole('radio', { name: 'Line' }))
     await userEvent.click(within(settings()).getByRole('radio', { name: '15 min' }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove Node 3 power' }))
@@ -456,6 +457,7 @@ describe('undoing a removal', () => {
       geometry: { x: 6, y: 0, w: 3, h: 3 },
       binding: { kind: 'gpu', index: 1 },
       window: '15m',
+      form: 'line',
     })
   })
 
@@ -728,8 +730,8 @@ describe('a panel’s own time window', () => {
   it('is written for that panel alone', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument(onePanel()) })
     await editPage(fetchMock)
-    await addPanelOfType('GPU Power')
-    await configure('GPU Power')
+    await addPanelOfType('GPU Clock')
+    await configure('GPU Clock')
     await userEvent.click(within(settings()).getByRole('radio', { name: '15 min' }))
     await userEvent.click(saveLayout())
 
@@ -752,7 +754,7 @@ describe('a panel’s own time window', () => {
     })
 
     const spans = screen
-      .getAllByTestId('chart')
+      .getAllByTestId('chart-series-GPU Util')
       .map((chart) => chart.getAttribute('data-values'))
 
     expect(spans).toEqual(['22', '11,22'])

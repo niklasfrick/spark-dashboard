@@ -29,8 +29,12 @@ export interface PanelHeader {
    *  connection is lost. */
   excursions?: readonly Excursion[]
   at?: number
-  /** The operator's form, while another one stands in for it. */
+  /** The form drawn in this box. */
+  form?: PanelForm
+  /** The operator's form, while that one stands in for it, and what it lacks
+   *  to be drawn. */
   insteadOf?: PanelForm | null
+  lacks?: 'room' | 'data' | null
   /** Controls belonging to this panel: the latency statistic, the objectives. */
   actions?: ReactNode
 }

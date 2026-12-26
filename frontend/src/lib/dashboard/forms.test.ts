@@ -181,10 +181,10 @@ describe('formDraws', () => {
     expect(formDraws('line', 'engine-latency', 'ttft')).toBe(true)
   })
 
-  it('leaves out of a stack what is not part of the whole', () => {
+  it('leaves out of a stack what is neither a part of the whole nor its top edge', () => {
     expect(formDraws('stacked', 'memory', 'cache')).toBe(true)
+    expect(formDraws('stacked', 'memory', 'used')).toBe(true)
     expect(formDraws('stacked', 'memory', 'free')).toBe(false)
-    expect(formDraws('stacked', 'memory', 'used')).toBe(false)
   })
 
   it('leaves out of a gauge what has no full scale', () => {
@@ -235,6 +235,7 @@ describe('panelUsesWindow', () => {
   it('takes a bespoke type’s own word for it', () => {
     expect(panelUsesWindow({ type: 'gpu-events' })).toBe(true)
     expect(panelUsesWindow({ type: 'logs' })).toBe(false)
+    expect(panelUsesWindow({ type: 'engine-status' })).toBe(false)
     expect(panelUsesWindow({ type: 'gpu-voltage' })).toBe(false)
   })
 })

@@ -15,9 +15,7 @@
 import type { ComponentType, ReactElement } from 'react'
 import { isKnownPanelType, type PanelType } from '@/lib/dashboard/panels'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
-import { CpuCoresPanel } from './panels/CpuCoresPanel'
-import { CpuUtilizationPanel } from './panels/CpuUtilizationPanel'
-import { DiskIoPanel } from './panels/DiskIoPanel'
+import { DescribedPanel } from './panels/DescribedPanel'
 import { EngineCachePanel } from './panels/EngineCachePanel'
 import { EngineExpertsPanel } from './panels/EngineExpertsPanel'
 import { EngineLatencyPanel } from './panels/EngineLatencyPanel'
@@ -30,18 +28,9 @@ import {
   EngineDecodeThroughputPanel,
   EnginePrefillThroughputPanel,
 } from './panels/EngineThroughputPanel'
-import { GpuClockPanel } from './panels/GpuClockPanel'
 import { GpuEventsPanel } from './panels/GpuEventsPanel'
-import { GpuFanPanel } from './panels/GpuFanPanel'
-import { GpuMemoryPanel } from './panels/GpuMemoryPanel'
-import { GpuPciePanel } from './panels/GpuPciePanel'
-import { GpuPowerPanel } from './panels/GpuPowerPanel'
-import { GpuTemperaturePanel } from './panels/GpuTemperaturePanel'
-import { GpuUtilizationPanel } from './panels/GpuUtilizationPanel'
 import { InferenceTimelinePanel } from './panels/InferenceTimelinePanel'
 import { LogsPanel } from './panels/LogsPanel'
-import { MemoryPanel } from './panels/MemoryPanel'
-import { NetworkIoPanel } from './panels/NetworkIoPanel'
 
 /** Every panel content component takes the panel it renders, nothing else —
  *  data comes from the metrics store, not from props threaded through the grid. */
@@ -50,19 +39,19 @@ export interface PanelContentProps {
 }
 
 const PANEL_CONTENT: Partial<Record<PanelType, ComponentType<PanelContentProps>>> = {
-  'gpu-utilization': GpuUtilizationPanel,
-  'gpu-temperature': GpuTemperaturePanel,
-  'gpu-power': GpuPowerPanel,
-  'gpu-clock': GpuClockPanel,
-  'gpu-memory': GpuMemoryPanel,
-  'gpu-fan': GpuFanPanel,
-  'gpu-pcie': GpuPciePanel,
+  'gpu-utilization': DescribedPanel,
+  'gpu-temperature': DescribedPanel,
+  'gpu-power': DescribedPanel,
+  'gpu-clock': DescribedPanel,
+  'gpu-memory': DescribedPanel,
+  'gpu-fan': DescribedPanel,
+  'gpu-pcie': DescribedPanel,
   'gpu-events': GpuEventsPanel,
-  'cpu-utilization': CpuUtilizationPanel,
-  'cpu-cores': CpuCoresPanel,
-  memory: MemoryPanel,
-  'disk-io': DiskIoPanel,
-  'network-io': NetworkIoPanel,
+  'cpu-utilization': DescribedPanel,
+  'cpu-cores': DescribedPanel,
+  memory: DescribedPanel,
+  'disk-io': DescribedPanel,
+  'network-io': DescribedPanel,
   'engine-prefill-throughput': EnginePrefillThroughputPanel,
   'engine-decode-throughput': EngineDecodeThroughputPanel,
   'engine-latency': EngineLatencyPanel,

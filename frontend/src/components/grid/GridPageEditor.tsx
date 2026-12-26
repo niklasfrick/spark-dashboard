@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { createPortal } from 'react-dom'
 import { LiveMotionContext } from '@/hooks/useLiveMotion'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import { MetricsStoreContext, useMetricsStore } from '@/hooks/useMetricsStore'
 import { PageSelectionProvider } from '@/hooks/PageSelectionProvider'
 import type { SaveOutcome } from '@/lib/dashboard/client'
 import {
@@ -13,12 +14,15 @@ import {
   repointPanel,
   restorePanel,
   sessionIsDirty,
+  setPanelForm,
+  setPanelSeries,
   setPanelWindow,
   type RemovedPanel,
 } from '@/lib/dashboard/editing'
 import { readGeometry } from '@/lib/dashboard/grid'
 import { defaultPanelSize, defaultPanelTitle, type PanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPage, type DashboardPanel } from '@/lib/dashboard/schema'
+import type { MetricsHistoryStore } from '@/lib/metricsHistoryStore'
 import { PHONE } from './breakpoint'
 import { EditModeBar, type Refusal } from './EditModeBar'
 import { EmptyPageHint } from './EmptyPageHint'
@@ -41,6 +45,9 @@ interface EditSession {
   panels: DashboardPanel[]
   refused: RefusedRequest | null
   removed: RemovedPanel | null
+  /** The history as the session found it, which is what the page shows until
+   *  the session ends. */
+  held: MetricsHistoryStore
   /** The panel the palette or Undo last put on the page, which the page brings
    *  into view. A removal clears it, so the same panel put back is news again. */
   arrived: string | null
@@ -94,6 +101,7 @@ export function GridPageEditor({
   tools,
   onEditingChange,
 }: GridPageEditorProps) {
+  const store = useMetricsStore()
   const [session, setSession] = useState<EditSession | null>(null)
   const [saving, setSaving] = useState(false)
   // On a phone the page is one column, which is derived from the desktop
@@ -163,9 +171,10 @@ export function GridPageEditor({
         panels: page.panels,
         refused: null,
         removed: null,
+        held: store.held(),
         arrived: null,
       }),
-    [page.panels],
+    [page.panels, store],
   )
 
   const add = useCallback((type: PanelType) => {
@@ -196,6 +205,7 @@ export function GridPageEditor({
       if (!current || index < 0) return current
 
       return {
+        ...current,
         paletteOpen: false,
         panels: removePanel(current.panels, panelId),
         // A refusal answers the latest attempt, and this removal is a later
@@ -231,6 +241,8 @@ export function GridPageEditor({
   const chrome = useCallback<PanelChrome>(
     (panelId) => ({
       onRename: (title) => editPanels((panels) => renamePanel(panels, panelId, title)),
+      onFormChange: (form) => editPanels((panels) => setPanelForm(panels, panelId, form)),
+      onSeriesChange: (series) => editPanels((panels) => setPanelSeries(panels, panelId, series)),
       onWindowChange: (window) => editPanels((panels) => setPanelWindow(panels, panelId, window)),
       onRepoint: (binding) => editPanels((panels) => repointPanel(panels, panelId, binding)),
       onRemove: () => remove(panelId),
@@ -289,6 +301,7 @@ export function GridPageEditor({
     // target appearing in a panel's settings' own lists while the operator is
     // choosing between them.
     <PageSelectionProvider source={page.source}>
+      <MetricsStoreContext.Provider value={session?.held ?? store}>
       <LiveMotionContext.Provider value={session === null}>
         {controls &&
           createPortal(
@@ -325,6 +338,7 @@ export function GridPageEditor({
           )}
         </div>
       </LiveMotionContext.Provider>
+      </MetricsStoreContext.Provider>
     </PageSelectionProvider>
   )
 }

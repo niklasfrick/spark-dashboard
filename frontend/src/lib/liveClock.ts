@@ -134,6 +134,14 @@ export class LiveClock {
     return offset === null ? null : now - offset - this.intervalMs - this.marginAt(now)
   }
 
+  /** One that stands where this one does now, and learns nothing more. */
+  copy(): LiveClock {
+    return Object.assign(new LiveClock(), this, {
+      gaps: [...this.gaps],
+      lateness: [...this.lateness],
+    })
+  }
+
   /** The axis end when the newest sample arrived: what a chart renders with,
    *  and scrolls on from until the next one. */
   settledAxisEnd(): number | null {

@@ -1,126 +1,137 @@
-import { describe, expect, it } from 'vitest'
-import { render, waitFor } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
-import { GpuUtilizationPanel } from '@/components/grid/panels/GpuUtilizationPanel'
+import { describe, expect, it } from 'vitest'
+import { GridPanel } from '@/components/grid/GridPanel'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { useMetricsStore } from '@/hooks/useMetricsStore'
 import { FOLLOW } from '@/lib/dashboard/bindings'
 import { DEFAULT_TIME_WINDOW, type DashboardPanel } from '@/lib/dashboard/schema'
 import type { MetricsSnapshot } from '@/types/metrics'
+import '@/index.css'
 
-// A hardware panel adapting to its own box (#80): the mode decision runs on a
-// measured content size, which only a real layout engine produces — jsdom
-// measures every box as 0×0 and would render the richest layout at any size.
-// The thresholds themselves are unit-tested in mode.test.ts; this spec proves
-// the measurement actually drives them at the sizes the grid can produce.
-//
-// Tailwind classes do not apply here (no Tailwind build in the browser
-// project), so assertions use structural hooks — the chart container's
-// [data-chart] attribute, the compact bar's test id, the gauge's svg text —
-// never the product styling.
+// A hardware panel laid out in its own box (#80): the form, the header and the
+// plot all follow a measured size, which only a real layout engine produces.
+// The thresholds are unit-tested in mode.test.ts; this spec holds the whole
+// panel to its box, at the sizes the grid gives it.
 
-function snapshot(): MetricsSnapshot {
-  return {
-    timestamp_ms: 1000,
-    gpu: {
-      index: 0,
-      name: 'GPU 0',
-      utilization_percent: 76,
-      temperature_celsius: 61,
-      power_watts: 220,
-      power_limit_watts: 300,
-      clock_graphics_mhz: 2100,
-      clock_sm_mhz: 2100,
-      clock_memory_mhz: 9000,
-      fan_speed_percent: 30,
-      pcie_rx_bytes_per_sec: 4_194_304,
-      pcie_tx_bytes_per_sec: 2_097_152,
-    },
-    cpu: { name: 'CPU', aggregate_percent: 25, per_core: [] },
-    memory: {
-      total_bytes: 128,
-      used_bytes: 64,
-      available_bytes: 64,
-      cached_bytes: 8,
-      gpu_estimated_bytes: null,
-      gpu_memory_total_bytes: null,
-      gpu_memory_used_bytes: null,
-      is_unified: true,
-    },
-    disk: { name: 'disk', read_bytes_per_sec: 1, write_bytes_per_sec: 2 },
-    network: { name: 'net', rx_bytes_per_sec: 3, tx_bytes_per_sec: 4 },
-    engines: [],
-    gpu_events: [],
-  }
-}
+const GIB = 1024 ** 3
 
-const panel: DashboardPanel = {
-  id: 'util',
-  type: 'gpu-utilization',
-  geometry: { x: 0, y: 0, w: 1, h: 1 },
-  binding: FOLLOW,
-  window: DEFAULT_TIME_WINDOW,
+const snapshot = (ts: number): MetricsSnapshot => ({
+  timestamp_ms: ts,
+  gpu: {
+    index: 0,
+    name: 'NVIDIA GB10',
+    utilization_percent: 76,
+    temperature_celsius: 88,
+    power_watts: 220,
+    power_limit_watts: 300,
+    clock_graphics_mhz: 2100,
+    clock_sm_mhz: 2100,
+    clock_memory_mhz: 9000,
+    fan_speed_percent: 30,
+    memory_total_bytes: 48 * GIB,
+    memory_used_bytes: 24 * GIB,
+    pcie_rx_bytes_per_sec: 4_194_304,
+    pcie_tx_bytes_per_sec: 2_097_152,
+  },
+  cpu: {
+    name: 'Grace CPU',
+    aggregate_percent: 25,
+    per_core: Array.from({ length: 20 }, (_, id) => ({ id, usage_percent: id * 5 })),
+  },
+  memory: {
+    total_bytes: 128 * GIB,
+    used_bytes: 109 * GIB,
+    available_bytes: 19 * GIB,
+    cached_bytes: 12.8 * GIB,
+    gpu_estimated_bytes: 60.7 * GIB,
+    gpu_memory_total_bytes: null,
+    gpu_memory_used_bytes: null,
+    is_unified: true,
+  },
+  disk: { name: 'nvme0n1', read_bytes_per_sec: 4_194_304, write_bytes_per_sec: 2_097_152 },
+  network: { name: 'eth0', rx_bytes_per_sec: 3_000_000, tx_bytes_per_sec: 400_000 },
+  engines: [],
+  gpu_events: [],
+})
+
+const TYPES: Partial<Record<DashboardPanel['type'], string>> = {
+  'gpu-utilization': '76',
+  'gpu-temperature': '88',
+  'gpu-power': '220',
+  'gpu-clock': '2100',
+  'gpu-memory': '50',
+  'gpu-fan': '30',
+  'gpu-pcie': '4.0',
+  'cpu-utilization': '25',
+  'cpu-cores': '95',
+  memory: '109.0',
+  'disk-io': '4.0',
+  'network-io': '2.9',
 }
 
 function Ingest() {
   const store = useMetricsStore()
   useEffect(() => {
-    store.ingest(snapshot())
+    for (let ts = 1000; ts <= 60_000; ts += 1000) store.ingest(snapshot(ts))
   }, [store])
   return null
 }
 
-function Harness({ width, height }: { width: number; height: number }) {
-  return (
+function show(type: DashboardPanel['type'], width: number, height: number) {
+  const panel: DashboardPanel = {
+    id: 'panel',
+    type,
+    geometry: { x: 0, y: 0, w: 1, h: 1 },
+    binding: FOLLOW,
+    window: DEFAULT_TIME_WINDOW,
+  }
+  return render(
     <MetricsStoreProvider>
       <Ingest />
       <div style={{ width, height }}>
-        <GpuUtilizationPanel panel={panel} />
+        <GridPanel panel={panel} />
       </div>
-    </MetricsStoreProvider>
+    </MetricsStoreProvider>,
   )
 }
 
-describe('a hardware panel in a real layout engine', () => {
-  it('renders the compact value, and no chart, in a small grid cell', async () => {
-    // A 1×1 cell's content box on a laptop viewport: ~100×55px. The grid has
-    // no minimum panel size, so the follow-up shrink checks the panel stays
-    // legible even below that.
-    const { container, getByText, rerender } = render(<Harness width={100} height={55} />)
+// Panels of the Overview page at 1920, 1440 and 1280 px, a page-wide one, and
+// the smallest cell a laptop's grid makes.
+const SIZES = [
+  [932, 350],
+  [464, 232],
+  [322, 200],
+  [283, 200],
+  [150, 110],
+  [110, 80],
+] as const
 
-    await waitFor(() => {
-      // Legible: the current value and its bar are on screen…
-      expect(getByText('76')).toBeTruthy()
-      expect(container.querySelector('[data-testid="hbar-fill"]')).toBeTruthy()
-      // …and nothing tries to squeeze a chart or a gauge into 55px.
-      expect(container.querySelector('[data-chart]')).toBeNull()
-      expect(container.querySelector('svg text')).toBeNull()
-    })
+describe('a hardware panel in the product stylesheet', () => {
+  it.each(Object.entries(TYPES))('keeps %s and its value inside every size', async (type, value) => {
+    for (const [width, height] of SIZES) {
+      const { container, unmount } = show(type as DashboardPanel['type'], width, height)
+      const where = `at ${width} x ${height}`
+      const figure = await waitFor(() => {
+        const found = [...container.querySelectorAll('b')].find((b) => b.textContent === value)
+        expect(found, `the value ${where}`).toBeTruthy()
+        return found!
+      })
+      await act(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
 
-    rerender(<Harness width={80} height={40} />)
-    await waitFor(() => {
-      expect(getByText('76')).toBeTruthy()
-      expect(container.querySelector('[data-chart]')).toBeNull()
-    })
-  })
-
-  it('renders gauge and chart when its own box has room for both', async () => {
-    const { container, getByText } = render(<Harness width={600} height={400} />)
-
-    await waitFor(() => {
-      expect(container.querySelector('[data-chart]')).toBeTruthy()
-      // The gauge's center value renders as svg text.
-      expect(getByText('76')).toBeTruthy()
-    })
-  })
-
-  it('gives the whole width to the chart when the box is tall but narrow', async () => {
-    const { container } = render(<Harness width={120} height={300} />)
-
-    await waitFor(() => {
-      expect(container.querySelector('[data-chart]')).toBeTruthy()
-      // No gauge: its center value would render as svg text outside the chart.
-      expect(container.querySelector('svg text')).toBeNull()
-    })
+      const box = container.querySelector('section')!.getBoundingClientRect()
+      const parts = [figure, ...container.querySelectorAll('svg text, dt')]
+      for (const part of parts) {
+        const { left, right, top, bottom } = part.getBoundingClientRect()
+        // A clock label that is off the plot waits far outside it.
+        if (right < -5000) continue
+        const what = `${part.textContent} ${where}`
+        expect(left, `left of ${what}`).toBeGreaterThanOrEqual(box.left)
+        expect(right, `right of ${what}`).toBeLessThanOrEqual(box.right)
+        expect(top, `top of ${what}`).toBeGreaterThanOrEqual(box.top)
+        expect(bottom, `bottom of ${what}`).toBeLessThanOrEqual(box.bottom)
+      }
+      unmount()
+    }
   })
 })

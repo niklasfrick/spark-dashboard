@@ -13,8 +13,9 @@ import { MobileMenu } from './MobileMenu'
  * `controlsRef` is given: they belong to a session that lives with the page,
  * and there is only one row to put them in.
  *
- * On a phone everything but the page's name and the time is in the menu, and
- * the status takes a line of its own below the row.
+ * On a phone everything but the page's name and the time is in the menu. There,
+ * and in a window too narrow for it beside the pages and the controls, the
+ * status takes a line of its own below the row.
  */
 export function AppHeader({
   pageName,
@@ -33,6 +34,8 @@ export function AppHeader({
   controlsRef: Ref<HTMLDivElement>
 }) {
   const phone = useMediaQuery(PHONE)
+  const narrow = useMediaQuery(NARROW)
+  const statusLine = <div className="mx-2 mb-2 empty:hidden">{status}</div>
 
   if (editing) {
     return (
@@ -52,21 +55,26 @@ export function AppHeader({
             <Clock />
           </span>
         </header>
-        <div className="mx-2 mb-2 empty:hidden">{status}</div>
+        {statusLine}
       </>
     )
   }
 
   return (
-    <header className={ROW}>
-      <h1 className="shrink-0 text-[15px] font-bold">Spark Dashboard</h1>
-      {pages?.()}
-      {status}
-      <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2" />
-      <Clock />
-    </header>
+    <>
+      <header className={ROW}>
+        <h1 className="shrink-0 text-[15px] font-bold">Spark Dashboard</h1>
+        {pages?.()}
+        {!narrow && status}
+        <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2" />
+        <Clock />
+      </header>
+      {narrow && statusLine}
+    </>
   )
 }
+
+const NARROW = '(max-width: 1199px)'
 
 const ROW =
   'relative z-40 flex min-h-12 shrink-0 items-center gap-3 bg-page px-3 whitespace-nowrap phone:sticky phone:top-0 phone:min-h-14 phone:gap-1 phone:pl-1'

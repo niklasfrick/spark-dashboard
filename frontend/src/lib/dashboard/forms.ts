@@ -55,7 +55,7 @@ export const FORM_LABEL: Record<PanelForm, string> = {
   line: 'Line',
   area: 'Area',
   columns: 'Columns',
-  stacked: 'Stacked area',
+  stacked: 'Stacked',
   heatmap: 'Heatmap',
   cells: 'Cells',
   table: 'Table',
@@ -155,7 +155,12 @@ function fills(form: PanelForm, { parts }: PanelDescription, series: AnySeries):
     case 'columns':
       return hasHistory(series)
     case 'stacked':
-      return (parts?.series.includes(series.id) ?? false) && hasHistory(series)
+      // The headline is the line on top of the stack.
+      return (
+        parts !== undefined &&
+        (parts.series.includes(series.id) || series.headline === true) &&
+        hasHistory(series)
+      )
     case 'heatmap':
     case 'cells':
       return false

@@ -175,7 +175,8 @@ describe('editing a page stacked on a 390 px screen', () => {
     // The SLO panel has moved up to where the removed panel was, and its own
     // controls still answer there.
     await userEvent.click(getByRole('button', { name: 'Configure SLO Goodput' }))
-    getByRole('dialog', { name: 'SLO Goodput settings' })
+    const settings = getByRole('dialog', { name: 'SLO Goodput settings' })
+    await userEvent.click(within(settings).getByRole('button', { name: 'Done' }))
 
     await userEvent.click(getByRole('button', { name: 'Undo' }))
     await waitFor(() => expectReadingOrderStack(container, CONTENT))

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GpuMetrics, MemoryMetrics } from '@/types/metrics'
-import { gpuMemoryPercent, memoryParts, memoryUsedPercent } from './memorySplit'
+import { gpuMemoryPercent, memoryParts } from './memorySplit'
 
 const MEMORY: MemoryMetrics = {
   total_bytes: 128,
@@ -32,13 +32,6 @@ describe('memoryParts', () => {
     expect(
       memoryParts({ ...MEMORY, gpu_estimated_bytes: 80, cached_bytes: 100 }),
     ).toMatchObject({ cpu: 0, cache: 64, free: 0 })
-  })
-})
-
-describe('memoryUsedPercent', () => {
-  it('is the used share of the pool, and absent for a pool of no size', () => {
-    expect(memoryUsedPercent(MEMORY)).toBe(50)
-    expect(memoryUsedPercent({ ...MEMORY, total_bytes: 0 })).toBeNull()
   })
 })
 

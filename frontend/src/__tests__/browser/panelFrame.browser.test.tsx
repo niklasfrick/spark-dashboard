@@ -35,6 +35,8 @@ describe('the controls on a panel frame', () => {
             editing
             edits={{
               onRename: () => {},
+              onFormChange: () => {},
+              onSeriesChange: () => {},
               onWindowChange: () => {},
               onRepoint: () => {},
               onRemove: () => {},
