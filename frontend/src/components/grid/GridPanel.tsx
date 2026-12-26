@@ -106,7 +106,7 @@ export function GridPanel({
       // browser test project too, which runs no Tailwind build.
       style={{ height: '100%' }}
       className={cn(
-        'min-h-0 overflow-hidden rounded-sm bg-panel',
+        'min-h-0 overflow-hidden rounded-sm bg-panel focus:outline-2 focus:-outline-offset-2',
         // Inside the box, which the grid cell around it clips.
         editing && 'select-none outline -outline-offset-1 outline-edge',
         configuring && 'outline-2 -outline-offset-2 outline-ink',

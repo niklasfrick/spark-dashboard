@@ -166,7 +166,7 @@ Two neutral ramps with the same token names. Day is a clean mid grey, not a whit
 - The header lists every value outside its limits, worst first. Each entry is a button that takes the operator to its panel.
 - An excursion that ended stays in the plot as a `mark` fill above the limit.
 - A state starts after 2 s above the limit and ends with the first reading below it. A shorter spike shows in the plot only. A value without a history takes its state at once and shows no duration. Nothing blinks.
-- Limits come from `frontend/src/lib/theme.ts`: GPU temperature 70 and 85 °C, GPU power 80 and 95 % of its limit, CPU 80 and 95 %, memory 80 and 95 %, KV cache 70 and 90 %. SLO goodput has its limits below the value: 99 and 90 %, at the targets the operator set. Any swapped or preempted request is critical. No other metric has limits today. One busy core is normal work, so cores stay neutral.
+- Limits come from `frontend/src/lib/theme.ts`: GPU temperature 70 and 85 °C, GPU power 80 and 95 % of its limit, CPU 80 and 95 %, memory 80 and 95 %, KV cache 70 and 90 %. SLO goodput has its limits below the value: 99 and 90 %, at the targets the operator set. Any swapped request is critical, because that count is live. Preemptions are a total since the last reset, so a past one says nothing about now and they have no limit. No other metric has limits today. One busy core is normal work, so cores stay neutral.
 
 ## Typography
 

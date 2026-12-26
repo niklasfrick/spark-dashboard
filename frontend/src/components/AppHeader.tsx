@@ -11,7 +11,8 @@ import { MobileMenu } from './MobileMenu'
  * While a page is being edited the row is that page's edit bar and nothing
  * else. The page draws its own controls, in either mode, into the element
  * `controlsRef` is given: they belong to a session that lives with the page,
- * and there is only one row to put them in.
+ * and there is only one row to put them in. The status is in the edit bar too,
+ * except on a phone, where the bar stays at the top and has to stay low.
  *
  * On a phone everything but the page's name and the time is in the menu. There,
  * and in a window too narrow for it beside the pages and the controls, the
@@ -39,9 +40,12 @@ export function AppHeader({
 
   if (editing) {
     return (
-      <header className={ROW}>
-        <div ref={controlsRef} className="min-w-0 flex-1" />
-      </header>
+      <>
+        <header className={ROW}>
+          <div ref={controlsRef} className="min-w-0 flex-1" />
+        </header>
+        {phone && statusLine}
+      </>
     )
   }
 

@@ -10,9 +10,11 @@ import { Popover } from './ui/Popover'
 import { StateIcon } from './ui/StateIcon'
 
 export interface Alarm {
+  /** Tells it from the panel's other alarms. */
+  id: string
   panelId: string
   level: LimitState['level']
-  /** The panel's title. */
+  /** What is outside: the panel's title, or one of its series. */
   label: string
   /** The value with its unit: "92 %". */
   value: string
@@ -66,7 +68,7 @@ export function AlarmList({
       {!phone && (
         <div ref={rowRef} aria-hidden style={NATURAL_ROW}>
           {worstFirst.map((alarm) => (
-            <span key={alarm.panelId} className={plate(alarm.level)}>
+            <span key={alarm.id} className={plate(alarm.level)}>
               <AlarmText alarm={alarm} />
             </span>
           ))}
@@ -74,7 +76,7 @@ export function AlarmList({
       )}
 
       {visible.map((index) => (
-        <AlarmButton key={worstFirst[index].panelId} alarm={worstFirst[index]} onJump={onJump} />
+        <AlarmButton key={worstFirst[index].id} alarm={worstFirst[index]} onJump={onJump} />
       ))}
 
       {hidden.length > 0 && (
@@ -94,7 +96,7 @@ export function AlarmList({
             <div className="flex flex-col gap-1">
               {hidden.map((alarm) => (
                 <AlarmButton
-                  key={alarm.panelId}
+                  key={alarm.id}
                   alarm={alarm}
                   onJump={(panelId) => {
                     close()

@@ -4,12 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { AlarmList, type Alarm } from './AlarmList'
 
 const temperature: Alarm = {
+  id: 'temp',
   panelId: 'temp',
   level: 'warning',
   label: 'GPU temperature',
   value: '75 °C',
 }
-const cache: Alarm = { panelId: 'cache', level: 'critical', label: 'KV cache', value: '92 %' }
+const cache: Alarm = { id: 'cache', panelId: 'cache', level: 'critical', label: 'KV cache', value: '92 %' }
 
 afterEach(() => vi.unstubAllGlobals())
 

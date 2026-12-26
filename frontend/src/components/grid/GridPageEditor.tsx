@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { PageAlarms } from '@/components/PageAlarms'
+import { useConnectionLost } from '@/hooks/useConnectionLost'
 import { LiveMotionContext } from '@/hooks/useLiveMotion'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { MetricsStoreContext, useMetricsStore } from '@/hooks/useMetricsStore'
@@ -59,8 +61,10 @@ interface GridPageEditorProps {
   readOnly: boolean
   /** Where in the header this page's controls go, once it is there. */
   controls: Element | null
-  /** The alarms, for the edit bar, which takes the whole header. */
-  status?: ReactNode
+  /** Where in the header the alarms go, where the edit bar does not have them. */
+  alarmSlot?: Element | null
+  /** What the edit bar says in place of the alarms once the connection is lost. */
+  connection?: ReactNode
   onSave: (panels: DashboardPanel[]) => Promise<SaveOutcome['status']>
   /**
    * The page's Page config control. Its writes are immediate and not part of
@@ -96,7 +100,8 @@ export function GridPageEditor({
   page,
   readOnly,
   controls,
-  status,
+  alarmSlot,
+  connection,
   onSave,
   tools,
   onEditingChange,
@@ -104,6 +109,8 @@ export function GridPageEditor({
   const store = useMetricsStore()
   const [session, setSession] = useState<EditSession | null>(null)
   const [saving, setSaving] = useState(false)
+  const lost = useConnectionLost()
+  const gridRef = useRef<HTMLDivElement>(null)
   // On a phone the page is one column, which is derived from the desktop
   // arrangement: nobody authored it, and it must never be saved as one. The
   // session goes on editing the desktop arrangement there: adding, removing,
@@ -287,6 +294,28 @@ export function GridPageEditor({
     return title ? { kind: 'drop', title } : null
   }, [shown, session?.refused, session?.removed])
 
+  const jumpTo = useCallback((panelId: string) => {
+    const frame = gridRef.current?.querySelector<HTMLElement>(
+      `[gs-id="${CSS.escape(panelId)}"] section`,
+    )
+    if (!frame) return
+    // Only for the jump: a panel that could always take the focus would take it
+    // from every click inside it.
+    frame.tabIndex = -1
+    frame.addEventListener('blur', () => frame.removeAttribute('tabindex'), { once: true })
+    frame.focus({ preventScroll: true })
+    frame.scrollIntoView({ block: 'nearest' })
+  }, [])
+
+  // An edit pauses the page, not the watch on it.
+  const status = (
+    <MetricsStoreContext.Provider value={store}>
+      <LiveMotionContext.Provider value={true}>
+        {lost ? connection : <PageAlarms panels={shown.panels} onJump={jumpTo} />}
+      </LiveMotionContext.Provider>
+    </MetricsStoreContext.Provider>
+  )
+
   const removedTitle = session?.removed ? panelTitle(session.removed.panel) : null
 
   return (
@@ -315,7 +344,7 @@ export function GridPageEditor({
               refused={refused}
               removed={removedTitle}
               tools={tools}
-              status={status}
+              status={phone ? null : status}
               paletteOpen={session?.paletteOpen ?? false}
               onBegin={() => begin(false)}
               onAdd={add}
@@ -325,8 +354,9 @@ export function GridPageEditor({
             />,
             controls,
           )}
+        {alarmSlot && createPortal(status, alarmSlot)}
 
-        <div style={{ height: '100%', position: 'relative' }}>
+        <div ref={gridRef} style={{ height: '100%', position: 'relative' }}>
           <GridPage
             page={shown}
             editing={session ? editingApi : undefined}

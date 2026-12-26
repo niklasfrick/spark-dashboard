@@ -49,5 +49,9 @@ export function GridStack({ children, className, options, onChange }: GridStackP
 export function GridStackItem({ id, options, children }: GridStackItemProps) {
   useEffect(() => recordItem(id, options))
 
-  return <div data-testid={`grid-stack-item-${id}`}>{children}</div>
+  return (
+    <div data-testid={`grid-stack-item-${id}`} gs-id={id}>
+      {children}
+    </div>
+  )
 }

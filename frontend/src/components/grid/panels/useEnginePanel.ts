@@ -1,9 +1,11 @@
 import { useMemo } from 'react'
 import { useInferenceRequests, useLatestSnapshot, useMetricsStore } from '@/hooks/useMetricsStore'
 import { usePageSelection } from '@/hooks/usePageSelection'
-import { resolveEngineBinding } from '@/lib/dashboard/bindings'
+import { resolveEngineBinding, type PanelBinding } from '@/lib/dashboard/bindings'
+import type { EngineSubject } from '@/lib/dashboard/descriptions'
 import { panelMetricGroups } from '@/lib/dashboard/panels'
-import { pageSelection } from '@/lib/dashboard/selection'
+import type { PageSource } from '@/lib/dashboard/pageSource'
+import { pageSelection, type SelectedTargets } from '@/lib/dashboard/selection'
 import {
   aggregateEngines,
   asEngineMetrics,
@@ -17,19 +19,23 @@ import {
   type EngineMetricReader,
 } from '@/lib/engineMetrics'
 import { engineKey } from '@/lib/identity'
+import type { LatencyMode } from '@/lib/latencyMode'
 import {
   ALL_ENGINES_KEY,
   engineSeries,
   type DataPoint,
   type EngineSeriesName,
 } from '@/lib/metricsHistoryStore'
+import type { SloThresholds } from '@/lib/slo'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
 import type {
   EngineMetrics,
   EngineSnapshot,
   InferenceRequestData,
+  MetricsSnapshot,
   MetricGroup,
 } from '@/types/metrics'
+import { engineLabel } from './engineLabel'
 
 /** Which engine a panel's binding names on this host, before anything is asked
  *  about whether that engine is serving. */
@@ -63,8 +69,6 @@ export type AggregateEngineTarget = Extract<EngineTargetResolution, { status: 'a
 interface EngineReadings {
   /** The target's metrics; for one engine, with the no-model rule applied. */
   metric: EngineMetricReader
-  /** One of the target's series over the panel's own time window. */
-  series: (name: EngineSeriesName) => DataPoint[]
   /**
    * Whether the target reports a metric group. A panel showing several groups
    * asks this per tile: a tile whose group is not reported keeps its slot and
@@ -132,28 +136,40 @@ export type EnginePanelNoticeState = Exclude<
 export function useEngineTarget(panel: DashboardPanel): EngineTargetResolution {
   const snapshot = useLatestSnapshot()
   const { chosen, source } = usePageSelection()
+  const { binding } = panel
 
-  return useMemo(() => {
-    if (!snapshot) return { status: 'waiting' }
+  return useMemo(
+    () => resolveEngineTarget(binding, snapshot, chosen, source),
+    [binding, snapshot, chosen, source],
+  )
+}
 
-    const engines = snapshot.engines
-    const resolution = resolveEngineBinding(
-      panel.binding,
-      engines,
-      pageSelection(snapshot, chosen, source).engineTarget,
-    )
-    if (resolution.status === 'aggregate') {
-      const running = engines.filter((engine) => engine.status.type === 'Running').length
-      // An aggregate over a host serving nothing is not a row of zeros — it is
-      // the same "no inference engine running" state a single target has.
-      return running === 0
-        ? { status: 'unselected' }
-        : { status: 'aggregate', running, total: engines.length }
-    }
-    if (resolution.status !== 'resolved') return resolution
+/** `useEngineTarget` against a snapshot and a page selection in hand. */
+export function resolveEngineTarget(
+  binding: PanelBinding,
+  snapshot: MetricsSnapshot | null,
+  chosen: SelectedTargets,
+  source: PageSource | undefined,
+): EngineTargetResolution {
+  if (!snapshot) return { status: 'waiting' }
 
-    return { status: 'resolved', engine: resolution.target, multiEngine: engines.length > 1 }
-  }, [snapshot, chosen, source, panel.binding])
+  const engines = snapshot.engines
+  const resolution = resolveEngineBinding(
+    binding,
+    engines,
+    pageSelection(snapshot, chosen, source).engineTarget,
+  )
+  if (resolution.status === 'aggregate') {
+    const running = engines.filter((engine) => engine.status.type === 'Running').length
+    // An aggregate over a host serving nothing is not a row of zeros — it is
+    // the same "no inference engine running" state a single target has.
+    return running === 0
+      ? { status: 'unselected' }
+      : { status: 'aggregate', running, total: engines.length }
+  }
+  if (resolution.status !== 'resolved') return resolution
+
+  return { status: 'resolved', engine: resolution.target, multiEngine: engines.length > 1 }
 }
 
 /**
@@ -195,77 +211,108 @@ export function useEngineRequests(panel: DashboardPanel): {
  * already re-renders on every ingest, and a subscription per series would buy
  * nothing but bookkeeping.
  */
-export function useEnginePanel(panel: DashboardPanel): EnginePanelResolution {
+export function useEnginePanel(panel: DashboardPanel): EnginePanelResolution & {
+  /** One of the target's series over the panel's own time window. */
+  series: (name: EngineSeriesName) => DataPoint[]
+} {
   const store = useMetricsStore()
   const snapshot = useLatestSnapshot()
   const target = useEngineTarget(panel)
-  const window = panel.window
-  const groups = panelMetricGroups(panel.type)
 
   return useMemo(() => {
-    if (target.status === 'aggregate') {
-      // Recomputed from the snapshot the target was resolved against, so the
-      // tiles and the target agree; the series were ingested under the
-      // all-engines key by the same aggregation.
-      const aggregate = aggregateEngines(snapshot?.engines ?? [])
-      const metrics = asEngineMetrics(aggregate)
-      if (!metrics) return { status: 'unselected' }
-
-      // A group the combination reports is one at least one running engine
-      // enters — by declaration, so a host running only vLLM reports every
-      // group, exactly as the combination always has.
-      const { coverage } = aggregate
-      const reports = (group: MetricGroup) => coverage.included[group] > 0
-      if (groups.length > 0 && !groups.some(reports)) {
-        return { status: 'not-reported-by-any', groups }
-      }
-
-      return {
-        ...target,
-        metric: <K extends keyof EngineMetrics>(key: K) => metrics[key],
-        series: (name) => store.getChartData(engineSeries(name, ALL_ENGINES_KEY), window),
-        reports,
-        coverage: panelCoverage(coverage, groups),
-      }
+    const key = target.status === 'resolved' ? engineKey(target.engine) : ALL_ENGINES_KEY
+    return {
+      ...resolveEnginePanel(target, snapshot, panel.type),
+      series: (name) => store.getChartData(engineSeries(name, key), panel.window),
     }
-    if (target.status !== 'resolved') return target
+  }, [store, target, snapshot, panel.type, panel.window])
+}
 
-    const { engine } = target
-    // Asked before any other engine state: "has no metrics yet" would promise
-    // data that is coming, and "does not report" would blame the engine —
-    // while the truth is a launch flag the operator can act on today. A
-    // starting engine is not at risk of the wrong message: the flag is only
-    // latched by a `/metrics` answer, and a server that is not up yet refuses
-    // the connection instead of answering it.
-    if (engine.metrics_off) {
-      return { status: 'metrics-off', engine, flag: engine.metrics_off }
-    }
-    // On the same terms: the backend carries the refusal only while the engine
-    // runs, and no traffic or relaunch fixes it — only the engine's API key.
-    if (engine.metrics_error === 'AuthRequired') {
-      return { status: 'metrics-refused', engine }
+/** `useEnginePanel` for a target and a snapshot in hand. */
+export function resolveEnginePanel(
+  target: EngineTargetResolution,
+  snapshot: MetricsSnapshot | null,
+  type: string,
+): EnginePanelResolution {
+  const groups = panelMetricGroups(type)
+  if (target.status === 'aggregate') {
+    // Recomputed from the snapshot the target was resolved against, so the
+    // tiles and the target agree; the series were ingested under the
+    // all-engines key by the same aggregation.
+    const aggregate = aggregateEngines(snapshot?.engines ?? [])
+    const metrics = asEngineMetrics(aggregate)
+    if (!metrics) return { status: 'unselected' }
+
+    // A group the combination reports is one at least one running engine
+    // enters — by declaration, so a host running only vLLM reports every
+    // group, exactly as the combination always has.
+    const { coverage } = aggregate
+    const reports = (group: MetricGroup) => coverage.included[group] > 0
+    if (groups.length > 0 && !groups.some(reports)) {
+      return { status: 'not-reported-by-any', groups }
     }
 
-    const reported = reportedMetricGroups(engine)
-    // Asked before whether the engine is serving: "does not report" is true in
-    // every state the engine can be in, while "is not running" or "has no
-    // metrics yet" would promise the panel fills once that passes.
-    if (groups.length > 0 && !groups.some((group) => reported.has(group))) {
-      return { status: 'not-reported', engine, groups }
-    }
-
-    const availability = engineAvailability(engine)
-    if (availability.kind === 'starting') return { status: 'starting', engine }
-    if (availability.kind === 'offline') {
-      return { status: 'offline', engine, detail: availability.detail }
-    }
-
-    const key = engineKey(engine)
     return {
       ...target,
-      metric: engineMetricReader(engine),
-      series: (name) => store.getChartData(engineSeries(name, key), window),
-      reports: (group) => reported.has(group),
+      metric: <K extends keyof EngineMetrics>(key: K) => metrics[key],
+      reports,
+      coverage: panelCoverage(coverage, groups),
     }
-  }, [store, snapshot, target, window, groups])
+  }
+  if (target.status !== 'resolved') return target
+
+  const { engine } = target
+  // Asked before any other engine state: "has no metrics yet" would promise
+  // data that is coming, and "does not report" would blame the engine —
+  // while the truth is a launch flag the operator can act on today. A
+  // starting engine is not at risk of the wrong message: the flag is only
+  // latched by a `/metrics` answer, and a server that is not up yet refuses
+  // the connection instead of answering it.
+  if (engine.metrics_off) {
+    return { status: 'metrics-off', engine, flag: engine.metrics_off }
+  }
+  // On the same terms: the backend carries the refusal only while the engine
+  // runs, and no traffic or relaunch fixes it — only the engine's API key.
+  if (engine.metrics_error === 'AuthRequired') {
+    return { status: 'metrics-refused', engine }
+  }
+
+  const reported = reportedMetricGroups(engine)
+  // Asked before whether the engine is serving: "does not report" is true in
+  // every state the engine can be in, while "is not running" or "has no
+  // metrics yet" would promise the panel fills once that passes.
+  if (groups.length > 0 && !groups.some((group) => reported.has(group))) {
+    return { status: 'not-reported', engine, groups }
+  }
+
+  const availability = engineAvailability(engine)
+  if (availability.kind === 'starting') return { status: 'starting', engine }
+  if (availability.kind === 'offline') {
+    return { status: 'offline', engine, detail: availability.detail }
+  }
+
+  return {
+    ...target,
+    metric: engineMetricReader(engine),
+    reports: (group) => reported.has(group),
+  }
+}
+
+/** What a description of an engine panel reads, or null while there is only a
+ *  notice to show. */
+export function engineSubject(
+  resolution: EnginePanelResolution,
+  statistic: LatencyMode,
+  slo: SloThresholds,
+): EngineSubject | null {
+  if (resolution.status !== 'resolved' && resolution.status !== 'aggregate') return null
+  return {
+    metric: resolution.metric,
+    reports: resolution.reports,
+    historyKey: resolution.status === 'resolved' ? engineKey(resolution.engine) : ALL_ENGINES_KEY,
+    statistic,
+    slo,
+    label: engineLabel(resolution),
+    aggregate: resolution.status === 'aggregate',
+  }
 }

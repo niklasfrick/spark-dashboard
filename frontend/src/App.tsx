@@ -37,6 +37,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   // stay part of the session.
   const [editing, setEditing] = useState(false)
   const [controls, setControls] = useState<HTMLDivElement | null>(null)
+  const [alarmSlot, setAlarmSlot] = useState<HTMLDivElement | null>(null)
 
   // Null document means the load has not resolved; rendering nothing beats
   // flashing the preset past an operator whose real page is milliseconds away.
@@ -70,14 +71,15 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   // pages, and the page's own Page config renames, moves, repoints and deletes it.
   const actions = usePageActions(document, page?.id, save, reset)
 
-  const status = <ConnectionBadge status={connectionStatus} isStale={isStale} />
+  const lost = connectionStatus !== 'connected' || isStale
+  const connection = <ConnectionBadge status={connectionStatus} isStale={isStale} />
 
   return (
     // On a phone this is what scrolls, under a header that stays.
     <div className="flex h-dvh flex-col overflow-hidden phone:scroll-pt-28 phone:overflow-x-hidden phone:overflow-y-auto">
       <AppHeader
         pageName={page?.name}
-        status={status}
+        status={page && !lost ? <div ref={setAlarmSlot} className="contents" /> : connection}
         editing={editing}
         controlsRef={setControls}
         pages={(closeMenu) =>
@@ -101,14 +103,15 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
       {/* Three pixels short of the page margin: the grid keeps that much round
           every panel. */}
       <main className="min-h-0 flex-1 px-[5px] pb-[5px] phone:flex-[1_0_auto]">
-        <ConnectionLostContext.Provider value={connectionStatus !== 'connected' || isStale}>
+        <ConnectionLostContext.Provider value={lost}>
           {page && (
             <GridPageEditor
               key={page.id}
               page={page}
               readOnly={readOnly}
               controls={controls}
-              status={status}
+              alarmSlot={alarmSlot}
+              connection={connection}
               onSave={savePanels}
               tools={
                 <>

@@ -63,6 +63,12 @@ function readFromStorage(key: string | null): SloThresholds | null {
   }
 }
 
+/** The thresholds in force for a model, for a reader that is not the panel they
+ *  are set in. */
+export function storedSlo(engineKey: string | null, modelName: string | null): SloThresholds {
+  return readFromStorage(storageKey(engineKey, modelName)) ?? DEFAULT_SLO
+}
+
 /**
  * Per-model SLO threshold state, kept in localStorage on the same pattern as
  * the latency mode beside it. When there is no engine, or it has no loaded
