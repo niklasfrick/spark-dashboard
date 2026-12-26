@@ -34,9 +34,10 @@ import type {
   HostDescription,
   PanelDescription,
   SeriesFamily,
-  Thresholds,
   Unit,
 } from './descriptions'
+import { hasHistory } from './forms'
+import type { Limits } from './limits'
 
 /** A series' current value, with the two ways of having none kept apart. */
 export type Reading =
@@ -58,13 +59,13 @@ export interface SeriesReading {
   /** The store's series key. Null for a current-value-only series and for one
    *  not reported. */
   history: string | null
-  /** The strip a trend form plots it in. */
-  plot: string
-  thresholds: Thresholds | null
-  better: 'higher' | 'lower' | null
+  /** The series is one a trend draws, whether or not this target reports it. */
+  charted: boolean
+  /** What the value is judged by, in its own unit. Null when nothing does. */
+  limits: Limits | null
   detail: string | null
+  /** Speaks for the panel where there is room for one value. */
   headline: boolean
-  counter: boolean
   /** One of the description's additive parts. */
   part: boolean
   /** Its position in the description: the colour slot, which hiding a
@@ -99,11 +100,8 @@ export function resolveReadings(
       id: traits.id,
       label: traits.label,
       unit: traits.unit,
-      plot: traits.plot ?? traits.unit,
-      thresholds: traits.thresholds ?? null,
-      better: traits.better ?? null,
+      charted: hasHistory(traits),
       headline: traits.headline ?? false,
-      counter: traits.counter ?? false,
       part: parts?.series.includes(traits.id) ?? false,
       slot,
       ...measured[slot],
@@ -125,8 +123,18 @@ export function partsWhole({ description, subject }: Described): number | null {
   return fullScale(whole?.(subject))
 }
 
+/** Whether these readings are drawn over each other in one plot: up to three of
+ *  one unit, none judged by limits, so one scale and one ground serve them all.
+ *  Otherwise each has a row of its own. */
+export function overlaid(plotted: readonly SeriesReading[]): boolean {
+  return (
+    plotted.length <= 3 &&
+    plotted.every(({ unit, limits }) => unit === plotted[0].unit && (!limits || plotted.length === 1))
+  )
+}
+
 /** What a target says about one series, over what its description declares. */
-interface Measured extends Pick<SeriesReading, 'now' | 'max' | 'history' | 'detail'> {
+interface Measured extends Pick<SeriesReading, 'now' | 'max' | 'limits' | 'history' | 'detail'> {
   /** In place of the declared label, when the value changes what it says. */
   label?: string
 }
@@ -158,6 +166,7 @@ function measureHardware<S, H extends string>(
   return {
     now: value === null ? NOT_REPORTED : { state: 'value', value },
     max: fullScale(typeof series.max === 'function' ? series.max(subject) : series.max),
+    limits: (typeof series.limits === 'function' ? series.limits(subject) : series.limits) ?? null,
     history: value === null || !series.history ? null : historyKey(series.history),
     detail: series.detail?.(subject) ?? null,
   }
@@ -167,6 +176,7 @@ function measureEngine(series: EngineSeries, subject: EngineSubject): Measured {
   const { max } = series
   return {
     max: fullScale(typeof max === 'string' ? subject.metric(max) : max),
+    limits: series.limits ?? null,
     detail: series.detail?.(subject) ?? null,
     ...measureSource(series, subject),
   }
@@ -244,7 +254,7 @@ const GOODPUT_FIELDS = {
 >
 
 /** One reading per member. They are one quantity many times over, so they share
- *  a scale, a strip and a colour slot. */
+ *  a scale and a colour slot. */
 function familyReadings(family: SeriesFamily, snapshot: MetricsSnapshot): SeriesReading[] {
   return family.members(snapshot).map(({ id, label, value, history }) => ({
     id,
@@ -253,12 +263,10 @@ function familyReadings(family: SeriesFamily, snapshot: MetricsSnapshot): Series
     now: { state: 'value', value },
     max: family.max,
     history,
-    plot: family.unit,
-    thresholds: null,
-    better: null,
+    charted: true,
+    limits: null,
     detail: null,
     headline: false,
-    counter: false,
     part: false,
     slot: 0,
   }))

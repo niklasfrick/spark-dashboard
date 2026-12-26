@@ -72,8 +72,8 @@ export function offeredForms(type: string): readonly PanelForm[] {
   if (!description) return []
 
   return PANEL_FORMS.filter((form) => {
-    if (familyOf(description)) return form === 'cells' || form === 'level' || form === 'heatmap'
-    if (form === 'table') return description.series.length >= 2
+    if (form === 'table') return true
+    if (familyOf(description)) return form === 'level' || form === 'heatmap' || form === 'cells'
     return description.series.some((series) => fills(form, description, series))
   })
 }
@@ -114,8 +114,7 @@ export function readSeriesSelection(raw: unknown, type: string): string[] | unde
   return chosen.length === 0 || chosen.length === known.length ? undefined : chosen
 }
 
-/** Whether the form draws this series, for muting the ones it leaves out.
- *  Automatic leaves none out: its readout and its plot share them. */
+/** Whether the form draws this series, for muting the ones it leaves out. */
 export function formDraws(
   form: PanelForm | undefined,
   type: string,
@@ -124,7 +123,7 @@ export function formDraws(
   const description = panelDescription(type)
   const series = description?.series.find(({ id }) => id === seriesId)
   if (!description || !series) return false
-  return form === undefined || fills(form, description, series)
+  return fills(form ?? description.auto, description, series)
 }
 
 /** Whether the time window reaches what this panel draws: the question the
@@ -132,8 +131,10 @@ export function formDraws(
 export function panelUsesWindow(panel: { type: string; form?: PanelForm }): boolean {
   const description = panelDescription(panel.type)
   if (!description) return isWindowedType(panel.type)
-  if (panel.form !== undefined && panel.form !== 'table') return isTrendForm(panel.form)
-  return description.series.some(hasHistory)
+  const form = panel.form ?? description.auto
+  // A figure's low, peak and average, and a table's columns, are of the window.
+  if (form !== 'figure' && form !== 'table') return isTrendForm(form)
+  return familyOf(description) !== undefined || description.series.some(hasHistory)
 }
 
 type AnySeries = HardwareSeries<never, string> | EngineSeries
@@ -142,27 +143,27 @@ type AnySeries = HardwareSeries<never, string> | EngineSeries
  *  comes down to. A family's members are not fixed series, so the forms only
  *  they fill draw none. */
 function fills(form: PanelForm, { parts }: PanelDescription, series: AnySeries): boolean {
-  const isPart = parts?.series.includes(series.id) ?? false
   switch (form) {
     case 'figure':
     case 'table':
       return true
     case 'gauge':
     case 'level':
-      return series.max !== undefined || (isPart && parts?.of !== undefined)
+      return series.max !== undefined
     case 'line':
     case 'area':
     case 'columns':
       return hasHistory(series)
     case 'stacked':
-      return isPart && hasHistory(series)
+      return (parts?.series.includes(series.id) ?? false) && hasHistory(series)
     case 'heatmap':
     case 'cells':
       return false
   }
 }
 
-function hasHistory(series: AnySeries): boolean {
+/** Whether the series is kept over time, on a target that reports it. */
+export function hasHistory(series: AnySeries): boolean {
   if (!('source' in series)) return series.history !== undefined
   // A latency keeps a history under every statistic, and goodput keeps none.
   return 'field' in series.source ? series.source.history !== undefined : 'latency' in series.source

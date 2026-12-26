@@ -38,6 +38,7 @@ export type GpuSeriesMetric = (typeof GPU_METRIC_KEYS)[number]
 
 const HOST_METRIC_KEYS = [
   'cpuAggregate',
+  'memoryUsed',
   'memoryUsedPercent',
   'memoryGpu',
   'memoryCpu',
@@ -198,6 +199,8 @@ function extractValue(metrics: MetricsSnapshot, key: MetricKey): number | null {
       return extractGpuValue(metrics.gpu, key)
     case 'cpuAggregate':
       return metrics.cpu.aggregate_percent
+    case 'memoryUsed':
+      return metrics.memory.used_bytes
     case 'memoryUsedPercent':
       return memoryUsedPercent(metrics.memory)
     case 'memoryGpu':

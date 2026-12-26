@@ -9,7 +9,7 @@ import {
   type EngineSubject,
   type GpuSubject,
 } from './descriptions'
-import { partsWhole, resolveReadings, type Described, type SeriesReading } from './readings'
+import { overlaid, partsWhole, resolveReadings, type Described, type SeriesReading } from './readings'
 
 const GPU: GpuMetrics = {
   index: 1,
@@ -117,6 +117,15 @@ describe('reading a GPU', () => {
     expect(power({ power_limit_watts: null })).toMatchObject({ max: null, detail: null })
   })
 
+  it('judges power by shares of its limit in watts, and by nothing without one', () => {
+    const limits = (gpu: Partial<GpuMetrics>) =>
+      read('gpu-power', { gpu: { ...GPU, ...gpu }, multiGpu: false })[0].limits
+
+    expect(limits({})).toEqual({ warning: 240, critical: 285 })
+    // The highest draw so far is a scale to draw against, not a limit.
+    expect(limits({ power_limit_watts: null, power_peak_watts: 214.6 })).toBeNull()
+  })
+
   it('says what the memory percentage is a share of', () => {
     expect(read('gpu-memory', { gpu: GPU, multiGpu: false })[0]).toMatchObject({
       now: value(50),
@@ -130,10 +139,16 @@ describe('reading the host', () => {
     expect(read('cpu-utilization', SNAPSHOT)[0].now).toEqual(value(0))
   })
 
-  it('reads memory as its used share and the parts that make up the pool', () => {
+  it('reads memory as what is used of the pool and the parts that make it up', () => {
     const readings = read('memory', SNAPSHOT)
 
-    expect(byId(readings, 'used')).toMatchObject({ now: value(50), max: 100, part: false })
+    expect(byId(readings, 'used')).toMatchObject({
+      unit: 'bytes',
+      now: value(64),
+      max: 128,
+      limits: { warning: 102.4, critical: 121.6 },
+      part: false,
+    })
     expect(byId(readings, 'gpu')).toMatchObject({
       now: value(24),
       max: null,
@@ -149,14 +164,14 @@ describe('reading the host', () => {
     expect(partsWhole(disk)).toBeNull()
   })
 
-  it('gives every core a reading, all on one scale and in one strip', () => {
+  it('gives every core a reading, all on one scale', () => {
     const cores = read('cpu-cores', SNAPSHOT)
 
     expect(cores.map(({ id, label, now, history }) => ({ id, label, now, history }))).toEqual([
       { id: 'core:0', label: 'Core 0', now: value(90), history: 'cpuCore:0' },
       { id: 'core:4', label: 'Core 4', now: value(5), history: 'cpuCore:4' },
     ])
-    expect(new Set(cores.map(({ max, plot, slot }) => `${max} ${plot} ${slot}`)).size).toBe(1)
+    expect(new Set(cores.map(({ max, unit, slot }) => `${max} ${unit} ${slot}`)).size).toBe(1)
   })
 })
 
@@ -231,14 +246,36 @@ describe('reading a latency', () => {
       history: null,
     })
   })
+})
 
-  it('shares a strip only with latencies of its own magnitude', () => {
-    const plots = Object.fromEntries(
-      read('engine-latency', engine(metrics)).map(({ id, plot }) => [id, plot]),
-    )
-    expect(plots.ttft).toBe(plots.queue)
-    expect(plots.itl).toBe(plots.tpot)
-    expect(new Set(Object.values(plots)).size).toBe(4)
+describe('drawing over each other or in rows', () => {
+  const shared = (type: DescribedPanelType, subject: Parameters<typeof read>[1], ids: string[]) =>
+    overlaid(read(type, subject, ids))
+
+  it('overlays up to three of one unit', () => {
+    expect(shared('engine-latency', engine({}), ['ttft'])).toBe(true)
+    expect(shared('engine-latency', engine({}), ['ttft', 'itl', 'e2e'])).toBe(true)
+    expect(shared('engine-latency', engine({}), ['ttft', 'queue', 'itl', 'e2e'])).toBe(false)
+  })
+
+  it('gives different units a row each', () => {
+    expect(shared('engine-latency', engine({}), ['ttft', 'batch'])).toBe(false)
+  })
+
+  it('gives a series with limits a row, unless it is alone', () => {
+    expect(shared('engine-cache', engine({}), ['kv', 'prefix-hit'])).toBe(false)
+    expect(shared('engine-cache', engine({}), ['kv'])).toBe(true)
+  })
+})
+
+describe('what a trend draws', () => {
+  it('is known for a series this engine does not report, and none for a running total', () => {
+    const readings = read('engine-cache', engine({}, { without: ['PrefixCache'] }))
+    expect(readings.map(({ id, charted }) => [id, charted])).toEqual([
+      ['kv', true],
+      ['prefix-hit', true],
+      ['prefix-queries', false],
+    ])
   })
 })
 
