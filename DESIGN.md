@@ -52,28 +52,28 @@ colors:
   night-c8: "#0A9B91"
 typography:
   figure:
-    fontFamily: "B612, sans-serif"
+    fontFamily: "Nunito Sans, sans-serif"
     fontSize: "48px"
     fontWeight: 700
     lineHeight: 1
     letterSpacing: "-0.01em"
   heading:
-    fontFamily: "B612, sans-serif"
+    fontFamily: "Nunito Sans, sans-serif"
     fontSize: "18px"
     fontWeight: 700
     lineHeight: "24px"
   title:
-    fontFamily: "B612, sans-serif"
+    fontFamily: "Nunito Sans, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: "18px"
   body:
-    fontFamily: "B612, sans-serif"
+    fontFamily: "Nunito Sans, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: "18px"
   label:
-    fontFamily: "B612, sans-serif"
+    fontFamily: "Nunito Sans, sans-serif"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: "16px"
@@ -244,9 +244,13 @@ A choice is stored as it was picked. What is drawn has at least 3:1 on every plo
 
 ## Typography
 
-**All text:** B612, with `sans-serif` as the fallback. Airbus commissioned it for cockpit screens. Its figures stay distinct at small sizes and are all the same width.
+**All text:** Nunito Sans, with `sans-serif` as the fallback. Its strokes end round and its bowls are open, which gives a page of figures warmth. Its figures are all the same width without a setting, so a canvas measures what the page draws. The lowercase l has a tail, the capital I has none, and the zero is narrower than the O, so a model's name reads right: `qwen4-35b-a3b`.
 
-**Source:** npm package `@fontsource/b612`, version 6.0.0, the latest stable on npm on 2026-12-26. Licence: SIL Open Font License 1.1. Ship `files/b612-latin-400-normal.woff2` and `files/b612-latin-700-normal.woff2` with the app, plus the licence file. Load no font from another host. Only 400 and 700 exist. Do not use italics.
+**Source:** npm package `@fontsource/nunito-sans`, version 6.0.1, the latest stable on npm on 2026-12-27. Licence: SIL Open Font License 1.1. Ship the latin files of 400 and 700 with the app, 29 kB together, plus the licence file. The `extra` files of both weights hold signs such as ≤, under 5 kB each, and a browser fetches one only for a page that shows such a sign. Load no font from another host. Use only 400 and 700. Do not use italics.
+
+**Loading:** the page preloads latin 400, latin 700 and extra 400, and the app draws nothing before they are here. All room for text is measured in this face, and a fallback has other widths.
+
+**Kerning is off,** on the page and where text is measured. The face pulls the letter after a slash under it, and every rate has one: `tok/s`, `KB/s`.
 
 ### Scale
 
@@ -273,7 +277,7 @@ The body forms fit their own box and round down to 4 px. **Figure:** up to 44 % 
 
 **Nothing moves with a value.** The form, its density, the figures in the header, their place and their size follow from the panel's box, the form, the series shown and what the engine or the device reports at all. They never follow from a current value, its unit, a pending reading or a state. So room is kept for the longest text a series can have: `999.9 MB/s`, `999,999 tok/s`, the words "No reading". A state's plate and icon stand in room the panel already has.
 
-B612 sits high in its line box, so move a figure down by 6.5 % of its size to centre it. Several figures in one header are 72 % of the ladder step. Sentence case everywhere. A space before the unit: `92 %`, `75 °C`, `1,102 tok/s`. From a thousand up every number, in a figure, on a scale, in a note or in a table, has commas and no decimals. A number beside a value leaves the unit to it, unless the unit of the series can change: a peak of `4.20 s` beside `210 ms`. Such a series says its unit with every number, also when two of them are the same. A value with a full scale keeps the unit of that: `0.9 GB` of `128 GB`. A scale without one is compact from 10,000: `15K`.
+Nunito Sans sits a little high in its line box, so move a figure down by 2.5 % of its size to centre it. Several figures in one header are 72 % of the ladder step. Sentence case everywhere. A space before the unit: `92 %`, `75 °C`, `1,102 tok/s`. From a thousand up every number, in a figure, on a scale, in a note or in a table, has commas and no decimals. A number beside a value leaves the unit to it, unless the unit of the series can change: a peak of `4.20 s` beside `210 ms`. Such a series says its unit with every number, also when two of them are the same. A value with a full scale keeps the unit of that: `0.9 GB` of `128 GB`. A scale without one is compact from 10,000: `15K`.
 
 ## Layout
 

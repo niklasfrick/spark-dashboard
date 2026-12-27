@@ -1,6 +1,9 @@
 @import "tailwindcss";
-@import "@fontsource/b612/latin-400.css";
-@import "@fontsource/b612/latin-700.css";
+@import "@fontsource/nunito-sans/latin-400.css";
+@import "@fontsource/nunito-sans/latin-700.css";
+/* Signs such as ≤. A browser fetches these only for a page that shows one. */
+@import "@fontsource/nunito-sans/extra-400.css";
+@import "@fontsource/nunito-sans/extra-700.css";
 @import "./default-colors.css";
 
 /* DESIGN.md, "Colors". Every color in the app is one of these names. The grounds,
@@ -94,7 +97,7 @@
   --color-chosen-hover: var(--chosen-hover);
   --color-chosen-press: var(--chosen-press);
   --font-*: initial;
-  --font-sans: 'B612', sans-serif;
+  --font-sans: 'Nunito Sans', sans-serif;
   --shadow-*: initial;
   --radius-*: initial;
   --radius-sm: 3px;
@@ -128,6 +131,9 @@
     accent-color: var(--select);
     caret-color: var(--ink);
     scrollbar-color: var(--edge) transparent;
+    /* Nunito Sans pulls the letter after a slash under it, and every rate has
+       one: "tok/s". charts/labels.ts measures the same way. */
+    font-kerning: none;
   }
   ::selection {
     background-color: var(--select);

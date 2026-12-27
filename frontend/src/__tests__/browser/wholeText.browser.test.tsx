@@ -27,7 +27,7 @@ import type { EngineMetrics, EngineSnapshot, MetricsSnapshot } from '@/types/met
 
 // The fallback face has other widths, and all room is measured with this one.
 beforeAll(async () => {
-  await Promise.all(['14px B612', '700 14px B612'].map((font) => document.fonts.load(font)))
+  await Promise.all(['14px "Nunito Sans"', '700 14px "Nunito Sans"'].map((font) => document.fonts.load(font)))
 })
 
 const GB = 1024 ** 3

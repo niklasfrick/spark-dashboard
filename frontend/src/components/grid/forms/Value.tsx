@@ -49,8 +49,8 @@ export function Value({
     )
   }
 
-  // B612 sits high in its line box. This centres the figure on its plate.
-  const shift = { position: 'relative', top: stacked ? 0 : size * 0.065 } as const
+  // Nunito Sans sits high in its line box. This centres the figure on its plate.
+  const shift = { position: 'relative', top: stacked ? 0 : size * 0.025 } as const
   return (
     <p
       data-state={level ?? undefined}

@@ -1,13 +1,21 @@
 /** Where the words on a plot go, so none lies on a line or on another. */
 
+/** The face of all text, as a canvas and `document.fonts` name it. The same as
+ *  `--font-sans` in index.css. */
+export const FONT_FAMILY = "'Nunito Sans', sans-serif"
+
 let context: CanvasRenderingContext2D | null | undefined
 
 /** What a label measures. It is hinted, so a width does not scale with its size.
  *  Without a canvas, a fair guess. */
 export function textWidth(text: string, bold = false, px = 12): number {
-  if (context === undefined) context = document.createElement('canvas').getContext('2d')
+  if (context === undefined) {
+    context = document.createElement('canvas').getContext('2d')
+    // As index.css sets it for the page.
+    if (context) context.fontKerning = 'none'
+  }
   if (!context) return text.length * (bold ? 0.63 : 0.6) * px
-  context.font = `${bold ? 700 : 400} ${px}px B612, sans-serif`
+  context.font = `${bold ? 700 : 400} ${px}px ${FONT_FAMILY}`
   return context.measureText(text).width
 }
 
