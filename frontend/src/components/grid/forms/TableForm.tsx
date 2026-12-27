@@ -40,20 +40,25 @@ const PLATE_LEAD_PX = 6
 /** One line of a name over its value. */
 const NAME_LINE_PX = 16
 
+const NAMES_HEAD = 'Metric'
+
 const plateOf = ({ limits }: SeriesReading) => (limits ? VALUE_PLATE_PX : 0)
 
 /** The width of each column at a size, for the longest words it can have. */
-function needs(readings: readonly SeriesReading[], { px, figure }: Size) {
-  const widest = (width: (reading: SeriesReading) => number) =>
-    Math.ceil(Math.max(...readings.map(width)))
+function needs(readings: readonly SeriesReading[], { px, figure, head }: Size) {
+  const widest = (width: (reading: SeriesReading) => number, least = 0) =>
+    Math.ceil(Math.max(least, ...readings.map(width)))
   const name = ({ label }: SeriesReading) => textWidth(label, false, px)
+  // The head of the names is never cut, so no name's column is narrower.
+  const named = head > 0 ? textWidth(NAMES_HEAD) : 0
   const unitPx = Math.max(12, Math.round(figure * 0.36))
   const units = widest((reading) => textWidth(longestText(reading).unit, false, unitPx))
   return {
-    names: widest(name),
+    names: widest(name, named),
     details: widest(
       (reading) =>
         name(reading) + (reading.detail ? 4 + textWidth(longestDetail(reading.detail)) : 0),
+      named,
     ),
     values: widest((reading) =>
       reading.now.state === 'not-reported'
@@ -185,7 +190,7 @@ export function TableForm(props: ValueFormProps) {
         <thead className={ruled ? 'text-right text-xs text-ink-2' : 'sr-only'}>
           <tr className="[&>th]:pb-1 [&>th]:pl-3 [&>th]:font-normal">
             <th scope="col" className="pl-0! text-left">
-              Metric
+              {NAMES_HEAD}
             </th>
             <th scope="col">Now</th>
             {kept && (

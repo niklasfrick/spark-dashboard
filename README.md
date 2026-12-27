@@ -912,6 +912,10 @@ settings say so. The amber and red of a crossed limit cannot be changed.
 As with every save, the last one wins, for the whole dashboard. If two browsers have it
 open, reload before you save in the second one, or it puts back what it loaded.
 
+The presets are Terra, Dusk, Linen, Garden, Harbor, Slate and the four flavors of
+[Catppuccin](https://catppuccin.com). A preset has a Day and a Night side. With
+Catppuccin, Day is Latte, and you pick Frappé, Macchiato or Mocha for Night.
+
 ### Rotating between engines
 
 A wall display nobody is standing at can cycle through the engines on its own.
@@ -1156,3 +1160,6 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md).
 ## License
 
 MIT — see [LICENSE](./LICENSE).
+
+The Catppuccin presets use the [Catppuccin palette](https://github.com/catppuccin/palette),
+also MIT: [its license](./frontend/public/licenses/catppuccin-mit.txt).
