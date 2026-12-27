@@ -146,7 +146,7 @@ describe('the hardware panels on a grid page', () => {
     expect(within(region('GPU utilization')).getByText('76')).toBeInTheDocument()
     expect(within(region('GPU temperature')).getByText('61')).toBeInTheDocument()
     expect(within(region('GPU power')).getByText('220')).toBeInTheDocument()
-    expect(within(region('GPU clock')).getByText('2100')).toBeInTheDocument()
+    expect(within(region('GPU clock')).getByText('2,100')).toBeInTheDocument()
 
     expect(within(region('CPU utilization')).getByText('25')).toBeInTheDocument()
 
@@ -157,9 +157,8 @@ describe('the hardware panels on a grid page', () => {
     expect(charted(memory, 'CPU')).toBe(`${40 * GIB}`)
     expect(charted(memory, 'Cache')).toBe(`${8 * GIB}`)
 
-    // Disk and network: the current rate pairs. One unit is said once, two
-    // are each said beside their own value.
-    expect(region('Disk I/O')).toHaveTextContent(/Read\s*12\.0\s*Write\s*3\.5\s*MB\/s/)
+    // Disk and network: the current rate pairs, each with its unit.
+    expect(region('Disk I/O')).toHaveTextContent(/Read\s*12\.0\s*MB\/s\s*Write\s*3\.5\s*MB\/s/)
     expect(region('Network')).toHaveTextContent(/RX\s*900\.0\s*KB\/s\s*TX\s*2\.0\s*MB\/s/)
 
     // Every one of the eight is implemented — no slot-keeping placeholders.
@@ -339,7 +338,7 @@ describe('the hardware panels the palette offered before anything rendered them'
     // Cores: every core's own load, not just the aggregate, under the busiest
     // one's.
     const cores = region('CPU cores')
-    expect(within(cores).getByText('Busiest of 2')).toBeInTheDocument()
+    expect(within(cores).getByText(/^Busiest of 2\b/)).toBeInTheDocument()
     expect(within(cores).getByText('95')).toBeInTheDocument()
     expect(charted(cores, 'Core 0')).toBe('10')
     expect(charted(cores, 'Core 1')).toBe('95')
@@ -526,7 +525,7 @@ describe('the GPU PCIe panel', () => {
     receive(makeSnapshot(1000))
 
     const pcie = region('GPU PCIe')
-    expect(pcie).toHaveTextContent(/RX\s*6\.0\s*TX\s*1\.5\s*MB\/s/)
+    expect(pcie).toHaveTextContent(/RX\s*6\.0\s*MB\/s\s*TX\s*1\.5\s*MB\/s/)
     expect(within(pcie).getByText('NVIDIA Alpha 0')).toBeInTheDocument()
 
     // Each direction as the wire value. Their sum is one of the panel's

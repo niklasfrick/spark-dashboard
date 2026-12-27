@@ -29,6 +29,9 @@ export type NumericEngineMetric = {
   [K in keyof EngineMetrics]-?: EngineMetrics[K] extends number | null ? K : never
 }[keyof EngineMetrics]
 
+/** Every field an engine reports as part of a metric group. */
+export type EngineMetric = Exclude<keyof EngineMetrics, 'warming_up'>
+
 /** No model is loaded only when the name is missing and nothing says why: a
  *  `model_metadata_error` means the engine is serving but its name is unreadable. */
 function hasNoModel(engine: EngineReadable): boolean {
@@ -146,10 +149,10 @@ export const METRIC_FIELD_GROUP = {
   experts_on_gpu: 'ExpertPlacement',
   expert_gpu_cache_mib: 'ExpertPlacement',
   expert_host_ram_mib: 'ExpertPlacement',
-} as const satisfies Record<keyof EngineMetrics, MetricGroup>
+} as const satisfies Record<EngineMetric, MetricGroup>
 
 /** The metric group an engine metric belongs to. */
-export function metricGroupOf(key: keyof EngineMetrics): MetricGroup {
+export function metricGroupOf(key: EngineMetric): MetricGroup {
   return METRIC_FIELD_GROUP[key]
 }
 

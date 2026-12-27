@@ -136,6 +136,15 @@ describe('the values outside their limits', () => {
     expect(alarms()).toEqual(['GPU temperature 76 °C'])
   })
 
+  it('leave out the memory a unified host keeps for its model', async () => {
+    await openPage([memory])
+    receive({ used: 0.86 * 128 })
+    expect(alarms()).toEqual([])
+
+    receive({ used: 0.91 * 128 })
+    expect(alarms()).toHaveLength(1)
+  })
+
   it('leave out a series the panel does not show', async () => {
     await openPage([{ ...memory, series: ['gpu'] }])
     receive({ used: 127 })

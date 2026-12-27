@@ -6,7 +6,7 @@ import { highest, honestLine, roundingStep, sliceLength } from './line'
 import { ClockMarks, Ground, Line, LineName, OnTime, ScaleNumbers } from './marks'
 import { acrossOf, betweenPath } from './paths'
 import { readSeries } from './readout'
-import { scaleOf, yOf } from './scale'
+import { labelsWidth, scaleOf, yOf } from './scale'
 import type { Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
 
@@ -22,14 +22,18 @@ export function OverlayPlot({
   const clip = useId()
   const { domain } = span
   const [{ unit, max }] = lines.map(({ reading }) => reading)
+  const traits = {
+    unit,
+    max: lines.every(({ reading }) => reading.max === max) ? max : null,
+    limits: null,
+  }
   const scale = scaleOf(
     Math.max(...lines.map(({ data }) => highest(data, domain[0])?.value ?? 0)),
-    { unit, max: lines.every(({ reading }) => reading.max === max) ? max : null, limits: null },
-    lines.map(({ reading }) => reading.now),
+    traits,
   )
   const { plot, numbers, clock } = overlayLayout(
     size,
-    Math.max(...scale.ticks.map((tick) => textWidth(tick.label))),
+    labelsWidth(traits),
     Math.max(...lines.map(({ reading }) => textWidth(reading.label, true))),
   )
   const across = acrossOf(domain, plot.right - plot.left)

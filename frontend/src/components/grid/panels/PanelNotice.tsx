@@ -29,7 +29,9 @@ export function PanelNotice({ state, children }: { state: string; children?: Rea
       {children && (
         <p
           className={
-            density === 'small' ? 'sr-only' : 'max-w-[44ch] text-[13px] leading-[18px] text-ink-2'
+            density === 'small'
+              ? 'sr-only'
+              : 'max-w-[44ch] text-[13px] leading-[18px] wrap-anywhere text-ink-2'
           }
         >
           {children}

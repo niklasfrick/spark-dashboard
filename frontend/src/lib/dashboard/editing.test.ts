@@ -16,9 +16,17 @@ import {
   setPanelWindow,
   withPagePanels,
 } from './editing'
-import { defaultPanelSize } from './panels'
+import { offeredForms, selectableSeries, shownSeries } from './forms'
+import { defaultPanelSize, PANEL_TYPE_IDS } from './panels'
 import { GRID_COLUMNS, GRID_MAX_ROWS, type PanelGeometry } from './grid'
-import { DEFAULT_TIME_WINDOW, type DashboardDocument, type DashboardPanel } from './schema'
+import {
+  DASHBOARD_SCHEMA_VERSION,
+  DEFAULT_TIME_WINDOW,
+  parseDashboardDocument,
+  writePanel,
+  type DashboardDocument,
+  type DashboardPanel,
+} from './schema'
 
 function panel(id: string, geometry: PanelGeometry): DashboardPanel {
   return { id, type: 'memory', geometry, binding: FOLLOW, window: DEFAULT_TIME_WINDOW }
@@ -393,13 +401,50 @@ describe('a panel’s chart type and series', () => {
     expect(setPanelForm([chosen], 'a', 'figure')[0]).toEqual({ ...chosen, form: 'figure' })
   })
 
-  it('forgets a selection the new form makes by itself', () => {
+  it('stores no selection that the new form makes by itself', () => {
     const every = ['used', 'gpu', 'cpu', 'cache', 'free']
     const lines = setPanelSeries(setPanelForm(panels, 'a', 'line'), 'a', every)
-    expect(lines[0].series).toEqual(every)
-    expect(setPanelForm(lines, 'a', 'columns')[0].series).toEqual(every)
-    expect(setPanelForm(lines, 'a', 'stacked')[0]).not.toHaveProperty('series')
+    expect(writePanel(lines[0]).series).toEqual(every)
+    expect(writePanel(setPanelForm(lines, 'a', 'columns')[0]).series).toEqual(every)
+    expect(writePanel(setPanelForm(lines, 'a', 'stacked')[0])).not.toHaveProperty('series')
   })
+
+  it.each(PANEL_TYPE_IDS.filter((type) => selectableSeries(type).length > 0))(
+    'has the operator’s series again after any other form: %s',
+    (type) => {
+      const forms = [undefined, ...offeredForms(type)]
+      const ids = selectableSeries(type).map(({ id }) => id)
+      // One bit per series, and never none.
+      const subsets = Array.from({ length: 2 ** ids.length - 1 }, (_, bits) =>
+        ids.filter((_, i) => (bits + 1) & (1 << i)),
+      )
+      for (const form of forms) {
+        for (const subset of subsets) {
+          const chosen = setPanelSeries(
+            setPanelForm([{ ...panels[0], type }], 'a', form),
+            'a',
+            subset,
+          )
+          const what = `${subset} as ${form}`
+          expect(shownSeries(chosen[0]), what).toEqual(subset)
+          for (const other of forms) {
+            const there = setPanelForm(chosen, 'a', other)
+            const back = setPanelForm(there, 'a', form)
+            expect(shownSeries(back[0]), `${what}, by way of ${other}`).toEqual(subset)
+            expect(sessionIsDirty(chosen, back), `${what}, by way of ${other}`).toBe(false)
+
+            // What is saved on the way draws the same, and says no more than
+            // any build that reads this version would have written.
+            const written = writePanel(there[0])
+            const document = { version: DASHBOARD_SCHEMA_VERSION, pages: [{ id: 'p', panels: [written] }] }
+            const [read] = parseDashboardDocument(document)!.pages[0].panels
+            expect(shownSeries(read)).toEqual(shownSeries(there[0]))
+            expect(written.series).toEqual(read.series)
+          }
+        }
+      }
+    },
+  )
 
   it('goes back to automatic by dropping the form', () => {
     const back = setPanelForm(setPanelForm(panels, 'a', 'gauge'), 'a', undefined)

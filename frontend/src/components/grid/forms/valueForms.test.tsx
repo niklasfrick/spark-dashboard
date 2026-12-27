@@ -92,9 +92,18 @@ describe('every form of current values', () => {
       expect(screen.getByText('GPU power')).toBeInTheDocument()
       expect(screen.getByText('Queue')).toBeInTheDocument()
       expect(screen.getByText('not reported')).toBeInTheDocument()
-      expect(screen.getByText('--')).toBeInTheDocument()
+      expect(screen.getByText('no reading yet')).toBeInTheDocument()
     },
   )
+
+  it.each(['gauge', 'level'] as const)('as a %s draws no scale for one that is not reported, and keeps that of one to come', (form) => {
+    const { container } = show(
+      form,
+      [power, { ...silent, max: 100 }, { ...early, max: 100 }],
+      { width: 620, height: 380 },
+    )
+    expect(container.querySelectorAll('svg')).toHaveLength(2)
+  })
 })
 
 describe('FigureForm', () => {
@@ -132,9 +141,9 @@ describe('a number that scaled to another unit than the value', () => {
   })
   const under = (name: string) => screen.getByText(name).nextElementSibling!.textContent
 
-  it('has its own under a figure, and one in the value’s unit has none', () => {
+  it('is written with its unit under a figure', () => {
     show('figure', [ttft], undefined, [], [180, 4200, 210])
-    expect([under('Low'), under('Peak'), under('Average')]).toEqual(['180', '4.20 s', '1.53 s'])
+    expect([under('Low'), under('Peak'), under('Average')]).toEqual(['180 ms', '4.20 s', '1.53 s'])
   })
 
   it('keeps the peak under a figure too narrow for the low beside it', () => {
@@ -144,10 +153,10 @@ describe('a number that scaled to another unit than the value', () => {
     expect(screen.queryByText('Low')).toBeNull()
   })
 
-  it.each(['gauge', 'level'] as const)('has its own on the scale of a %s', (form) => {
+  it.each(['gauge', 'level'] as const)('is in the unit of the scale of a %s', (form) => {
     show(form, [used], { width: 560, height: 400 })
-    expect(screen.getByText(/^102\.4 GB/)).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Used 900.0 MB of 128 GB' })).toBeInTheDocument()
+    expect(screen.getByText(/^102\.4/)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Used 0.9 GB of 128' })).toBeInTheDocument()
   })
 
   it('leaves the scale bare where both are in one unit', () => {
@@ -219,7 +228,7 @@ describe('CellsForm', () => {
 
 describe('TableForm', () => {
   it('has the average and the peak where any reading has a history', () => {
-    show('table', [power, silent])
+    show('table', [power, silent], { width: 400, height: 240 })
     const row = screen.getByRole('row', { name: /GPU power/ })
     expect(within(row).getAllByRole('cell').map(({ textContent }) => textContent)).toEqual([
       '250W',

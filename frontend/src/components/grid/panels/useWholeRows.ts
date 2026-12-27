@@ -10,13 +10,18 @@ export function useWholeRows<T extends HTMLElement>(rows: string): RefObject<T |
   useLayoutEffect(() => {
     const list = ref.current
     if (!list) return
+    const at = list.scrollTop
     list.style.maxHeight = ''
     const { top, height } = list.getBoundingClientRect()
     const ends = [...list.querySelectorAll(rows)].map(
       (row) => row.getBoundingClientRect().bottom - top + list.scrollTop,
     )
-    const whole = ends.findLast((end) => end <= height + 0.5)
-    if (whole !== undefined && whole !== ends.at(-1)) list.style.maxHeight = `${whole}px`
+    const whole = ends.filter((end) => end <= height + 0.5)
+    if (whole.length > 0 && whole.length < ends.length) {
+      list.style.maxHeight = `${Math.max(...whole)}px`
+    }
+    // Without its end it is higher, and one scrolled to the last row had to move.
+    if (list.scrollTop !== at) list.scrollTop = at
   })
   return ref
 }

@@ -4,7 +4,8 @@ import { isTrendForm, type PanelForm } from '@/lib/dashboard/forms'
 import { overlaid, readingsFor, type SeriesReading } from '@/lib/dashboard/readings'
 import { textWidth } from '@/components/charts/labels'
 import { PLOT_MIN, rowNeeds, rowsLayout } from '@/components/charts/layout'
-import { readingText, reservedWidth } from '../forms/figure'
+import { formatLimit } from '@/lib/dashboard/limits'
+import { changesUnit, longestDetail, reservedWidth, wordsWidth } from '../forms/figure'
 
 /** How much a panel's own box lets it say (DESIGN.md, "Panel anatomy"). */
 export type Density = 'small' | 'medium' | 'wide' | 'large'
@@ -22,6 +23,10 @@ export function panelDensity({ width, height }: ElementSize): Density {
 /** Under this panel width a value goes below the title, and a plot of several
  *  series gives way to their names and values. */
 export const NARROW_PX = 200
+
+/** A panel two rows of the grid high, at 1280 x 800 or on a phone, which has
+ *  room for its facts or for a list. */
+export const isShort = (height: number) => height > 0 && height < 240
 
 /** The panel frame in px, per density: what `GridPanel` draws, and what the
  *  body is known to have left before anything is drawn. */
@@ -50,21 +55,40 @@ export const CONTROLS_GAP_PX = 8
 export const hasBin = ({ width }: ElementSize) => width <= 0 || width >= 240
 export const controlsWidth = (box: ElementSize) =>
   hasBin(box) ? 2 * CONTROL_PX + CONTROLS_GAP_PX : CONTROL_PX
-/** The state's icon before a small panel's title, and the sides of a plate. */
+/** The state's icon after a small panel's title, and the sides of a plate. */
 const STATE_ICON_PX = 19
-const PLATE_PX = 14
+export const PLATE_PX = 14
+/** The size of the line under the title. */
+export const subtitlePx = (density: Density) => (density === 'large' ? 14 : 12)
+/** The icon of a state on that line, with its gap. */
+export const SUBTITLE_ICON_PX = 21
+/** The least that shows of a source's name before the detail after it. */
+const SOURCE_MIN_PX = 24
 /** The sizes of a header's one value, and the least beside the title. */
-const FIGURE_STEPS = [64, 48, 36, 28, 24, 20]
+const FIGURE_STEPS = [64, 48, 36, 28, 24, 20, 16, 14]
 const BESIDE_MIN_PX = { small: 20, medium: 28, wide: 28, large: 28 } as const
 
 /** Where a header has its one value, and how large. */
 interface HeaderFigure {
   px: number
   under: boolean
+  /** Only its number fits. */
+  unitless?: boolean
 }
 
-/** The largest value that leaves the title whole beside it, or null where none
- *  does. `reserved` is what else the row holds. */
+/** What the line under a title has to say whole, whatever the state: that a
+ *  limit is crossed, or what the value is out of. */
+function subtitleWidth({ limits, unit, detail }: SeriesReading, density: Density): number {
+  if (density === 'small') return 0
+  const wide = (text: string) => textWidth(text, false, subtitlePx(density))
+  return Math.max(
+    limits ? SUBTITLE_ICON_PX + wide(`Above ${formatLimit(limits.warning, unit)}`) : 0,
+    detail ? SOURCE_MIN_PX + wide(`, ${longestDetail(detail)}`) : 0,
+  )
+}
+
+/** The largest value that leaves the title and the line under it whole beside
+ *  it, or null where none does. `reserved` is what else the row holds. */
 export function besideFigure(
   title: string,
   reading: SeriesReading,
@@ -79,7 +103,7 @@ export function besideFigure(
   const room =
     box.width -
     2 * padX -
-    textWidth(title, false, titlePx) -
+    Math.max(textWidth(title, false, titlePx), subtitleWidth(reading, density)) -
     HEADER_GAP_PX -
     state -
     reserved
@@ -90,15 +114,31 @@ export function besideFigure(
   )
 }
 
-/** A value steps down before it cuts the title, and then goes below it. */
-export function headerFigure(title: string, reading: SeriesReading, box: ElementSize): HeaderFigure {
+/** A value steps down before it cuts the title, and then goes below it, where
+ *  its unit goes before it leaves the panel. `actions` is the width of the
+ *  panel's own controls, which a small one does not show. */
+export function headerFigure(
+  title: string,
+  reading: SeriesReading,
+  box: ElementSize,
+  actions = 0,
+): HeaderFigure {
   const density = panelDensity(box)
-  const { figure } = FRAME[density]
-  if (box.width > 0 && box.width < NARROW_PX) return { px: figure, under: true }
-  const beside = besideFigure(title, reading, box, BESIDE_MIN_PX[density])
+  const { figure, padX } = FRAME[density]
+  const narrow = box.width > 0 && box.width < NARROW_PX
+  const taken = actions > 0 && density !== 'small' ? actions + HEADER_GAP_PX : 0
+  const beside = narrow ? null : besideFigure(title, reading, box, BESIDE_MIN_PX[density], taken)
   if (beside !== null) return { px: beside, under: false }
+
   // A low panel has no more height for it.
-  return { px: density === 'small' ? SMALL_FIGURES_PX : figure, under: true }
+  const most = density === 'small' && !narrow ? SMALL_FIGURES_PX : figure
+  const largest = (unitShare?: number) =>
+    FIGURE_STEPS.find(
+      (px) => px <= most && reservedWidth(reading, px, unitShare) <= box.width - 2 * padX,
+    )
+  const whole = largest()
+  if (whole !== undefined || changesUnit(reading)) return { px: whole ?? 14, under: true }
+  return { px: largest(0) ?? 14, under: true, unitless: true }
 }
 
 /** Where several header figures stand beside the title rather than under it. */
@@ -115,6 +155,7 @@ export function eachFigurePx(density: Density): number {
   return density === 'small' ? 18 : Math.round(FRAME[density].figure * EACH_SHARE)
 }
 export const EACH_MIN_PX = 16
+const EACH_UNIT_PX = 12
 
 /** Between two of several figures. */
 export const FIGURES_GAP_PX = 18
@@ -122,21 +163,29 @@ export const FIGURES_GAP_PX = 18
  *  share a line. */
 const KEY_PX = 26
 
-/** Several figures in one header say a unit they share once, after the last. */
+/** Several figures in one header say their unit once, after the last, unless
+ *  each can have another. */
 export function saysUnit(readings: readonly SeriesReading[], i: number): boolean {
-  const unit = (reading: SeriesReading) => readingText(reading).unit
-  return i === readings.length - 1 || readings.some((other) => unit(other) !== unit(readings[0]))
+  return i === readings.length - 1 || readings.some(changesUnit)
 }
 
-/** The width each of several header figures of this size takes at its longest. */
-export function eachWidths(readings: readonly SeriesReading[], px: number): number[] {
-  return readings.map((reading, i) => reservedWidth(reading, px, saysUnit(readings, i) ? 0.36 : 0))
+/** The width each of several header figures of this size takes at its longest,
+ *  under its name or, in a small panel, after it. */
+export function eachWidths(
+  readings: readonly SeriesReading[],
+  px: number,
+  small = false,
+): number[] {
+  return readings.map((reading, i) => {
+    const value = reservedWidth(reading, px, saysUnit(readings, i) ? EACH_UNIT_PX / px : 0)
+    const name = Math.ceil(KEY_PX + textWidth(reading.label))
+    return small ? name + value : Math.max(name, value)
+  })
 }
 
 /** Whether a header has room for a figure of every reading. */
 function eachFits(readings: readonly SeriesReading[], width: number, small: boolean): boolean {
-  const names = small ? readings.map(({ label }) => KEY_PX + textWidth(label)) : []
-  const needs = [...eachWidths(readings, small ? eachFigurePx('small') : EACH_MIN_PX), ...names]
+  const needs = eachWidths(readings, small ? eachFigurePx('small') : EACH_MIN_PX, small)
   return needs.reduce((sum, need) => sum + need, FIGURES_GAP_PX * (readings.length - 1)) <= width
 }
 
@@ -209,11 +258,13 @@ export function drawnForm(
   description: PanelDescription,
   readings: readonly SeriesReading[],
   box: ElementSize,
+  /** The width of the controls its header has. */
+  actions = 0,
 ): Drawn {
   const family = description.source === 'host' && description.family !== undefined
   let form = chosen ?? description.auto
   const fits = (form: PanelForm, readings: readonly SeriesReading[], box: ElementSize) =>
-    formFits(title, form, readings, box)
+    formFits(title, form, readings, box, actions)
   while (!fits(form, readings, box)) {
     const denser = denserForm(form, readings, family)
     if (denser === null) break
@@ -225,7 +276,7 @@ export function drawnForm(
   return {
     form,
     density: panelDensity(box),
-    ...headerOf(title, form, readings, box),
+    ...headerOf(title, form, readings, box, actions),
     insteadOf,
     lacks,
     crowd:
@@ -319,12 +370,13 @@ function headerOf(
   form: PanelForm,
   readings: readonly SeriesReading[],
   box: ElementSize,
+  actions: number,
 ): Pick<Drawn, 'figures' | 'headed' | 'figure'> {
   const figures = headerFigures(form, readings, box)
   const drawn = readingsFor(form, readings)
   if (figures !== 'one' || drawn.length === 0) return { figures, headed: drawn, figure: null }
   const one = spokesman(form, drawn, readings)
-  return { figures, headed: [one], figure: headerFigure(title, one, box) }
+  return { figures, headed: [one], figure: headerFigure(title, one, box, actions) }
 }
 
 /** The reading the header has where it has one: the busiest of many alike, the
@@ -348,15 +400,36 @@ const HEAT_ROW_MIN_PX = 4
 const HEAT_MIN_WIDTH_PX = 180
 
 /** The smallest cell each value form can hold several of itself in. */
-export const CELL_MIN = {
+const CELL_MIN = {
   /** A name over a 28 px value. */
   figure: { width: 92, height: 48 },
   /** A half arc with 20 px digits and their plate in it, under its name. */
   gauge: { width: 112, height: 76 },
-  /** Name, scale and value side by side; the narrow one has the scale below. */
-  level: { width: 220, height: 22 },
-  narrowLevel: { width: 110, height: 40 },
 } as const
+/** Between two figures, so that the plate of one stays clear of the next. */
+export const FIGURE_CELL_GAP_PX = 12
+/** The least of several figures. */
+export const FIGURES_MIN_PX = 20
+/** The sides of a gauge's name. */
+const GAUGE_NAME_PAD_PX = 8
+
+/** The cells of several figures, each as wide as its name and its value. Null
+ *  where the box has no room for them. */
+export function figureGrid(readings: readonly SeriesReading[], size: ElementSize): CellGrid | null {
+  const needs = readings.map((reading) =>
+    Math.max(
+      textWidth(reading.label),
+      reservedWidth(reading, FIGURES_MIN_PX) + (reading.limits ? PLATE_PX : 0),
+    ),
+  )
+  return cellGrid(readings.length, size, CELL_MIN.figure, Math.max(...needs) + FIGURE_CELL_GAP_PX)
+}
+
+/** The same of several gauges, whose values are inside their arcs. */
+export function gaugeGrid(readings: readonly SeriesReading[], size: ElementSize): CellGrid | null {
+  const names = Math.max(...readings.map(({ label }) => textWidth(label)))
+  return cellGrid(readings.length, size, CELL_MIN.gauge, names + GAUGE_NAME_PAD_PX)
+}
 
 /** The least one gauge needs, and one level: its value over its scale. */
 const GAUGE_MIN = { width: 84, height: 44 }
@@ -369,13 +442,14 @@ function formFits(
   form: PanelForm,
   readings: readonly SeriesReading[],
   box: ElementSize,
+  actions: number,
 ): boolean {
   const drawn = readingsFor(form, readings)
   // One part of a whole is an area; nothing to draw is no form at all.
   if (drawn.length < (form === 'stacked' ? 2 : 1)) return false
   if (box.width <= 0 || box.height <= 0) return true
 
-  const { figures, figure } = headerOf(title, form, readings, box)
+  const { figures, figure } = headerOf(title, form, readings, box, actions)
   const { width, height } = bodyBox(box, figures, figure)
   const several = drawn.length > 1
 
@@ -384,17 +458,13 @@ function formFits(
     case 'table':
       return true
     case 'figure':
-      return !several || cellGrid(drawn.length, { width, height }, CELL_MIN.figure) !== null
+      return !several || figureGrid(drawn, { width, height }) !== null
     case 'gauge':
       return several
-        ? cellGrid(drawn.length, { width, height }, CELL_MIN.gauge) !== null
+        ? gaugeGrid(drawn, { width, height }) !== null
         : width >= GAUGE_MIN.width && height >= GAUGE_MIN.height
     case 'level':
-      if (several) {
-        const grid = levelGrid(drawn.length, { width, height })
-        // Side by side over the scale, a name and a value need the width of both.
-        return grid !== null && (!grid.narrow || width >= narrowLevelWidth(drawn))
-      }
+      if (several) return levelsLayout(drawn, { width, height }, box) !== null
       return height >= (figures === 'one' ? LEVEL_BAR_MIN_PX : LEVEL_MIN_PX)
     case 'heatmap': {
       const plot = height - (height >= 100 ? CLOCK_PX : 0)
@@ -419,19 +489,6 @@ function rowsPlotWidth(readings: readonly SeriesReading[], size: ElementSize): n
   return right - left
 }
 
-/** The size of a value over its scale in a narrow level. */
-export const NARROW_LEVEL_FIGURE_PX = 14
-
-function narrowLevelWidth(readings: readonly SeriesReading[]): number {
-  const widest = (width: (reading: SeriesReading) => number) => Math.max(...readings.map(width))
-  // The plate of a state and the gap beside it.
-  return (
-    widest(({ label }) => textWidth(label)) +
-    widest((reading) => reservedWidth(reading, NARROW_LEVEL_FIGURE_PX)) +
-    22
-  )
-}
-
 /** How a value form lays several of itself out. */
 interface CellGrid {
   columns: number
@@ -439,12 +496,18 @@ interface CellGrid {
 }
 
 /** The grid that gives each of `count` cells the most room at `min`'s shape,
- *  or null where none gives every cell `min`. One row in an unmeasured box. */
-export function cellGrid(count: number, box: ElementSize, min: ElementSize): CellGrid | null {
+ *  or null where none gives every cell `min` and a width of `least`. One row in
+ *  an unmeasured box. */
+export function cellGrid(
+  count: number,
+  box: ElementSize,
+  min: ElementSize,
+  least = 0,
+): CellGrid | null {
   if (box.width <= 0 || box.height <= 0) return { columns: count, rows: 1 }
   let best: CellGrid | null = null
   let most = 1
-  for (let columns = 1; columns <= count; columns++) {
+  for (let columns = 1; columns <= count && box.width / columns >= least; columns++) {
     const rows = Math.ceil(count / columns)
     const room = Math.min(box.width / columns / min.width, box.height / rows / min.height)
     if (room >= most && (best === null || room > most)) {
@@ -455,19 +518,64 @@ export function cellGrid(count: number, box: ElementSize, min: ElementSize): Cel
   return best
 }
 
+/** Several levels: name, scale and value side by side, or in a narrow box the
+ *  scale below the other two. */
+export interface LevelsLayout extends CellGrid {
+  narrow: boolean
+  /** The box of one level. */
+  width: number
+  height: number
+  figure: number
+  /** The columns of a level that has them side by side. */
+  names: number
+  values: number
+  scale: number
+}
+
+/** Between two columns of levels, and between the parts of one. */
+export const LEVELS_GUTTER_PX = 16
+export const LEVEL_GAP_PX = 10
+/** The least row that has its parts side by side, and one with its scale below:
+ *  its words, the pointer, the bar, and air to the next. */
+const LEVEL_ROW_MIN_PX = 22
+const NARROW_LEVEL_ROW_MIN_PX = 48
+const LEVEL_SCALE_MIN_PX = 60
+/** A shorter scale goes below, where there is room. */
+const LEVEL_SCALE_GOOD_PX = 96
+
 /** Levels in as few columns as the height allows, so their scales are as long
- *  as they can be and line up to be compared. */
-export function levelGrid(
-  count: number,
-  box: ElementSize,
-): (CellGrid & { narrow: boolean }) | null {
-  if (box.width <= 0 || box.height <= 0) return { columns: 1, rows: count, narrow: false }
-  const narrow = box.width < CELL_MIN.level.width
-  const min = narrow ? CELL_MIN.narrowLevel : CELL_MIN.level
-  for (let columns = 1; columns === 1 || box.width / columns >= min.width; columns++) {
-    const rows = Math.ceil(count / columns)
-    if (box.height / rows >= min.height) return { columns, rows, narrow }
-    if (columns >= count) break
+ *  as they can be and line up to be compared. Null where no word fits whole. */
+export function levelsLayout(
+  readings: readonly SeriesReading[],
+  size: ElementSize,
+  panel: ElementSize,
+): LevelsLayout | null {
+  const count = readings.length
+  const large = panelDensity(panel) === 'large'
+  const widest = (width: (reading: SeriesReading) => number) => Math.max(...readings.map(width))
+  const names = Math.ceil(widest(({ label }) => textWidth(label)))
+  for (const least of [LEVEL_SCALE_GOOD_PX, null, LEVEL_SCALE_MIN_PX]) {
+    const narrow = least === null
+    for (let columns = 1; columns <= count; columns++) {
+      const rows = Math.ceil(count / columns)
+      const height = Math.floor(size.height / rows)
+      if (height < (narrow ? NARROW_LEVEL_ROW_MIN_PX : LEVEL_ROW_MIN_PX)) continue
+      const width = Math.floor((size.width - LEVELS_GUTTER_PX * (columns - 1)) / columns)
+      const figure = narrow || height < 28 ? 14 : height >= 40 && large ? 28 : 20
+      const values = widest((reading) =>
+        narrow || reading.now.state !== 'not-reported'
+          ? reservedWidth(reading, figure) + (reading.limits ? PLATE_PX : 0)
+          : 0,
+      )
+      const scale = narrow ? width : width - names - values - 2 * LEVEL_GAP_PX
+      const words = names + LEVEL_GAP_PX + widest(wordsWidth)
+      const fits = narrow
+        ? names + LEVEL_GAP_PX + values <= width && words <= width
+        : scale >= least && words <= width
+      // More columns are only narrower.
+      if (!fits) break
+      return { columns, rows, narrow, width, height, figure, names, values, scale }
+    }
   }
   return null
 }

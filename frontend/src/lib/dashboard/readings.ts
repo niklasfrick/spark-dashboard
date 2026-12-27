@@ -42,8 +42,9 @@ import type { Limits } from './limits'
 /** A series' current value, with the two ways of having none kept apart. */
 export type Reading =
   | { state: 'value'; value: number }
-  /** Reported, nothing yet. Reads "--". */
-  | { state: 'pending' }
+  /** Reported, nothing there. Reads "no reading yet", or "no reading now" on an
+   *  engine that has served requests. */
+  | { state: 'pending'; served?: boolean }
   /** The source never gives it. Reads "not reported", never a zero or a dash
    *  (ADR-0004). */
   | { state: 'not-reported' }
@@ -66,6 +67,11 @@ export interface SeriesReading {
   /** What a retained value is meant to reach, lowest first. */
   targets: readonly number[]
   detail: string | null
+  /** It can be pending: its place has room for the words of that too. */
+  awaited: boolean
+  /** Nothing to say while it is zero: a form keeps its place and leaves it
+   *  empty. */
+  quiet: boolean
   /** The sum of the parts: it gives a stack its header value and its limits. */
   headline: boolean
   /** One of the description's additive parts. */
@@ -85,8 +91,9 @@ export type Described =
  * The shown series, read off the target. `selection` is the panel's own
  * (`shownSeries`).
  *
- * A series that is quiet at zero is left out of a panel that has others to
- * show. On its own it stays, since an empty panel would say nothing at all.
+ * A series that is quiet at zero says nothing below the last one that is not,
+ * and keeps its place there. Above that it says its zero, or it would be a hole
+ * between two others; and so it does on its own, in a panel left empty by it.
  */
 export function resolveReadings(
   described: Described,
@@ -107,12 +114,25 @@ export function resolveReadings(
       headline: traits.id === parts?.of,
       part: parts?.series.includes(traits.id) ?? false,
       slot,
+      quiet: false,
       ...measured[slot],
     }))
     .filter(({ id }) => selection.includes(id))
-  const loud = shown.filter(({ slot, now }) => !series[slot].quietAtZero || !isQuiet(now))
+  const loud = shown.findLastIndex(({ slot, now }) => !series[slot].quietAtZero || !isQuiet(now))
 
-  return loud.length > 0 ? loud : shown
+  return shown.map((reading, i) => ({ ...reading, quiet: loud >= 0 && i > loud }))
+}
+
+/**
+ * Whether a panel has nothing to read yet, where its source has something to
+ * report. Totals do not count: they start at zero, so one says nothing alone.
+ */
+export function isUnread(readings: readonly SeriesReading[]): boolean {
+  const told = readings.filter(({ charted, max }) => charted || max !== null)
+  return (
+    told.some(({ now }) => now.state === 'pending') &&
+    told.every(({ now }) => now.state !== 'value')
+  )
 }
 
 /** The whole the parts are read against, when the description declares one and
@@ -167,7 +187,11 @@ export function overlaid(
 }
 
 /** What a target says about one series, over what its description declares. */
-interface Measured extends Pick<SeriesReading, 'now' | 'max' | 'limits' | 'targets' | 'history' | 'detail'> {
+interface Measured
+  extends Pick<
+    SeriesReading,
+    'now' | 'max' | 'limits' | 'targets' | 'history' | 'detail' | 'awaited'
+  > {
   /** In place of the declared label, when the value changes what it says. */
   label?: string
 }
@@ -203,19 +227,34 @@ function measureHardware<S, H extends string>(
     targets: [],
     history: value === null || !series.history ? null : historyKey(series.history),
     detail: series.detail?.(subject) ?? null,
+    // A device has a value or does not report one.
+    awaited: false,
   }
 }
 
 function measureEngine(series: EngineSeries, subject: EngineSubject): Measured {
   const { max } = series
+  const { now, ...measured } = measureSource(series, subject)
   return {
     max: fullScale(typeof max === 'string' ? subject.metric(max) : max),
     limits: series.limits ?? null,
     targets: series.targets ?? [],
     detail: series.detail?.(subject) ?? null,
-    ...measureSource(series, subject),
+    awaited: now.state !== 'not-reported',
+    now: now.state === 'pending' ? { ...now, served: hasServed(subject.metric) } : now,
+    ...measured,
   }
 }
+
+/** Whether an engine has answered requests that its totals count. One it has not
+ *  can still have answered others: the first since the dashboard watches it, and
+ *  those before a reset. */
+export function hasServed(
+  metric: (total: (typeof SERVED_TOTALS)[number]) => number | null | undefined,
+): boolean {
+  return SERVED_TOTALS.some((total) => (metric(total) ?? 0) > 0)
+}
+const SERVED_TOTALS = ['total_requests', 'total_prompt_tokens', 'total_generation_tokens'] as const
 
 function measureSource(
   { source, label }: EngineSeries,
@@ -314,6 +353,8 @@ function familyReadings(family: SeriesFamily, snapshot: MetricsSnapshot): Series
     limits: null,
     targets: [],
     detail: null,
+    awaited: false,
+    quiet: false,
     headline: false,
     part: false,
     slot: 0,

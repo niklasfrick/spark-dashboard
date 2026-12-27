@@ -89,7 +89,8 @@ export interface DashboardPanel {
   /** The chart type the operator chose. Absent means automatic. */
   form?: PanelForm
   /** The series shown, by id, in the panel type's own order. Absent means those
-   *  the chart type shows by itself (`defaultSeries`). */
+   *  the chart type shows by itself (`defaultSeries`). An edit session can hold
+   *  those as the operator's choice too, and a document never does. */
   series?: string[]
 }
 
@@ -148,6 +149,7 @@ export function serializeDashboardDocument(document: DashboardDocument): string 
  * so what an edit session calls a change is exactly what a save would write.
  */
 export function writePanel(panel: DashboardPanel): Record<string, unknown> {
+  const series = readSeriesSelection(panel.series, panel.type, panel.form)
   return {
     id: panel.id,
     type: panel.type,
@@ -163,7 +165,7 @@ export function writePanel(panel: DashboardPanel): Record<string, unknown> {
     binding: panel.binding,
     window: panel.window,
     ...(panel.form === undefined ? {} : { form: panel.form }),
-    ...(panel.series === undefined ? {} : { series: panel.series }),
+    ...(series === undefined ? {} : { series }),
   }
 }
 

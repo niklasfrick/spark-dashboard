@@ -344,8 +344,9 @@ export function setPanelWindow(
 /**
  * The page with one panel drawn in another form, or put back to automatic.
  *
- * Its series stay as the operator chose them, unless they are what the new form
- * shows by itself: then there is no choice left to store.
+ * Its series stay as the operator chose them, also where the new form shows the
+ * same by itself: the form after that may not. The document leaves them out then
+ * (`writePanel`).
  */
 export function setPanelForm(
   panels: readonly DashboardPanel[],
@@ -355,9 +356,7 @@ export function setPanelForm(
   return mapPanel(panels, panelId, (panel) => {
     const next = { ...panel }
     delete next.form
-    delete next.series
-    const series = readSeriesSelection(panel.series, panel.type, form)
-    return { ...next, ...(form && { form }), ...(series && { series }) }
+    return { ...next, ...(form && { form }) }
   })
 }
 

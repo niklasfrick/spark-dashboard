@@ -44,7 +44,7 @@ export function Ground({
       {limits ? (
         <LimitLines left={left} right={right} y={y} limits={limits} />
       ) : (
-        half && <path d={`M${left} ${middle}H${right}`} className="stroke-rule" />
+        half && scale.ticks.length > 1 && <path d={`M${left} ${middle}H${right}`} className="stroke-rule" />
       )}
     </>
   )

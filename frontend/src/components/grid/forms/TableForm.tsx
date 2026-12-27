@@ -1,25 +1,33 @@
 import { textWidth } from '@/components/charts/labels'
-import { scalesItsUnit } from '@/components/charts/scale'
 import type { SeriesReading } from '@/lib/dashboard/readings'
-import { NOT_REPORTED } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { TimeWindow } from '@/types/events'
-import { panelDensity } from '../panels/mode'
+import { PLATE_PX as VALUE_PLATE_PX, panelDensity } from '../panels/mode'
 import { Value } from './Value'
-import { inUnitOf, levelOf, readingText, reservedDigits, type Level, type ValueFormProps } from './figure'
+import {
+  UNIT_GAP_PX,
+  changesUnit,
+  inUnitOf,
+  levelOf,
+  longestDetail,
+  longestText,
+  reservedWidth,
+  wordsWidth,
+  type Level,
+  type ValueFormProps,
+} from './figure'
 import { useWindowStats } from './windowStats'
 
 /** The sizes a table comes in, largest first. The smallest has no head and no
  *  rules, and the narrowest has each name over its value. */
 const SIZES = [
-  { name: 'large', row: 40, head: 24, figure: 28, px: 16, text: 'text-base' },
-  { name: 'regular', row: 28, head: 20, figure: 20, px: 14, text: 'text-sm' },
-  { name: 'compact', row: 19, head: 0, figure: 15, px: 12, text: 'text-xs' },
-  { name: 'stacked', row: 36, head: 0, figure: 15, px: 12, text: 'text-xs' },
+  { name: 'large', row: 40, head: 24, figure: 28, px: 16, gap: 12, text: 'text-base' },
+  { name: 'regular', row: 28, head: 20, figure: 20, px: 14, gap: 12, text: 'text-sm' },
+  { name: 'compact', row: 19, head: 0, figure: 15, px: 12, gap: 6, text: 'text-xs' },
+  { name: 'stacked', row: 36, head: 0, figure: 15, px: 12, gap: 0, text: 'text-xs' },
 ] as const
 type Size = (typeof SIZES)[number]
 
-const GAP_PX = 12
 /** Over the first row where there is no head: the plate of its state reaches a
  *  little above it. */
 const PLATE_PX = 2
@@ -28,37 +36,42 @@ const PLATE_PX = 2
 const PLATE_LEAD_PX = 6
 /** One line of a name over its value. */
 const NAME_LINE_PX = 16
-/** The average and the peak of the window, each with its gap. */
-const STATS_PX = 112
 
-/** The width a table's words need at a size, the current value at its longest. */
+const plateOf = ({ limits }: SeriesReading) => (limits ? VALUE_PLATE_PX : 0)
+
+/** The width of each column at a size, for the longest words it can have. */
 function needs(readings: readonly SeriesReading[], { px, figure }: Size) {
-  const text = (words: string) => (textWidth(words) * px) / 12
-  const widest = (width: (reading: SeriesReading) => number) => Math.max(...readings.map(width))
-  const units = widest(
-    (reading) => (textWidth(readingText(reading).unit) * Math.max(12, figure * 0.36)) / 12,
-  )
+  const widest = (width: (reading: SeriesReading) => number) =>
+    Math.ceil(Math.max(...readings.map(width)))
+  const name = ({ label }: SeriesReading) => textWidth(label, false, px)
+  const unitPx = Math.max(12, Math.round(figure * 0.36))
+  const units = widest((reading) => textWidth(longestText(reading).unit, false, unitPx))
   return {
-    names: widest(({ label }) => text(label)),
-    details: widest(({ label, detail }) => text(label) + (detail ? 4 + textWidth(detail) : 0)),
+    names: widest(name),
+    details: widest(
+      (reading) =>
+        name(reading) + (reading.detail ? 4 + textWidth(longestDetail(reading.detail)) : 0),
+    ),
     values: widest((reading) =>
       reading.now.state === 'not-reported'
-        ? textWidth(NOT_REPORTED)
-        : (reservedDigits(reading) * textWidth('0', true) * figure) / 12 +
-          (reading.limits ? 14 : 0) +
-          (units > 0 ? 5 + units : 0),
+        ? wordsWidth(reading)
+        : Math.max(
+            wordsWidth(reading),
+            textWidth(longestText(reading).value, true, figure) +
+              plateOf(reading) +
+              (units > 0 ? UNIT_GAP_PX + units : 0),
+          ),
     ),
     units,
+    stats: Math.max(
+      Math.ceil(textWidth('Average')),
+      widest((reading) => {
+        const { value, unit } = longestText(reading)
+        return textWidth(changesUnit(reading) ? `${value} ${unit}` : value, false, px)
+      }),
+    ),
   }
 }
-
-/** The digits a value has now, and the plate of one with limits. */
-function valueWidth(reading: SeriesReading, figure: number): number {
-  return (textWidth(readingText(reading).value, true) * figure) / 12 + (reading.limits ? 14 : 0)
-}
-
-const withUnit = (reading: SeriesReading, figure: number) =>
-  valueWidth(reading, figure) + 5 + textWidth(readingText(reading).unit)
 
 /** The lines a name over its value takes: a break between two words, or inside
  *  one longer than the row. */
@@ -83,7 +96,7 @@ function sizeFor({ readings, size: box, panel }: ValueFormProps): Size {
   const largest = { large: 0, wide: 1, medium: 1, small: 2 }[panelDensity(panel)]
   const wide = (size: Size) => {
     const { names, values } = needs(readings, size)
-    return names + GAP_PX + values <= box.width
+    return names + size.gap + values <= box.width
   }
   return (
     SIZES.slice(largest, 3).find(
@@ -100,32 +113,42 @@ function sizeFor({ readings, size: box, panel }: ValueFormProps): Size {
 export function TableForm(props: ValueFormProps) {
   const { readings, size: box, window, outside } = props
   const size = sizeFor(props)
-  const { names, details, values, units } = needs(readings, size)
+  const { names, details, values, units, stats } = needs(readings, size)
   const ruled = size.head > 0
   // Where a value does not fit, its unit goes before a digit does, unless the
   // unit can change with the value.
   const stacked = size.name === 'stacked'
   const least = (reading: SeriesReading) =>
-    (scalesItsUnit(reading.unit) ? withUnit : valueWidth)(reading, size.figure)
+    reservedWidth(reading, size.figure, changesUnit(reading) ? undefined : 0) + plateOf(reading)
   const figure =
     stacked && readings.some((reading) => least(reading) > box.width) ? 12 : size.figure
   const unitless = (reading: SeriesReading) =>
-    stacked && !scalesItsUnit(reading.unit) && withUnit(reading, figure) > box.width
-  const spare = box.width - GAP_PX - values
+    stacked &&
+    !changesUnit(reading) &&
+    reservedWidth(reading, figure) + plateOf(reading) > box.width
+  const spare = box.width - size.gap - values
   const detailed = ruled && details <= spare
   const kept =
     ruled &&
-    (detailed ? details : names) + STATS_PX <= spare &&
+    (detailed ? details : names) + 2 * (size.gap + stats) <= spare &&
     readings.some(({ history }) => history !== null)
   // Whole rows: one cut through the middle reads as a fault.
   const above = ruled ? size.head : PLATE_PX
   const leadOf = ({ limits }: SeriesReading) => (stacked && limits ? PLATE_LEAD_PX : 0)
-  const heights = readings.map(
+  // Without rules, air is what parts the rows: they take what there is of it.
+  const row =
+    size.name === 'compact'
+      ? Math.max(size.row, Math.min(28, Math.floor((box.height - above) / readings.length)))
+      : size.row
+  const tall = readings.map(
     (reading) =>
-      size.row +
+      row +
       leadOf(reading) +
       (stacked ? (linesOf(reading.label, box.width) - 1) * NAME_LINE_PX : 0),
   )
+  // The title over a table of one row says what it is.
+  const nameless = stacked && readings.length === 1 && above + tall[0] > box.height
+  const heights = nameless ? [box.height - above] : tall
   const ends = heights.map((_, i) => above + heights.slice(0, i + 1).reduce((a, b) => a + b))
   const whole = ends.findLast((end) => end <= box.height) ?? ends[0]
   const scrolls = whole < ends[ends.length - 1]
@@ -170,9 +193,10 @@ export function TableForm(props: ValueFormProps) {
               level={levelOf(outside, reading)}
               size={size}
               height={heights[i]}
-              lead={leadOf(reading)}
+              lead={nameless ? 0 : leadOf(reading)}
+              nameless={nameless}
               figure={figure}
-              units={stacked ? 0 : units}
+              widths={stacked ? null : { values, units, stats }}
               unitless={unitless(reading)}
               detailed={detailed}
               kept={kept}
@@ -191,8 +215,9 @@ function Row({
   size,
   height,
   lead,
+  nameless,
   figure,
-  units,
+  widths,
   unitless,
   detailed,
   kept,
@@ -204,18 +229,24 @@ function Row({
   height: number
   /** Between a name and the value under it. */
   lead: number
+  /** The name is left to a screen reader. */
+  nameless: boolean
   figure: number
-  units: number
+  /** Of its columns. Null for a value under its name. */
+  widths: { values: number; units: number; stats: number } | null
   unitless: boolean
   detailed: boolean
   kept: boolean
 }) {
-  const { label, detail } = reading
+  const { label, detail, quiet } = reading
   const stacked = size.name === 'stacked'
+  if (quiet) return <tr aria-hidden style={{ height }} />
   return (
     <tr
       className={cn(
-        stacked ? 'flex flex-col justify-center' : '[&>td]:pl-3 [&>td]:text-right',
+        stacked ? 'flex flex-col justify-center' : '[&>td]:text-right',
+        size.gap === 12 && '[&>td]:pl-3',
+        size.gap === 6 && '[&>td]:pl-1.5',
         size.head > 0 && 'border-t border-rule',
       )}
       style={{ height }}
@@ -226,35 +257,50 @@ function Row({
         title={detail ? `${label}, ${detail}` : label}
         className={cn(
           'text-left font-normal',
-          stacked ? 'leading-4 wrap-anywhere text-ink-2' : 'w-full max-w-0 truncate',
+          nameless
+            ? 'sr-only'
+            : stacked
+              ? 'leading-4 wrap-anywhere text-ink-2'
+              : 'w-full max-w-0 truncate',
         )}
       >
         <span>{label}</span>
         {detail && detailed && <span className="text-xs text-ink-2"> {detail}</span>}
       </th>
       <td>
-        <div className={cn('flex', !stacked && 'justify-end')} style={{ marginTop: lead }}>
+        <div
+          className={cn('flex', !stacked && 'justify-end')}
+          style={{ marginTop: lead, width: widths?.values }}
+        >
           <Value
             reading={reading}
             size={figure}
             level={level}
-            unitWidth={units}
+            unitWidth={widths?.units}
             unitless={unitless}
           />
         </div>
       </td>
-      {kept && <Kept reading={reading} window={window} />}
+      {kept && <Kept reading={reading} window={window} width={widths?.stats} />}
     </tr>
   )
 }
 
-function Kept({ reading, window }: { reading: SeriesReading; window: TimeWindow }) {
+function Kept({
+  reading,
+  window,
+  width,
+}: {
+  reading: SeriesReading
+  window: TimeWindow
+  width: number | undefined
+}) {
   const stats = useWindowStats(reading, window)
   return (['average', 'peak'] as const).map((name) => {
     const { value, unit } = stats ? inUnitOf(reading, stats[name]) : { value: '', unit: '' }
     return (
       <td key={name} className="whitespace-nowrap">
-        {`${value} ${unit}`.trim()}
+        <div style={{ width }}>{`${value} ${unit}`.trim()}</div>
       </td>
     )
   })

@@ -13,25 +13,37 @@ const KIB = 1024
 const MIB = 1024 * 1024
 const GIB = 1024 * 1024 * 1024
 
+const WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+
+/**
+ * A number the way every part of the page writes one: with a fixed number of
+ * decimals under a thousand, and from there on in groups of three and without
+ * any, as a tenth says nothing there.
+ */
+export function formatNumber(value: number, decimals = 0): string {
+  const text = value.toFixed(decimals)
+  return Math.abs(Number(text)) < 1000 ? text : WHOLE.format(value)
+}
+
 /** Format bytes to human-readable with auto-scaling: KB (<1MB), MB (<1GB), GB (>=1GB).
  *  Uses binary scaling (1024) under the conventional "GB" labels, matching `free -h`,
  *  `htop`, macOS, and Windows. */
 export function formatBytes(bytes: number): string {
-  if (bytes >= GIB) return `${(bytes / GIB).toFixed(1)} GB`
-  if (bytes >= MIB) return `${(bytes / MIB).toFixed(1)} MB`
-  return `${(bytes / KIB).toFixed(1)} KB`
+  if (bytes >= GIB) return `${formatNumber(bytes / GIB, 1)} GB`
+  if (bytes >= MIB) return `${formatNumber(bytes / MIB, 1)} MB`
+  return `${formatNumber(bytes / KIB, 1)} KB`
 }
 
 /** Format bytes as binary GiB, labelled "GB" to match OS conventions. Used
  *  where a value stands beside its whole pool and must share its unit. */
 export function formatGiB(bytes: number): string {
-  return `${(bytes / GIB).toFixed(1)} GB`
+  return `${formatNumber(bytes / GIB, 1)} GB`
 }
 
 /** A MiB figure in binary GB, one decimal, under the same "GB" label as
  *  `formatGiB`: 17282 MiB reads "16.9". */
 export function formatMibAsGb(mib: number): string {
-  return (mib / 1024).toFixed(1)
+  return formatNumber(mib / 1024, 1)
 }
 
 /** Format bytes/sec to human-readable rate string */
@@ -68,15 +80,16 @@ export function formatClock(timestampMs: number): string {
 /** Format tokens per second: one decimal place. Null -> 'N/A'. Per UI-SPEC: unit is "tok/s" */
 function formatTps(tps: number | null): string {
   if (tps === null) return 'N/A'
-  return tps.toFixed(1)
+  return formatNumber(tps, 1)
 }
 
 /** Auto-scale a duration given in ms to the most readable unit. Returns { value, unit }. */
 function formatDurationMs(ms: number | null): { value: string; unit: string } {
   if (ms === null) return { value: 'N/A', unit: '' }
-  if (ms >= 60_000) return { value: (ms / 60_000).toFixed(1), unit: 'min' }
-  if (ms >= 1_000) return { value: (ms / 1_000).toFixed(2), unit: 's' }
-  return { value: Math.round(ms).toString(), unit: 'ms' }
+  if (ms >= 60_000) return { value: formatNumber(ms / 60_000, 1), unit: 'min' }
+  if (ms >= 1_000) return { value: formatNumber(ms / 1_000, 2), unit: 's' }
+  // A wait of 0.4 ms was one.
+  return { value: formatNumber(ms, ms > 0 && ms < 1 ? 1 : 0), unit: 'ms' }
 }
 
 /** Abbreviate a large cumulative count: 950 -> "950", 1234 -> "1.2K",
@@ -102,7 +115,7 @@ export function formatCompactTokens(n: number | null): string {
  *  decimals, e.g. "3.42". Null/non-finite/negative -> '--'. */
 export function formatAcceptanceLength(n: number | null): string {
   if (n === null || !Number.isFinite(n) || n < 0) return '--'
-  return n.toFixed(2)
+  return formatNumber(n, 2)
 }
 
 /** Label for an engine's GPU chip: "GPU 0", or "GPU 0+1" when the engine spans
@@ -174,6 +187,11 @@ export function engineDescription(engine: EngineIdentity): string {
 
 /** What a tile shows in place of a figure its engine does not report. */
 export const NOT_REPORTED = 'not reported'
+/** And in place of one its engine reports and has nothing to say about. One that
+ *  has served requests had something to say before. The last word goes where
+ *  there is no room for it, and leaves a true one. */
+export const NO_READING = 'no reading'
+export const noReading = (served = false) => `${NO_READING} ${served ? 'now' : 'yet'}`
 
 /**
  * Each metric group as it reads in a sentence — the glossary's own words, so
@@ -457,12 +475,17 @@ export function modelMetadataWarning(
 
 /** Render a nullable metric as a rounded integer, '--' when absent. */
 export function fmtInt(v: number | null): string {
-  return v === null ? '--' : String(Math.round(v))
+  return v === null ? '--' : formatNumber(v)
 }
 
 /** A panel's value written in its unit, the two apart so a form can set the
- *  number larger than what it is counted in. */
-export function formatReading(value: number, unit: Unit): { value: string; unit: string } {
+ *  number larger than what it is counted in. Bytes that are read against a full
+ *  scale have the unit of that, however few they are. */
+export function formatReading(
+  value: number,
+  unit: Unit,
+  max: number | null = null,
+): { value: string; unit: string } {
   switch (unit) {
     case 'percent':
       return { value: fmtInt(value), unit: '%' }
@@ -475,29 +498,24 @@ export function formatReading(value: number, unit: Unit): { value: string; unit:
     case 'mhz':
       return { value: fmtInt(value), unit: 'MHz' }
     case 'bytes':
-      return splitUnit(formatBytes(value))
+      return splitUnit(max !== null && max >= GIB ? formatGiB(value) : formatBytes(value))
     case 'bytes-per-sec':
       return splitUnit(formatRate(value))
     case 'mib':
       return { value: formatMibAsGb(value), unit: 'GB' }
     case 'tokens-per-sec':
-      return { value: value >= 1000 ? withThousands(value) : formatTps(value), unit: 'tok/s' }
+      return { value: formatTps(value), unit: 'tok/s' }
     case 'tokens':
       return { value: formatCompactTokens(value), unit: 'tok' }
     case 'ms':
       return formatDurationMs(value)
     case 'count':
-      return { value: withThousands(value), unit: '' }
+      return { value: formatNumber(value), unit: '' }
     case 'per-step':
-      return { value: value.toFixed(1), unit: '/step' }
+      return { value: formatNumber(value, 1), unit: '/step' }
     case 'tokens-per-draft':
       return { value: formatAcceptanceLength(value), unit: '/draft' }
   }
-}
-
-/** 1102.4 as "1,102": past a thousand a tenth says nothing. */
-function withThousands(value: number): string {
-  return Math.round(value).toLocaleString('en-US')
 }
 
 /** "24.0 GB" as its number and its unit. */

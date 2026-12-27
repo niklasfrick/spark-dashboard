@@ -5,7 +5,7 @@ import { highest, honestLine, pileUp, sliceLength, type Run } from './line'
 import { ClockMarks, Excess, Ground, LimitLines, Line, OnTime, Pointer, ScaleNumbers } from './marks'
 import { acrossOf, betweenPath } from './paths'
 import { readingAt } from './readout'
-import { scaleOf, tickLabel, yOf, type YOf } from './scale'
+import { labelsWidth, scaleOf, yOf, type YOf } from './scale'
 import type { Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
 import { useExcursion } from './useExcursion'
@@ -45,16 +45,12 @@ export function StackPlot({
   }
   const { limits } = judged
 
-  const scale = scaleOf(
-    highest(piled.at(-1) ?? [], domain[0])?.value ?? 0,
-    { unit: judged.unit, max: whole, limits },
-    headline ? [judged.now] : parts.map(({ reading }) => reading.now),
-  )
+  const traits = { unit: judged.unit, max: whole, limits }
+  // The headline is written in the unit of the whole, and parts in their own.
+  const apart = headline === null
+  const scale = scaleOf(highest(piled.at(-1) ?? [], domain[0])?.value ?? 0, traits, apart)
   const named = namesLimits(size)
-  const { plot, numbers, clock } = plotLayout(
-    size,
-    Math.max(...scale.ticks.map((tick) => textWidth(tickLabel(tick, named)))),
-  )
+  const { plot, numbers, clock } = plotLayout(size, labelsWidth(traits, { named, apart }))
   const across = acrossOf(domain, plot.right - plot.left)
   const y = yOf(scale.top, plot.height)
   const lineOf = (data: Plotted['data']) => honestLine(data, 0, sliceLength(across.pxPerMs))

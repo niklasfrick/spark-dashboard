@@ -3,7 +3,6 @@
 import { reservedWidth } from '@/components/grid/forms/figure'
 import type { ElementSize } from '@/hooks/useElementSize'
 import type { SeriesReading } from '@/lib/dashboard/readings'
-import { NOT_REPORTED } from '@/lib/format'
 import { textWidth } from './labels'
 
 /** Room for the pointer and its distance to a number beside it. */
@@ -115,8 +114,9 @@ interface RowNeeds {
 /** The same of these readings, whatever their values grow to. */
 export function rowNeeds(readings: readonly SeriesReading[]): RowNeeds {
   const value = (reading: SeriesReading, size: number) =>
+    // A row that never has a value has its words where its plot would be.
     reading.now.state === 'not-reported'
-      ? textWidth(NOT_REPORTED)
+      ? 0
       : reservedWidth(reading, size, VALUE_UNIT_SHARE) + (reading.limits ? PLATE_PX : 0)
   return {
     count: readings.length,

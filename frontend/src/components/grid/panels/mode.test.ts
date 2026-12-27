@@ -4,7 +4,7 @@ import type { PanelForm } from '@/lib/dashboard/forms'
 import { defaultPanelTitle } from '@/lib/dashboard/panels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { makeReading } from '@/test/readings'
-import { bodyBox, cellGrid, drawnForm, headerFigure, levelGrid, panelDensity } from './mode'
+import { bodyBox, cellGrid, drawnForm, eachWidths, headerFigure, levelsLayout, panelDensity } from './mode'
 
 describe('panelDensity', () => {
   it.each([
@@ -38,6 +38,8 @@ function readings(type: DescribedPanelType, only?: string[]): SeriesReading[] {
     history: id,
     charted: true,
     detail: null,
+    awaited: false,
+    quiet: false,
     headline: false,
     part: false,
     slot: 0,
@@ -126,6 +128,9 @@ describe('drawnForm', () => {
     ['engine-slo-goodput', 'level', 300, 190, 'level'],
     ['engine-slo-goodput', 'level', 300, 110, 'table'],
     ['engine-slo-goodput', 'figure', 300, 240, 'figure'],
+    // Two columns of these rates would run into each other.
+    ['engine-decode-throughput', 'figure', 310, 180, 'figure'],
+    ['engine-decode-throughput', 'figure', 230, 180, 'table'],
     ['engine-slo-goodput', 'figure', 150, 110, 'table'],
     // One per core.
     ['cpu-cores', 'heatmap', 300, 240, 'heatmap'],
@@ -243,7 +248,7 @@ describe('headerFigure', () => {
     expect(place('GPU utilization', 240, 240)).toEqual({ px: 28, under: false })
     expect(place('GPU utilization', 205, 180)).toEqual({ px: 36, under: true })
     // A low panel has less height to give.
-    expect(place('GPU utilization', 205, 90)).toEqual({ px: 20, under: false })
+    expect(place('GPU utilization', 205, 90)).toEqual({ px: 24, under: false })
     expect(place('Speculative decoding', 205, 90)).toEqual({ px: 20, under: true })
   })
 
@@ -256,6 +261,32 @@ describe('headerFigure', () => {
     const box = { width: 205, height: 90 }
     expect(headerFigure('GPU utilization', load, box).under).toBe(false)
     expect(headerFigure('GPU utilization', judged, box).under).toBe(true)
+  })
+
+  it('leaves the words of a limit and what the value is out of whole', () => {
+    const box = { width: 205, height: 180 }
+    expect(headerFigure('GPU', load, box).under).toBe(false)
+    const watts = { ...load, unit: 'watts' as const, max: 600, limits: { warning: 480, critical: 570 } }
+    expect(headerFigure('GPU', watts, box).under).toBe(true)
+    expect(headerFigure('GPU', { ...load, detail: '95.6 GB / 95.6 GB' }, box).under).toBe(true)
+  })
+
+  it('leaves the controls of the panel their room', () => {
+    const box = { width: 300, height: 240 }
+    expect(headerFigure('Latency', load, box, 0).under).toBe(false)
+    expect(headerFigure('Latency', load, box, 140).under).toBe(true)
+    // A small panel has none.
+    expect(headerFigure('Latency', load, { width: 300, height: 110 }, 140).under).toBe(false)
+  })
+
+  it('shrinks into a narrow panel, and at last leaves out a unit that cannot change', () => {
+    const at = (unit: SeriesReading['unit']) =>
+      headerFigure('Load', makeReading({ unit, max: null }), { width: 100, height: 180 })
+    expect(at('mhz').px).toBeLessThan(28)
+    expect(at('mhz').unitless).toBeUndefined()
+    expect(at('tokens-per-sec').unitless).toBe(true)
+    // 999.9 of what it does not say would be wrong by a thousand.
+    expect(at('bytes-per-sec').unitless).toBeUndefined()
   })
 })
 
@@ -289,17 +320,61 @@ describe('cellGrid', () => {
   })
 })
 
-describe('levelGrid', () => {
+describe('levelsLayout', () => {
+  const goodput = (count: number, now: SeriesReading['now'] = { state: 'value', value: 50 }) =>
+    Array.from({ length: count }, (_, i) =>
+      makeReading({ id: `${i}`, label: 'TTFT ≤ 500 ms', unit: 'percent-tenths', max: 100, now }),
+    )
+  const layout = (count: number, width: number, height: number, now?: SeriesReading['now']) => {
+    const size = { width, height }
+    return levelsLayout(goodput(count, now), size, size)
+  }
+
   it('stacks levels in one column while the height holds them', () => {
-    expect(levelGrid(5, { width: 600, height: 120 })).toEqual({ columns: 1, rows: 5, narrow: false })
-    expect(levelGrid(5, { width: 600, height: 70 })).toEqual({ columns: 2, rows: 3, narrow: false })
+    expect(layout(5, 600, 120)).toMatchObject({ columns: 1, rows: 5, narrow: false })
+    expect(layout(5, 600, 70)).toMatchObject({ columns: 2, rows: 3, narrow: false })
   })
 
-  it('puts the scale under the name in a narrow box', () => {
-    expect(levelGrid(2, { width: 130, height: 90 })).toEqual({ columns: 1, rows: 2, narrow: true })
+  it('puts the scale under the name in a narrow box, with air to the next level', () => {
+    expect(layout(4, 182, 209)).toMatchObject({ columns: 1, rows: 4, narrow: true })
+    expect(layout(5, 182, 209)).toBeNull()
   })
 
-  it('has none where neither way holds them', () => {
-    expect(levelGrid(5, { width: 300, height: 60 })).toBeNull()
+  it('puts a short scale under its name where there is height for it', () => {
+    const two = ['TAR', 'TAR live'].map((label) => makeReading({ id: label, label, max: 100 }))
+    const at = (height: number) => levelsLayout(two, { width: 215, height }, { width: 239, height })
+    expect(at(130)).toMatchObject({ rows: 2, narrow: true, scale: 215 })
+    expect(at(60)).toMatchObject({ rows: 2, narrow: false })
+  })
+
+  it('has none where a word would be cut', () => {
+    expect(layout(5, 300, 60)).toBeNull()
+    expect(layout(2, 130, 90)).toBeNull()
+  })
+
+  it('gives the words of a level that is not reported the room of its scale', () => {
+    const [first, ...others] = goodput(5)
+    const box = { width: 288, height: 300 }
+    const some = [first, ...others.map((one) => ({ ...one, now: { state: 'not-reported' } as const }))]
+    expect(levelsLayout(some, box, box)?.scale).toBe(levelsLayout([first], box, box)?.scale)
+  })
+})
+
+describe('several figures in a header', () => {
+  const series = ['Live', 'Avg', 'Per request'].map((label) =>
+    makeReading({ id: label, label, unit: 'tokens-per-sec', max: null }),
+  )
+
+  it('each keep the room of their name, however short the value under it', () => {
+    const widths = eachWidths(series, 6)
+    expect(widths[2]).toBeGreaterThan(widths[0])
+  })
+
+  it('each keep one room, with a value, a longer one or none yet', () => {
+    const at = (now: SeriesReading['now']) =>
+      eachWidths(series.map((one) => ({ ...one, now })), 10)
+    const usual = at({ state: 'value', value: 9.9 })
+    expect(at({ state: 'value', value: 98_520 })).toEqual(usual)
+    expect(at({ state: 'pending' })).toEqual(usual)
   })
 })

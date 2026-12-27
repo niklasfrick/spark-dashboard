@@ -39,9 +39,16 @@ export function Value({
   inherit = false,
 }: ValueProps) {
   const lost = useConnectionLost()
-  if (reading.now.state === 'not-reported') return <NotReported inherit={inherit} />
-
   const { value, unit } = readingText(reading)
+  if (reading.now.state !== 'value') {
+    return (
+      // As high as the value would be, so that nothing moves when there is one.
+      <span className="flex items-center" style={{ height: size }}>
+        <Words inherit={inherit}>{value}</Words>
+      </span>
+    )
+  }
+
   // B612 sits high in its line box. This centres the figure on its plate.
   const shift = { position: 'relative', top: stacked ? 0 : size * 0.065 } as const
   return (
@@ -86,13 +93,23 @@ export function Value({
   )
 }
 
-/** What a source never gives: words, never a dash or a zero (ADR-0004). */
-export function NotReported({ inherit = false }: { inherit?: boolean }) {
+export function NotReported() {
+  return <Words>{NOT_REPORTED}</Words>
+}
+
+/** What stands in place of a value: words, never a dash or a zero (ADR-0004).
+ *  One line of them: the "now" of "no reading now" wraps out of sight where the
+ *  room is that of a short value. */
+export function Words({ inherit = false, children }: { inherit?: boolean; children: string }) {
   return (
     <span
-      className={cn('block truncate text-xs first-letter:uppercase', !inherit && 'text-ink-2')}
+      className={cn(
+        'block h-4 overflow-hidden text-xs first-letter:uppercase',
+        children === NOT_REPORTED ? 'whitespace-nowrap' : 'whitespace-normal',
+        !inherit && 'text-ink-2',
+      )}
     >
-      {NOT_REPORTED}
+      {children}
     </span>
   )
 }

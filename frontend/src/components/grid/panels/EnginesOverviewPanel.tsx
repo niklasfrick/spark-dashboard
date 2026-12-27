@@ -1,22 +1,25 @@
 import { TrendPlot } from '@/components/charts/TrendPlot'
-import { useLatestSnapshot } from '@/hooks/useMetricsStore'
-import type { SeriesReading } from '@/lib/dashboard/readings'
+import { useLatestSnapshot, useMetricsStore } from '@/hooks/useMetricsStore'
+import { hasServed, type SeriesReading } from '@/lib/dashboard/readings'
 import { aggregateEngines } from '@/lib/engineAggregate'
-import { contributesGroup } from '@/lib/engineMetrics'
-import { engineDescription, engineModelLabel, formatReading } from '@/lib/format'
+import { contributesGroup, reportedMetricGroups, reportsMetrics } from '@/lib/engineMetrics'
+import { NOT_REPORTED, engineDescription, engineModelLabel, formatReading, noReading } from '@/lib/format'
 import { engineKey } from '@/lib/identity'
 import { ALL_ENGINES_KEY, engineSeries } from '@/lib/metricsHistoryStore'
 import { engineProviderLogo } from '@/lib/providerLogo'
 import type { EngineSnapshot, MetricGroup } from '@/types/metrics'
-import { NotReported } from '../forms/Value'
+import { longestText } from '../forms/figure'
+import { Words } from '../forms/Value'
 import { usePanelHeader, usePanelSize } from '../panelFrame'
 import { ProviderMark } from './engineIdentity'
-import { NARROW_PX, TABLE_HEAD_PX, TABLE_ROW_PX, bodyBox, panelDensity } from './mode'
+import { TABLE_HEAD_PX, TABLE_ROW_PX, bodyBox, panelDensity } from './mode'
 import { NoEngineNotice, WaitingNotice } from './PanelNotice'
 import { PanelTable, type Column } from './PanelTable'
 import type { PanelContentProps } from '../panelRegistry'
 
-type Figures = Record<(typeof FIGURES)[number]['field'], number | null>
+/** A figure, null for one that is still to come, undefined for one that is not
+ *  reported. */
+type Figures = Record<(typeof FIGURES)[number]['field'], number | null | undefined>
 
 /** What is said of each engine, and from which panel width. */
 const FIGURES = [
@@ -44,12 +47,16 @@ const FIGURES = [
 interface Row {
   engine: EngineSnapshot | null
   figures: Figures
+  /** It has answered requests. */
+  served: boolean
 }
 
 /** Below this the chart would be a strip, and the rows need the room more. */
 const CHART_MIN_PX = 110
 /** The line that says what the chart is of, and the space over it. */
 const CAPTION_PX = 26
+/** Below this panel width a row has no room for a model's name beside a value. */
+const BESIDE_FROM_PX = 240
 /** Below this panel width a row has no room for the endpoint beside the model. */
 const ENDPOINT_FROM_PX = 720
 
@@ -69,6 +76,7 @@ const ENDPOINT_FROM_PX = 720
  */
 export function EnginesOverviewPanel({ panel }: PanelContentProps) {
   const snapshot = useLatestSnapshot()
+  const store = useMetricsStore()
   const size = usePanelSize()
   const engines = snapshot?.engines ?? []
   const running = engines.filter(({ status }) => status.type === 'Running').length
@@ -77,16 +85,31 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
   if (!snapshot) return <WaitingNotice />
   if (engines.length === 0) return <NoEngineNotice />
 
-  const rows: Row[] = engines.map((engine) => ({ engine, figures: figuresOf(engine) }))
+  const rows: Row[] = engines.map((engine) => ({
+    engine,
+    figures: figuresOf([engine], (field) => engine.metrics?.[field]),
+    served: hasServed((total) => engine.metrics?.[total]),
+  }))
   // What they do between them, first, so it is in view however many there are.
-  const together = aggregateEngines(engines)
-  if (engines.length > 1) rows.unshift({ engine: null, figures: together })
+  const summed = aggregateEngines(engines)
+  const together = figuresOf(engines, (field) => summed[field])
+  if (engines.length > 1) {
+    rows.unshift({
+      engine: null,
+      figures: together,
+      served: hasServed((total) => summed[total]),
+    })
+  }
 
   const { width, height } = bodyBox(size, 'none')
-  const narrow = size.width > 0 && size.width < NARROW_PX
+  const narrow = size.width > 0 && size.width < BESIDE_FROM_PX
   const listed = TABLE_HEAD_PX + rows.length * TABLE_ROW_PX[panelDensity(size)]
   const room = height - listed - CAPTION_PX
-  const charted = height === 0 || (!narrow && room >= CHART_MIN_PX)
+  const decode = decodeOf(together)
+  // Its place is there before the first reading, or that would move the table.
+  const charted =
+    (height === 0 || (!narrow && room >= CHART_MIN_PX)) &&
+    (engines.some(reportsThroughput) || store.seriesVersion(decode.history!) > 0)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -96,7 +119,11 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
           columns={narrow ? NARROW_COLUMNS : COLUMNS}
           rows={rows}
           rowKey={({ engine }) => (engine ? engineKey(engine) : ALL_ENGINES_KEY)}
-          rowTitle={({ engine }) => (engine ? engineDescription(engine) : undefined)}
+          rowTitle={({ engine }) =>
+            engine
+              ? [engineModelLabel(engine), engineDescription(engine)].filter(Boolean).join(', ')
+              : undefined
+          }
           rowNote={narrow ? undefined : rowNote}
         />
       </div>
@@ -107,7 +134,7 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
           </p>
           <TrendPlot
             form="area"
-            readings={[decodeOf(together)]}
+            readings={[decode]}
             window={panel.window}
             size={{ width, height: Math.max(0, room) }}
             whole={null}
@@ -119,6 +146,10 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
   )
 }
 
+/** Whatever the engine is doing now. */
+const reportsThroughput = (engine: EngineSnapshot) =>
+  reportsMetrics(engine) && reportedMetricGroups(engine).has('Throughput')
+
 /** Decode throughput as the store summed it when each snapshot came in: only the
  *  engines reporting in that snapshot enter it, and a point once charted never
  *  changes when an engine later leaves or falls silent. */
@@ -127,13 +158,15 @@ function decodeOf({ tokens_per_sec }: Figures): SeriesReading {
     id: 'decode',
     label: 'Decode',
     unit: 'tokens-per-sec',
-    now: tokens_per_sec === null ? { state: 'pending' } : { state: 'value', value: tokens_per_sec },
+    now: tokens_per_sec == null ? { state: 'pending' } : { state: 'value', value: tokens_per_sec },
     max: null,
     history: engineSeries('tps', ALL_ENGINES_KEY),
     charted: true,
     limits: null,
     targets: [],
     detail: null,
+    awaited: true,
+    quiet: false,
     headline: false,
     part: false,
     slot: 0,
@@ -142,19 +175,23 @@ function decodeOf({ tokens_per_sec }: Figures): SeriesReading {
 
 const COLUMNS: Column<Row>[] = [
   { head: 'Engine', cell: ({ engine }) => <Name engine={engine} />, fill: true },
-  ...FIGURES.map(
-    ({ field, unit, ...column }): Column<Row> => ({
+  ...FIGURES.map(({ field, unit, ...column }): Column<Row> => {
+    // The head says any other unit.
+    const written = (text: { value: string; unit: string }) =>
+      unit === 'ms' ? `${text.value} ${text.unit}` : text.value
+    return {
       ...column,
       numeric: true,
-      cell: ({ engine, figures }) => {
+      longest: written(longestText({ unit, max: null, charted: true })),
+      awaited: true,
+      cell: ({ engine, figures, served }) => {
         const value = figures[field]
-        if (value === null) return <NotReported />
-        const reading = formatReading(value, unit)
-        const text = unit === 'ms' ? `${reading.value} ${reading.unit}` : reading.value
+        if (value == null) return <Words>{missing(value, served)}</Words>
+        const text = written(formatReading(value, unit))
         return engine ? text : <b>{text}</b>
       },
-    }),
-  ),
+    }
+  }),
 ]
 
 /** One column in a panel too narrow for two: a name cut to a letter names
@@ -171,13 +208,15 @@ const NARROW_COLUMNS: Column<Row>[] = [
           <p className="line-clamp-3 text-ink-2">
             {row.engine ? (engineModelLabel(row.engine) ?? engineDescription(row.engine)) : 'All'}
           </p>
-          {note ? (
-            <p>{note}</p>
-          ) : decode === null ? (
-            <NotReported />
-          ) : (
-            <b className="text-sm">{formatReading(decode, 'tokens-per-sec').value}</b>
-          )}
+          <div className="flex h-5 items-center">
+            {note ? (
+              <p>{note}</p>
+            ) : decode == null ? (
+              <Words>{missing(decode, row.served)}</Words>
+            ) : (
+              <b className="text-sm">{formatReading(decode, 'tokens-per-sec').value}</b>
+            )}
+          </div>
         </div>
       )
     },
@@ -201,20 +240,29 @@ function Name({ engine }: { engine: EngineSnapshot | null }) {
   )
 }
 
+const missing = (figure: null | undefined, served: boolean) =>
+  figure === null ? noReading(served) : NOT_REPORTED
+
 /** Says once that an engine has no figures to show, and why when it is not
  *  running. */
-function rowNote({ engine, figures }: Row): string | null {
+function rowNote({ engine, figures, served }: Row): string | null {
   if (engine && engine.status.type !== 'Running') return engine.status.type
-  return Object.values(figures).every((value) => value === null) ? 'Not reported' : null
+  const values = Object.values(figures)
+  if (values.some((value) => typeof value === 'number')) return null
+  if (!values.includes(null)) return 'Not reported'
+  return served ? 'No reading now' : 'No reading yet'
 }
 
 /** An engine that refuses the dashboard still carries its last good readings,
  *  which are not what it is doing now. */
-function figuresOf(engine: EngineSnapshot): Figures {
+function figuresOf(
+  engines: readonly EngineSnapshot[],
+  read: (field: keyof Figures) => number | null | undefined,
+): Figures {
   return Object.fromEntries(
     FIGURES.map(({ field, group }) => [
       field,
-      contributesGroup(engine, group) ? (engine.metrics?.[field] ?? null) : null,
+      engines.some((engine) => contributesGroup(engine, group)) ? (read(field) ?? null) : undefined,
     ]),
   ) as Figures
 }

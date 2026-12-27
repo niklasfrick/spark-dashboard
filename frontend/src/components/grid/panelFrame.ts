@@ -10,7 +10,7 @@ import type { HeaderFigures } from './panels/mode'
 export interface PanelHeader {
   /** What the numbers are read from: the GPU, the disk, the model. */
   source: string | null
-  /** The source in full, for a header too narrow to hold it. */
+  /** The source with what it leaves out, for the hover. */
   sourceTitle?: string
   /** What else the source line says: "215 W peak", "of 8 slots". */
   detail?: string | null
@@ -42,6 +42,9 @@ export interface PanelHeader {
   crowd?: number | null
   /** Controls belonging to this panel: the latency statistic, the objectives. */
   actions?: ReactNode
+  /** Their width, in px: the value beside them is laid out for what they
+   *  leave. */
+  actionsWidth?: number
 }
 
 /**

@@ -12,6 +12,7 @@ import { PanelHeader } from '@/components/grid/PanelHeader'
 import type { PanelHeader as Header } from '@/components/grid/panelFrame'
 import {
   FRAME,
+  PLATE_PX,
   bodyBox,
   controlsWidth,
   headerFigure,
@@ -116,11 +117,74 @@ describe('a default title', () => {
           const row = heading.parentElement!.parentElement!
           const what = `${title}, ${reading.unit}${editing ? ', edited' : ''}`
           expect(heading.scrollWidth, what).toBeLessThanOrEqual(heading.clientWidth)
-          expect(row.scrollWidth, what).toBeLessThanOrEqual(row.clientWidth)
+          // The plate of a state reaches into the padding, not the value.
+          expect(row.scrollWidth, what).toBeLessThanOrEqual(row.clientWidth + PLATE_PX / 2)
           unmount()
         }
       }
     }
+  })
+})
+
+describe('the one value of a header', () => {
+  // Under its title, and beside it.
+  it.each([
+    [150, 86],
+    [310, 178],
+  ])('ends at the right edge of %i x %i, and stays there on a plate', (width, height) => {
+    const size = { width, height }
+    const reading = makeReading({
+      unit: 'percent',
+      max: 100,
+      now: { state: 'value', value: 97 },
+      limits: { warning: 80, critical: 95 },
+    })
+    const right = (excursions: Header['excursions']) => {
+      const { container, unmount } = render(
+        <div style={{ width, padding: `0 ${FRAME[panelDensity(size)].padX}px` }}>
+          <PanelHeader
+            title="CPU"
+            header={{ source: 'GPU 0', figures: 'one', readings: [reading], excursions }}
+            size={size}
+          />
+        </div>,
+      )
+      const unit = container.querySelector('b')!.nextElementSibling!
+      const gap = container.firstElementChild!.getBoundingClientRect().right - unit.getBoundingClientRect().right
+      unmount()
+      return Math.round(gap)
+    }
+    const { padX } = FRAME[panelDensity(size)]
+    expect(right([])).toBe(padX)
+    expect(right([{ reading, state: { level: 'warning', since: null } }])).toBe(padX)
+  })
+})
+
+describe('a source beside several values', () => {
+  // The width of 6 columns at 1280.
+  const size = { width: 630, height: 272 }
+  const source = 'All models, 2 of 2 serving, 1 of 2 reporting'
+
+  it.each(['value', 'pending'] as const)('is whole while the first is a %s', (state) => {
+    const rate = (label: string, now: SeriesReading['now']) =>
+      makeReading({ id: label, label, unit: 'tokens-per-sec', max: null, awaited: true, now })
+    const usual = { state: 'value', value: 155.3 } as const
+    const live = state === 'value' ? usual : { state, served: true }
+    const { getByText } = render(
+      <div style={{ width: size.width, padding: `0 ${FRAME[panelDensity(size)].padX}px` }}>
+        <PanelHeader
+          title="Decode throughput"
+          header={{
+            source,
+            figures: 'each',
+            readings: [rate('Live', live), rate('Avg', usual), rate('Per request', usual)],
+          }}
+          size={size}
+        />
+      </div>,
+    )
+    const line = getByText(source).parentElement!.parentElement!
+    expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
   })
 })
 

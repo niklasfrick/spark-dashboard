@@ -1,6 +1,6 @@
 import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
-import { NARROW_LEVEL_FIGURE_PX, NARROW_PX, levelGrid, panelDensity } from '../panels/mode'
+import { LEVELS_GUTTER_PX, LEVEL_GAP_PX, NARROW_PX, levelsLayout, panelDensity } from '../panels/mode'
 import { Value } from './Value'
 import {
   FIGURE_MIN_PX,
@@ -8,7 +8,6 @@ import {
   inRange,
   levelOf,
   limitMarks,
-  reservedWidth,
   scaleLabel,
   scaleNumber,
   shareOfScale,
@@ -55,72 +54,68 @@ export function LevelForm(props: ValueFormProps) {
   )
 }
 
+/** Under the scale of a narrow level, before the next name. */
+const NARROW_AIR_PX = 10
+/** Its name and value, over its scale. */
+const NARROW_WORDS_PX = 18
+
 /** One row per reading: name, scale, value. In a narrow box the scale goes
- *  below the other two. */
+ *  below the other two. A reading that never has a value has no scale. */
 function Levels({ readings, size, panel, outside }: ValueFormProps) {
-  const grid = levelGrid(readings.length, size) ?? { columns: 1, rows: readings.length, narrow: true }
-  const gutter = 16
-  const width = Math.floor((size.width - gutter * (grid.columns - 1)) / grid.columns)
-  const height = Math.floor(size.height / grid.rows)
+  // Only a box nobody measured holds none of the layouts.
+  const layout =
+    levelsLayout(readings, size, panel) ??
+    levelsLayout(readings, { width: 320, height: 48 * readings.length }, panel)
+  if (!layout) return null
+  const { rows, narrow, width, height, figure, names, values, scale } = layout
   const large = panelDensity(panel) === 'large'
   // Rows this far apart have room for the numbers that explain them.
-  const numbered = !grid.narrow && height >= NUMBERED_ROW_PX
-  const figure = height >= 40 && large ? 28 : height >= 28 && !grid.narrow ? 20 : NARROW_LEVEL_FIGURE_PX
-
-  const names = Math.ceil(
-    Math.min(width * 0.4, Math.max(...readings.map(({ label }) => label.length * 7.4))),
-  )
-  // The plate of a state has a margin of its own.
-  const values = Math.max(...readings.map((reading) => reservedWidth(reading, figure))) + 14
-  const scale = grid.narrow ? width : width - names - values - 2 * 10
+  const numbered = !narrow && height >= NUMBERED_ROW_PX
+  const bar = narrow
+    ? height - NARROW_WORDS_PX - NARROW_AIR_PX
+    : Math.min(numbered ? 64 : large ? 40 : 34, height)
 
   return (
     <ul
       className="grid h-full grid-flow-col"
       style={{
-        gridTemplateRows: `repeat(${grid.rows}, ${height}px)`,
+        gridTemplateRows: `repeat(${rows}, ${height}px)`,
         gridAutoColumns: width,
-        columnGap: gutter,
+        columnGap: LEVELS_GUTTER_PX,
         alignContent: 'space-around',
       }}
     >
       {readings.map((reading) => {
         const level = levelOf(outside, reading)
-        const name = (
-          <span className="truncate text-xs text-ink-2" title={reading.label}>
-            {reading.label}
-          </span>
-        )
+        const words = reading.now.state === 'not-reported'
+        const name = <span className="text-xs whitespace-nowrap text-ink-2">{reading.label}</span>
         const value = (
           <div className="flex justify-end">
             <Value reading={reading} size={figure} level={level} />
           </div>
         )
-        const bar = (
-          <Scale
-            reading={reading}
-            level={level}
-            width={scale}
-            height={grid.narrow ? height - 20 : Math.min(numbered ? 64 : large ? 40 : 34, height)}
-            bare={!numbered}
-          />
+        const drawn = !words && (
+          <Scale reading={reading} level={level} width={scale} height={bar} bare={!numbered} />
         )
-        return grid.narrow ? (
+        return narrow || words ? (
           <li key={reading.id} className="flex min-w-0 flex-col justify-center">
-            <div className="flex items-center justify-between gap-2" style={{ height: 18 }}>
+            <div
+              className="flex items-center justify-between"
+              style={{ height: NARROW_WORDS_PX, gap: LEVEL_GAP_PX }}
+            >
               {name}
               {value}
             </div>
-            {bar}
+            {drawn}
           </li>
         ) : (
           <li
             key={reading.id}
-            className="grid min-w-0 items-center gap-2.5"
-            style={{ gridTemplateColumns: `${names}px ${scale}px ${values}px` }}
+            className="grid min-w-0 items-center"
+            style={{ gridTemplateColumns: `${names}px ${scale}px ${values}px`, gap: LEVEL_GAP_PX }}
           >
             {name}
-            {bar}
+            {drawn}
             {value}
           </li>
         )
@@ -205,15 +200,18 @@ function Scale({
   )
 }
 
-/** Zero, the limits and the top. A name that does not fit goes first, then a
- *  number too close to the one before it. */
+/** Zero, the limits and the top, or the half where there are no limits and room
+ *  for it. A name that does not fit goes first, then a number too close to the
+ *  one before it. */
 function ScaleNumbers({ reading, width, y }: { reading: SeriesReading; width: number; y: number }) {
   const max = reading.max ?? 0
   const named = width >= NAMES_FROM_PX
   const limits = limitMarks(reading)
+  const wideOf = (value: number) => textWidth(scaleNumber(value, reading))
+  const halved = wideOf(max / 2) / 2 + 8 + wideOf(max) <= width / 2
   const numbers: { value: number; name?: string }[] = [
     { value: 0 },
-    ...(limits.length > 0 ? limits : [{ value: max / 2 }]),
+    ...(limits.length > 0 ? limits : halved ? [{ value: max / 2 }] : []),
     { value: max },
   ]
 

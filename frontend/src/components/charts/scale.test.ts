@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { niceTop, placeTicks, scaleOf, yOf } from './scale'
+import { textWidth } from './labels'
+import { labelsWidth, niceTop, placeTicks, scaleOf, yOf } from './scale'
 
 const MIB = 1024 ** 2
 
@@ -36,6 +37,13 @@ describe('scaleOf', () => {
     expect(labels(1195, { ...plain, unit: 'tokens-per-sec' })).toEqual(['0', '750', '1,500'])
   })
 
+  it('labels a zero alone while nothing has been higher', () => {
+    for (const unit of ['tokens-per-sec', 'count', 'ms', 'bytes-per-sec'] as const) {
+      expect(labels(0, { ...plain, unit }), unit).toEqual(['0'])
+    }
+    expect(labels(0, { unit: 'percent', max: 100, limits: null })).toEqual(['0', '50', '100'])
+  })
+
   it('ends at the full scale where there is one', () => {
     expect(scaleOf(37, { unit: 'percent', max: 100, limits: null }).top).toBe(100)
   })
@@ -66,17 +74,18 @@ describe('scaleOf', () => {
     expect(labels(438, { ...plain, unit: 'ms' })).toEqual(['0', '250', '500'])
   })
 
-  it('names the unit at every limit while the value is written in another', () => {
-    const GIB = 1024 ** 3
-    const pool = {
-      unit: 'bytes',
-      max: 128 * GIB,
-      limits: { warning: 102.4 * GIB, critical: 121.6 * GIB },
-    } as const
-    const at = (value: number) => [{ state: 'value', value } as const]
-    expect(labels(0, pool, at(900 * MIB))).toEqual(['0', '102 GB', '122 GB'])
-    expect(labels(0, pool, at(61 * GIB))).toEqual(['0', '102', '122'])
-    expect(labels(0, { ...pool, limits: null }, at(900 * MIB))).toEqual(['0', '64', '128 GB'])
+  it('writes no label longer than the room that is kept for them', () => {
+    const most = { 'tokens-per-sec': 1e6, count: 1e6, ms: 3.6e6, 'bytes-per-sec': 5e11 }
+    for (const unit of ['tokens-per-sec', 'count', 'ms', 'bytes-per-sec'] as const) {
+      const traits = { ...plain, unit }
+      const room = labelsWidth(traits, { named: false })
+      // From the least rate that is not written as 0.0.
+      for (let peak = 0.05; peak < most[unit]; peak *= 1.07) {
+        for (const label of labels(peak, traits)) {
+          expect(textWidth(label), `${unit} ${label}`).toBeLessThanOrEqual(room)
+        }
+      }
+    }
   })
 
   it('leaves the unit out where the full scale fixes it', () => {
@@ -97,16 +106,25 @@ describe('placing a scale’s labels', () => {
     max: 100,
     limits: { warning: 80, critical: 95 },
   })
-  const placed = (height: number) =>
-    placeTicks(ticks, yOf(top, height), height).map(({ value }) => value)
+  const at = (height: number) => placeTicks(ticks, yOf(top, height), height)
+  const placed = (height: number) => at(height).map(({ value }) => value)
 
   it('keeps them all where there is room', () => {
     expect(placed(200)).toEqual([0, 80, 95])
   })
 
+  it('moves two limits that would meet apart', () => {
+    expect(placed(80)).toEqual([0, 80, 95])
+    const [, warning, critical] = at(80)
+    expect(warning.y - critical.y).toBe(14)
+    expect(critical.y).toBeGreaterThanOrEqual(9)
+  })
+
   it('drops the upper of two that would meet', () => {
-    expect(placed(80)).toEqual([0, 80])
+    expect(placed(30)).toEqual([0, 80])
     expect(placed(12)).toEqual([0])
+    const halves = scaleOf(80, { unit: 'percent', max: 100, limits: null })
+    expect(placeTicks(halves.ticks, yOf(100, 30), 30).map(({ value }) => value)).toEqual([0, 100])
   })
 })
 

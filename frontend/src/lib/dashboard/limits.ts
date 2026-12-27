@@ -3,7 +3,7 @@
  * behind every saturated colour on the page.
  */
 
-import { formatReading } from '@/lib/format'
+import { formatNumber, formatReading } from '@/lib/format'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
 import { longestStep } from '@/lib/samples'
 import type { SeriesReading } from './readings'
@@ -100,7 +100,7 @@ export function excursionSentence({ reading, state }: Excursion, named: boolean)
   const critical = state.level === 'critical'
   // A count has no limit worth naming: that there are any is the news.
   if (unit === 'count' && now.state === 'value') {
-    const count = `${now.value} ${label.toLowerCase()}`
+    const count = `${formatNumber(now.value)} ${label.toLowerCase()}`
     return critical ? `Critical, ${count}` : count
   }
   const where = `above ${formatLimit(limits![state.level], unit)}`

@@ -1,12 +1,11 @@
 import { useId } from 'react'
 import type { TrendForm } from '@/lib/dashboard/forms'
-import { textWidth } from './labels'
 import { namesLimits, plotLayout } from './layout'
 import { highest } from './line'
 import { ClockMarks } from './marks'
 import { acrossOf } from './paths'
 import { readSeries } from './readout'
-import { scaleOf, tickLabel } from './scale'
+import { labelsWidth, scaleOf } from './scale'
 import { SeriesPlot, type Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
 
@@ -21,12 +20,9 @@ export function SinglePlot({
   const clip = useId()
   const { reading, data } = plotted
   const { domain } = span
-  const scale = scaleOf(highest(data, domain[0])?.value ?? 0, reading, [reading.now])
+  const scale = scaleOf(highest(data, domain[0])?.value ?? 0, reading)
   const named = namesLimits(size)
-  const { plot, numbers, clock } = plotLayout(
-    size,
-    Math.max(...scale.ticks.map((tick) => textWidth(tickLabel(tick, named)))),
-  )
+  const { plot, numbers, clock } = plotLayout(size, labelsWidth(reading, { named }))
   const across = acrossOf(domain, plot.right - plot.left)
   return (
     <TimePlot
