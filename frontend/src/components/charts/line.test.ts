@@ -6,6 +6,7 @@ import {
   honestLine,
   pileUp,
   roundingStep,
+  settlingTime,
   sliceLength,
   splitAtGaps,
   undoRounding,
@@ -167,5 +168,39 @@ describe('the stretches beyond a limit', () => {
   it('are all ended ones while no excursion is running', () => {
     const stretches = beyond(run(60, 80, 60), 70)
     expect(cutAt(stretches, null)).toEqual({ before: stretches, after: [] })
+  })
+})
+
+describe('how long a line takes to settle', () => {
+  it.each([
+    ['two pixels are three seconds', 2 / 3000, 500],
+    ['two pixels are one second', 2 / 1000, 500],
+    ['each reading has a slice of its own', 2 / 400, 500],
+    ['a slice has one reading or two', 2 / 1500, 1000],
+    ['a slice has two readings or three', 2 / 2500, 1000],
+  ])('never changes a line older than that, where %s', (_, pxPerMs, interval) => {
+    const readings = noise(200).map((value, i) => ({ timestamp: T + i * interval, value: value + 0.5 }))
+    const length = sliceLength(pxPerMs)
+    const pathUntil = (count: number, end: number) => {
+      const [run] = honestLine(readings.slice(0, count), 0, length)
+      // Up to the first point past the end, which the line in view leads to.
+      return run.slice(0, run.findIndex(({ t }) => t >= end) + 1)
+    }
+    for (let count = 40; count < 199; count++) {
+      const drawn = readings.slice(0, count)
+      // The axis is one interval behind the newest reading, until the next.
+      const end = drawn[count - 1].timestamp - settlingTime(pxPerMs, drawn)
+      const seen = pathUntil(count, end)
+      expect(seen.length).toBeGreaterThan(5)
+      expect(pathUntil(199, end)).toEqual(seen)
+    }
+  })
+
+  it('is the same however the readings are a millisecond early or late', () => {
+    const every = (interval: number) => noise(50).map((value, i) => ({ timestamp: T + i * interval, value }))
+    for (const pxPerMs of [2 / 900, 2 / 1500, 2 / 2000]) {
+      const [least, most] = [999, 1001].map((interval) => settlingTime(pxPerMs, every(interval)))
+      expect(Math.abs(least - most)).toBeLessThan(10)
+    }
   })
 })

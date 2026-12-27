@@ -64,7 +64,7 @@ function Cell({
   return (
     <li
       title={`${reading.label}: ${value} ${unit}`}
-      className="flex min-w-0 flex-col items-center justify-center overflow-hidden text-xs tabular-nums"
+      className="flex min-w-0 flex-col items-center justify-center overflow-hidden text-xs tabular-nums transition-[background-color] duration-200 ease-out motion-reduce:transition-none"
       style={{ background: `var(--heat-${step})`, color: `var(--on-heat-${step})` }}
     >
       <span className={named ? 'whitespace-nowrap' : 'sr-only'}>{reading.label}</span>

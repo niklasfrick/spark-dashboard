@@ -294,8 +294,11 @@ describe('a draft that is not saved', () => {
     expect(configurationWrites(fetchMock)).toEqual([])
   })
 
-  it('goes without a question where the own colors are the stored ones', async () => {
-    const own = { preset: DEFAULT_PRESET, accent: GREEN } as const
+  it.each([
+    ['the own colors are', {}],
+    ['the own colors and that of a single series are', { series: { 'network-io.rx': 6 } }],
+  ] as const)('goes without a question where %s the stored ones', async (_, series) => {
+    const own = { preset: DEFAULT_PRESET, accent: GREEN, ...series } as const
     await openPage({ document: stored(own) })
     await userEvent.click(colorsButton())
     await userEvent.click(tile(PRESETS[OTHER].name))

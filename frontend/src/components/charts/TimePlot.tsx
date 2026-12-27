@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { ElementSize } from '@/hooks/useElementSize'
 import { useLiveMotion } from '@/hooks/useLiveMotion'
+import { AxisEndContext } from './frame'
 import type { PlotBox } from './layout'
 import { releaseReadingLine } from './readingLine'
 import { ReadingHandle, ReadingMarks, type Reader } from './ReadingMarks'
@@ -24,20 +25,18 @@ export function TimePlot({
   span,
   plot,
   readers,
-  crisp = false,
   style,
   children,
 }: PlotProps & {
   plot: PlotBox
   readers: readonly Reader[]
-  crisp?: boolean
   /** The colors of what is drawn: `paintStyle` or `heatStyle`. */
   style?: CSSProperties
   children: ReactNode
 }) {
   const chart = useId()
   const svg = useRef<SVGSVGElement>(null)
-  const axis = useTimeAxis(svg, span, plot, crisp)
+  const axis = useTimeAxis(svg, span, plot)
   // While the page is edited a drag moves panels, not the line.
   const live = useLiveMotion()
   const reading = { chart, axis, plot, domain: span.domain, readers }
@@ -55,7 +54,7 @@ export function TimePlot({
         className="absolute inset-0 overflow-visible"
         style={style}
       >
-        {children}
+        <AxisEndContext value={axis.end}>{children}</AxisEndContext>
         <ReadingMarks {...reading} />
       </svg>
       {live && <ReadingHandle {...reading} label={label} />}

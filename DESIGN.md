@@ -248,7 +248,7 @@ A choice is stored as it was picked. What is drawn has at least 3:1 on every plo
 
 **Source:** npm package `@fontsource/nunito-sans`, version 6.0.1, the latest stable on npm on 2026-12-27. Licence: SIL Open Font License 1.1. Ship the latin files of 400 and 700 with the app, 29 kB together, plus the licence file. The `extra` files of both weights hold signs such as ≤, under 5 kB each, and a browser fetches one only for a page that shows such a sign. Load no font from another host. Use only 400 and 700. Do not use italics.
 
-**Loading:** the page preloads latin 400, latin 700 and extra 400, and the app draws nothing before they are here. All room for text is measured in this face, and a fallback has other widths.
+**Loading:** the page preloads latin 400, latin 700 and extra 400, and the app waits for them for at most 300 ms before it draws anything. All room for text is measured in this face, and a fallback has other widths. A file that stalls must not keep the values off the page, so the fallback stands in for it, and every panel is laid out anew once the file is here.
 
 **Kerning is off,** on the page and where text is measured. The face pulls the letter after a slash under it, and every rate has one: `tok/s`, `KB/s`.
 
@@ -428,7 +428,18 @@ The page is the preview. Every pick shows on it at once, so nothing that picks c
 
 ### Motion
 
-Motion only shows a change. Ground and border colors change over 150 ms, a state plate over 200 ms. Menus and popovers open in 150 ms. A panel that moves in edit mode takes 200 ms. All use ease-out. Values never count up, lines never animate in, and nothing moves on page load. With `prefers-reduced-motion`, there are no transitions.
+Motion only shows a change, and a chart never jumps.
+
+- **Time** scrolls evenly in every frame, or 25 times a second where that is at most an eighth of a pixel, for lines, columns, heatmap cells, clock marks, the peak note and the reading line alike. All charts of a page move by one clock. It runs a little behind the newest sample, so what is new comes in at the right edge as it stays. A line with several readings to a point ends up to 5 px of time earlier still, until its last point is final.
+- **What stands at the end of a line** stays on it in every frame: its pointer, its name, and the top of the column that still fills. Each takes its place from the points of the line and from the clock that scrolls it, never from a time of its own.
+- **The pointer and the fill of a gauge or a level, and the names on parts,** travel at one speed until the next sample is due, so they do not rest while the value keeps changing. The mark arrives about one sample after its figure, which already shows the new value, and so does the alarm. At one sample a second that reads as a needle that follows. From 2 s on it would look wrong, so no mark travels longer than that.
+- **Another scale** takes a plot 500 ms at one speed.
+- **A mark turns round where it is,** and never goes past its value. When a sample is late it waits at the last one, and it does not jump for one that is early.
+- **The browser moves the marks.** It is told the way once a sample, and no script runs in between. A change to the shape of a mark would have it painted in every frame, so marks are only shifted, turned and scaled.
+- **At once:** numbers, the color of a state, and the place of anything in a box of a new size. Values never count up, because the numbers between were never measured.
+- **Colors and controls:** ground and border colors change over 150 ms, a state plate and the ground of a cell over 200 ms. A cell's text takes its color at once, or it would fade through that ground. Menus and popovers open in 150 ms. A panel that moves in edit mode takes 200 ms. All use ease-out.
+
+Lines never animate in, and nothing moves on page load. While a page is edited its charts hold still. With `prefers-reduced-motion`, a chart moves on once a sample, marks are in their new place with it, and there are no transitions.
 
 ### Accessibility
 

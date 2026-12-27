@@ -2,15 +2,16 @@ import { useId } from 'react'
 import { usePaint } from '@/hooks/usePaint'
 import { paintStyle } from '@/lib/color/resolve'
 import type { TrendForm } from '@/lib/dashboard/forms'
-import { placeNames, textWidth } from './labels'
+import { namesBeside, textWidth } from './labels'
 import { overlayLayout } from './layout'
 import { highest, honestLine, roundingStep, sliceLength } from './line'
 import { ClockMarks, Ground, Line, LineName, OnTime, ScaleNumbers } from './marks'
 import { acrossOf, betweenPath } from './paths'
 import { readSeries } from './readout'
-import { labelsWidth, scaleOf, yOf } from './scale'
+import { labelsWidth, on, scaleOf, yOf } from './scale'
 import type { Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
+import { settledSpan } from './useTimeAxis'
 
 /** Up to three series of one unit over each other on one scale, each named at
  *  the end of its line. */
@@ -18,12 +19,11 @@ export function OverlayPlot({
   form,
   lines,
   size,
-  span,
+  span: asked,
   label,
 }: PlotProps & { form: TrendForm; lines: readonly Plotted[] }) {
   const clip = useId()
   const paintOf = usePaint()
-  const { domain } = span
   const [{ unit, max }] = lines.map(({ reading }) => reading)
   const traits = {
     unit,
@@ -31,7 +31,7 @@ export function OverlayPlot({
     limits: null,
   }
   const scale = scaleOf(
-    Math.max(...lines.map(({ data }) => highest(data, domain[0])?.value ?? 0)),
+    Math.max(...lines.map(({ data }) => highest(data, asked.domain[0])?.value ?? 0)),
     traits,
   )
   const { plot, numbers, clock } = overlayLayout(
@@ -39,6 +39,9 @@ export function OverlayPlot({
     labelsWidth(traits),
     Math.max(...lines.map(({ reading }) => textWidth(reading.label, true))),
   )
+  const read = lines.find(({ data }) => data.length > 0)?.data ?? []
+  const span = settledSpan(asked, plot, read)
+  const { domain } = span
   const across = acrossOf(domain, plot.right - plot.left)
   const y = yOf(scale.top, plot.height)
   const drawn = lines
@@ -47,12 +50,11 @@ export function OverlayPlot({
       first: i === 0,
       style: paintStyle(paintOf(reading.color)),
       label: reading.label,
-      end: data.at(-1)?.value,
       runs: honestLine(data, roundingStep(unit, data), sliceLength(across.pxPerMs)),
     }))
-    .filter((line) => line.end !== undefined)
-  const ends = drawn.map(({ end }) => y(end ?? 0))
-  const names = placeNames(ends, plot.height)
+    .filter(({ runs }) => runs.length > 0)
+  const tracks = drawn.map(({ runs }) => on(y, runs.flat()))
+  const asides = namesBeside(tracks, plot.height)
 
   return (
     <TimePlot
@@ -65,13 +67,13 @@ export function OverlayPlot({
         {
           top: 0,
           height: plot.height,
-          data: lines.find(({ data }) => data.length > 0)?.data ?? [],
+          data: read,
           read: readSeries(lines, scale.top, plot.height),
         },
       ]}
     >
       <Ground plot={plot} y={y} scale={scale} limits={null} half={numbers} />
-      <OnTime clip={clip} plot={plot}>
+      <OnTime clip={clip} plot={plot} scale={scale}>
         {form === 'area' && drawn[0]?.first && (
           // Under the first alone: washes over each other would read as a stack.
           <path
@@ -87,10 +89,15 @@ export function OverlayPlot({
       </OnTime>
       {numbers && (
         <>
-          <ScaleNumbers plot={plot} y={y} ticks={scale.ticks} side="left" />
+          <ScaleNumbers plot={plot} y={y} scale={scale} side="left" />
           {drawn.map(({ id, style, label }, i) => (
-            <g key={id} style={style}>
-              <LineName name={label} x={plot.right} end={ends[i]} y={names[i]} />
+            <g key={`${id} ${plot.height}`} style={style}>
+              <LineName
+                name={label}
+                x={plot.right}
+                line={tracks[i]}
+                aside={asides[i]}
+              />
             </g>
           ))}
         </>

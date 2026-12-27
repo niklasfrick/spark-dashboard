@@ -8,7 +8,7 @@
 
 import type { Unit } from '@/lib/dashboard/descriptions'
 import type { DataPoint } from '@/lib/metricsHistoryStore'
-import { longestStep } from '@/lib/samples'
+import { longestStep, sampleInterval } from '@/lib/samples'
 
 /** One point of a drawn line, and the lowest and highest reading it stands for. */
 export interface Vertex {
@@ -80,6 +80,21 @@ const SLICE_UNIT_MS = 500
 /** How much time one point of a line stands for. */
 export function sliceLength(pxPerMs: number): number {
   return Math.max(1, Math.ceil(SLICE_PX / pxPerMs / SLICE_UNIT_MS)) * SLICE_UNIT_MS
+}
+
+/**
+ * How far behind the newest reading a line of these is final. Its last slices
+ * are redrawn with what they still get, so an axis that ends this much earlier
+ * shows no line that changes: 5 px at most. With one reading a slice there is
+ * nothing to wait for.
+ */
+export function settlingTime(pxPerMs: number, data: readonly DataPoint[]): number {
+  const interval = sampleInterval(data) || SLICE_UNIT_MS
+  // Rounded, or a millisecond more or less between readings would move the axis.
+  const readings = Math.round((sliceLength(pxPerMs) / interval) * 10) / 10
+  if (!(readings > 1)) return 0
+  // From the mean of the last slice that is over to the newest reading, at most.
+  return interval * (Math.ceil(readings - 0.5) / 2 + Math.ceil(readings) - 0.5)
 }
 
 /**

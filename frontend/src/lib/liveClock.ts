@@ -134,6 +134,11 @@ export class LiveClock {
     return offset === null ? null : now - offset - this.intervalMs - this.marginAt(now)
   }
 
+  /** How long after a sample lands the next one is due at the latest. */
+  dueIn(): number {
+    return this.intervalMs + this.marginTarget
+  }
+
   /** One that stands where this one does now, and learns nothing more. */
   copy(): LiveClock {
     return Object.assign(new LiveClock(), this, {

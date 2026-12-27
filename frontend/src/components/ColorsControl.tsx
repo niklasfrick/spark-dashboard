@@ -121,7 +121,7 @@ export function ColorsDialog({
   )
   const dirty = !sameColors(colors, stored)
   const unsavedOwn =
-    dirty && custom !== null && !sameColors(custom, stored && { ...stored, series: undefined })
+    dirty && custom !== null && !sameColors({ ...custom, series: stored?.series }, stored)
   const leave = () => {
     if (unsavedOwn) setAsked(asked + 1)
     else onClose()

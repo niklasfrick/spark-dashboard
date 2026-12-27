@@ -1,4 +1,6 @@
 import { useLayoutEffect } from 'react'
+import { snap } from './frame'
+import { Glide } from './Glide'
 import type { PlotBox } from './layout'
 import { releaseReadingLine, setReadingLine, useReadingLine } from './readingLine'
 import { nearest, setTag, tagPieces, type ReadAt, type ReadValue } from './readout'
@@ -40,31 +42,32 @@ export function ReadingMarks({ chart, axis, plot, domain, readers }: ReadingProp
 
   const x = plot.left + ((line.at - domain[0]) / (domain[1] - domain[0])) * (plot.right - plot.left)
   return (
-    <g data-t={line.at}>
-      {readers.map(({ top, height, read }, row) => {
-        const values = read(line.at)
-        if (values.length === 0) return null
-        const own = line.chart === chart && line.row === row
-        return (
-          <g key={row} transform={`translate(0,${top})`}>
-            <path d={`M0.5 0V${height}`} className="stroke-ink" />
-            {values.map(
-              ({ y }, i) =>
-                y !== null && (
-                  <circle
-                    key={i}
-                    cx={0.5}
-                    cy={y}
-                    r={4}
-                    className="fill-ink stroke-plot"
-                    strokeWidth={2}
-                  />
-                ),
-            )}
-            <Tag values={values} at={own ? line.at : null} x={x} plot={{ ...plot, height }} />
-          </g>
-        )
-      })}
+    <g data-drift="">
+      <g data-t={line.at}>
+        {readers.map(({ top, height, read }, row) => {
+          const values = read(line.at)
+          if (values.length === 0) return null
+          const own = line.chart === chart && line.row === row
+          return (
+            <g key={row} transform={`translate(0,${top})`}>
+              <path d={`M0.5 0V${height}`} className="stroke-ink" />
+              {values.map(
+                ({ y }, i) =>
+                  y !== null && (
+                    <Glide
+                      key={`${line.at} ${i} ${height}`}
+                      to={[y]}
+                      place={(at) => `translate(0.5px,${snap(at)}px)`}
+                    >
+                      <circle r={4} className="fill-ink stroke-plot" strokeWidth={2} />
+                    </Glide>
+                  ),
+              )}
+              <Tag values={values} at={own ? line.at : null} x={x} plot={{ ...plot, height }} />
+            </g>
+          )
+        })}
+      </g>
     </g>
   )
 }
