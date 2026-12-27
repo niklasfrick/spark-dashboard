@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_PRESET } from '@/lib/color/presets'
 import { engineMetricReader } from '@/lib/engineMetrics'
 import { ALL_ENGINES_KEY } from '@/lib/metricsHistoryStore'
 import { DEFAULT_SLO } from '@/lib/slo'
 import { makeReading } from '@/test/readings'
 import type { EngineMetrics, GpuMetrics, MetricGroup, MetricsSnapshot } from '@/types/metrics'
+import type { DashboardColors, SeriesColors } from './colors'
 import {
   PANEL_DESCRIPTIONS,
   type DescribedPanelType,
@@ -80,10 +82,12 @@ function read(
   type: DescribedPanelType,
   subject: GpuSubject | MetricsSnapshot | EngineSubject,
   selection: readonly string[] = defaultSeries(type, undefined),
+  { colors, panelColors }: { colors?: DashboardColors; panelColors?: SeriesColors } = {},
 ): SeriesReading[] {
   return resolveReadings(
     { description: PANEL_DESCRIPTIONS[type], subject } as Described,
-    selection,
+    { type, series: [...selection], colors: panelColors },
+    colors,
   )
 }
 
@@ -173,7 +177,7 @@ describe('reading the host', () => {
       { id: 'core:0', label: 'Core 0', now: value(90), history: 'cpuCore:0' },
       { id: 'core:4', label: 'Core 4', now: value(5), history: 'cpuCore:4' },
     ])
-    expect(new Set(cores.map(({ max, unit, slot }) => `${max} ${unit} ${slot}`)).size).toBe(1)
+    expect(new Set(cores.map(({ max, unit, color }) => `${max} ${unit} ${color}`)).size).toBe(1)
   })
 })
 
@@ -372,12 +376,20 @@ describe('reading goodput', () => {
 describe('the series a panel shows', () => {
   const ids = (readings: SeriesReading[]) => readings.map((r) => r.id)
 
-  it('keeps each one’s colour slot when a neighbour is hidden', () => {
-    const slots = read('engine-latency', engine({}), ['queue', 'e2e']).map((r) => [r.id, r.slot])
-    expect(slots).toEqual([
-      ['queue', 1],
-      ['e2e', 4],
-    ])
+  it('gives each the color its operator chose, whichever neighbors are hidden', () => {
+    const own = (selection: string[]) =>
+      Object.fromEntries(
+        read('engine-latency', engine({}), selection, {
+          colors: {
+            preset: DEFAULT_PRESET,
+            series: { 'engine-latency.ttft': 7, 'engine-latency.queue': '#0A8F6C' },
+          },
+          panelColors: { queue: '#123456' },
+        }).map(({ id, color }) => [id, color]),
+      )
+    const all = own(['ttft', 'queue', 'e2e'])
+    expect(all).toMatchObject({ ttft: 7, queue: '#123456' })
+    expect(own(['queue', 'e2e'])).toEqual({ queue: all.queue, e2e: all.e2e })
   })
 
   it('marks a memory-pressure count as quiet until it is above zero', () => {

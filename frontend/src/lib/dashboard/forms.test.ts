@@ -82,7 +82,7 @@ describe('offeredForms', () => {
 describe('the form names', () => {
   it('are pinned, because saved documents hold them', () => {
     // Changing these is a new version with a migration, not an edit here.
-    expect(DASHBOARD_SCHEMA_VERSION).toBe(3)
+    expect(DASHBOARD_SCHEMA_VERSION).toBe(4)
     expect(PANEL_FORMS).toEqual([
       'figure',
       'gauge',

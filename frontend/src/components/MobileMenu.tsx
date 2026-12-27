@@ -1,5 +1,5 @@
 import { Menu, X } from 'lucide-react'
-import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { cn } from '@/lib/utils'
 import { Button } from './ui/controls'
@@ -15,16 +15,26 @@ import { POPOVER } from './ui/Popover'
 export function MobileMenu({
   pages,
   controlsRef,
+  givesWay = false,
 }: {
   /** The page list. It calls `closeMenu` once the operator has gone to a page. */
   pages?: (closeMenu: () => void) => ReactNode
   /** Where the page puts its own controls, while the menu is open. */
   controlsRef: Ref<HTMLDivElement>
+  /** Something opened from the menu needs the page in view. The menu closes for
+   *  it, and may be opened again over it. */
+  givesWay?: boolean
 }) {
   const { open, setOpen, toggle, containerRef } = useDismissablePopover<HTMLDivElement>()
   const burgerRef = useRef<HTMLButtonElement>(null)
   const panelId = useId()
   const close = () => setOpen(false)
+
+  const [gaveWay, setGaveWay] = useState(givesWay)
+  if (gaveWay !== givesWay) {
+    setGaveWay(givesWay)
+    if (givesWay) setOpen(false)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -34,9 +44,19 @@ export function MobileMenu({
     page?.setAttribute('inert', '')
     return () => {
       page?.removeAttribute('inert')
-      burger?.focus()
+      // Unless what was opened from here has it.
+      if (document.activeElement === document.body) burger?.focus()
     }
   }, [open])
+
+  // What the menu gave way to is gone, and so is the row it was opened from.
+  useEffect(() => {
+    if (!givesWay) return
+    const burger = burgerRef.current
+    return () => {
+      if (document.activeElement === document.body) burger?.focus()
+    }
+  }, [givesWay])
 
   return (
     <div ref={containerRef} className="shrink-0">

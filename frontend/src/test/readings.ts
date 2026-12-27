@@ -17,7 +17,7 @@ export function makeReading(over: Partial<SeriesReading> = {}): SeriesReading {
     quiet: false,
     headline: false,
     part: false,
-    slot: 0,
+    color: 1,
     ...over,
   }
 }

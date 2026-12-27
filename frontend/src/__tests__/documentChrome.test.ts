@@ -1,4 +1,9 @@
+import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { usePageColors } from '@/hooks/useColors'
+import { resolveTheme } from '@/lib/color/resolve'
+import { DASHBOARD_SCHEMA_VERSION } from '@/lib/dashboard/schema'
+import { changeColors, type DashboardColors } from '@/lib/dashboard/colors'
 import indexHtml from '../../index.html?raw'
 
 // `?raw` reads the shipped file verbatim; `new URL(..., import.meta.url)`
@@ -21,15 +26,32 @@ afterEach(() => {
   vi.unstubAllGlobals()
   document.head.innerHTML = ''
   delete document.documentElement.dataset.theme
+  document.documentElement.removeAttribute('style')
 })
+
+/** The page color of the default preset. */
+const page = (theme: 'day' | 'night') => resolveTheme(undefined, theme).tokens.page
+
+/** What an earlier visit to a dashboard with these colors left behind: only what
+ *  the browser keeps. */
+function visited(colors: DashboardColors | undefined) {
+  renderHook(() => usePageColors({ version: DASHBOARD_SCHEMA_VERSION, colors, pages: [] })).unmount()
+  document.documentElement.removeAttribute('style')
+}
 
 // iOS Safari paints the status bar, toolbar and overscroll from the document
 // canvas and these meta tags. No project test surface can render iOS chrome,
 // so the shipped document contract is the only assertable part.
 describe('the document before the app loads', () => {
   it('follows the system until the operator picks a theme', () => {
-    expect(openDocument({ systemIsDark: false })).toEqual({ theme: 'day', browserChrome: '#BABFC2' })
-    expect(openDocument({ systemIsDark: true })).toEqual({ theme: 'night', browserChrome: '#0F1214' })
+    expect(openDocument({ systemIsDark: false })).toEqual({
+      theme: 'day',
+      browserChrome: page('day'),
+    })
+    expect(openDocument({ systemIsDark: true })).toEqual({
+      theme: 'night',
+      browserChrome: page('night'),
+    })
   })
 
   it('opens on the picked theme whatever the system says', () => {
@@ -38,6 +60,34 @@ describe('the document before the app loads', () => {
 
     window.localStorage.setItem('spark-dashboard:theme', 'night')
     expect(openDocument({ systemIsDark: false }).theme).toBe('night')
+  })
+
+  it.each(['day', 'night'] as const)('wears the colors of the last visit by %s', (theme) => {
+    const colors = changeColors(undefined, { ground: '#0000FF' })
+    const { tokens } = resolveTheme(colors, theme)
+    expect(tokens.page).not.toBe(page(theme))
+    visited(colors)
+
+    expect(openDocument({ systemIsDark: theme === 'night' }).browserChrome).toBe(tokens.page)
+    for (const [token, color] of Object.entries(tokens)) {
+      expect(document.documentElement.style.getPropertyValue(`--${token}`), token).toBe(color)
+    }
+  })
+
+  it('leaves the default colors to the stylesheet, also once others are given up', () => {
+    visited(changeColors(undefined, { ground: '#0000FF' }))
+    visited(undefined)
+
+    expect(openDocument({ systemIsDark: false }).browserChrome).toBe(page('day'))
+    expect(document.documentElement.getAttribute('style')).toBeNull()
+  })
+
+  it.each(['{', 'null', '"text"', '{"day":null}'])('opens where %s is kept for colors', (kept) => {
+    window.localStorage.setItem('spark-dashboard:colors-cache', kept)
+    expect(openDocument({ systemIsDark: false })).toEqual({
+      theme: 'day',
+      browserChrome: page('day'),
+    })
   })
 
   it('loads nothing from another host', () => {

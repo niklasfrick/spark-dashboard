@@ -1,5 +1,7 @@
 import { TrendPlot } from '@/components/charts/TrendPlot'
+import { useColors } from '@/hooks/useColors'
 import { useLatestSnapshot, useMetricsStore } from '@/hooks/useMetricsStore'
+import { chosenColor, type ColorChoice } from '@/lib/dashboard/colors'
 import { hasServed, type SeriesReading } from '@/lib/dashboard/readings'
 import { aggregateEngines } from '@/lib/engineAggregate'
 import { contributesGroup, reportedMetricGroups, reportsMetrics } from '@/lib/engineMetrics'
@@ -77,6 +79,7 @@ const ENDPOINT_FROM_PX = 720
 export function EnginesOverviewPanel({ panel }: PanelContentProps) {
   const snapshot = useLatestSnapshot()
   const store = useMetricsStore()
+  const { colors } = useColors()
   const size = usePanelSize()
   const engines = snapshot?.engines ?? []
   const running = engines.filter(({ status }) => status.type === 'Running').length
@@ -105,7 +108,10 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
   const narrow = size.width > 0 && size.width < BESIDE_FROM_PX
   const listed = TABLE_HEAD_PX + rows.length * TABLE_ROW_PX[panelDensity(size)]
   const room = height - listed - CAPTION_PX
-  const decode = decodeOf(together)
+  const decode = decodeOf(
+    together,
+    chosenColor(colors, { type: 'engine-decode-throughput' }, 'live'),
+  )
   // Its place is there before the first reading, or that would move the table.
   const charted =
     (height === 0 || (!narrow && room >= CHART_MIN_PX)) &&
@@ -153,7 +159,7 @@ const reportsThroughput = (engine: EngineSnapshot) =>
 /** Decode throughput as the store summed it when each snapshot came in: only the
  *  engines reporting in that snapshot enter it, and a point once charted never
  *  changes when an engine later leaves or falls silent. */
-function decodeOf({ tokens_per_sec }: Figures): SeriesReading {
+function decodeOf({ tokens_per_sec }: Figures, color: ColorChoice): SeriesReading {
   return {
     id: 'decode',
     label: 'Decode',
@@ -169,7 +175,7 @@ function decodeOf({ tokens_per_sec }: Figures): SeriesReading {
     quiet: false,
     headline: false,
     part: false,
-    slot: 0,
+    color,
   }
 }
 

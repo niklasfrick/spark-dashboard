@@ -17,43 +17,38 @@ beforeEach(() => {
     addEventListener: (_: string, listener: () => void) => (systemChanged = listener),
     removeEventListener: () => {},
   }))
-  document.head.innerHTML = '<meta name="theme-color" content="">'
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  document.head.innerHTML = ''
 })
 
-const shown = () => ({
-  theme: document.documentElement.dataset.theme,
-  browserChrome: document.querySelector('meta')!.getAttribute('content'),
-})
+const shown = () => document.documentElement.dataset.theme
 
 describe('the theme', () => {
   it('follows the system, live, until one is picked', () => {
     renderHook(() => useTheme())
-    expect(shown()).toEqual({ theme: 'day', browserChrome: '#BABFC2' })
+    expect(shown()).toBe('day')
 
     act(() => {
       systemIsDark = true
       systemChanged()
     })
-    expect(shown()).toEqual({ theme: 'night', browserChrome: '#0F1214' })
+    expect(shown()).toBe('night')
   })
 
   it('keeps the picked theme when the system changes, and for the next session', async () => {
     render(<ThemeSwitch />)
     await userEvent.click(screen.getByRole('button', { name: 'Night theme' }))
-    expect(shown().theme).toBe('night')
+    expect(shown()).toBe('night')
 
     await userEvent.click(screen.getByRole('button', { name: 'Day theme' }))
     act(() => {
       systemIsDark = true
       systemChanged()
     })
-    expect(shown().theme).toBe('day')
+    expect(shown()).toBe('day')
     expect(window.localStorage.getItem('spark-dashboard:theme')).toBe('day')
   })
 })

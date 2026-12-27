@@ -13,6 +13,7 @@
  * for its types only, or the modules load in a cycle.
  */
 
+import type { Slot } from '@/lib/color/presets'
 import { formatGiB, formatNumber, formatReading } from '@/lib/format'
 import { gpuIndexOf } from '@/lib/identity'
 import { gpuMemoryPercent, memoryParts } from '@/lib/memorySplit'
@@ -76,6 +77,11 @@ interface SeriesTraits {
   /** Unique within the panel type. Persisted in a panel's `series`. */
   id: string
   label: string
+  /** Which of the preset's eight colors it wears. No two series of a type share
+   *  one, and a measure has the same in every type that shows it. 1, 3, 6 and 7
+   *  are the warm ones, which a series with limits never wears: its chart can
+   *  show amber and red beside it. */
+  color: Slot
   unit: Unit
   /** Shown only above zero, or to say it is not reported: the count appearing
    *  at all is the signal. */
@@ -123,6 +129,8 @@ export interface EngineSeries extends SeriesTraits {
 export interface SeriesFamily {
   /** What the members are, as a list of them is named. */
   label: string
+  /** The one all members wear. */
+  color: Slot
   unit: Unit
   max: number
   /** Cut points of the value bands cells and heatmap colour by. */
@@ -204,17 +212,19 @@ function throughput(phase: {
     source: 'engine',
     auto: 'area',
     series: [
-      { id: 'live', label: 'Live', unit: 'tokens-per-sec', source: phase.live },
-      { id: 'avg', label: 'Avg', unit: 'tokens-per-sec', source: phase.average },
+      { id: 'live', label: 'Live', color: 1, unit: 'tokens-per-sec', source: phase.live },
+      { id: 'avg', label: 'Avg', color: 2, unit: 'tokens-per-sec', source: phase.average },
       {
         id: 'per-request',
         label: 'Per request',
+        color: 3,
         unit: 'tokens-per-sec',
         source: phase.perRequest,
       },
       {
         id: 'total',
         label: phase.totalLabel,
+        color: 7,
         unit: 'tokens',
         source: phase.total,
       },
@@ -251,6 +261,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'util',
         label: 'GPU utilization',
+        color: 1,
         unit: 'percent',
         max: 100,
         history: 'gpuUtil',
@@ -268,6 +279,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'temp',
         label: 'GPU temperature',
+        color: 8,
         unit: 'celsius',
         max: 100,
         limits: THRESHOLDS.gpuTemp,
@@ -286,6 +298,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'power',
         label: 'GPU power',
+        color: 2,
         unit: 'watts',
         // The limit, else the highest draw the server has seen, which the
         // detail names as the peak. A GPU with neither has no full scale.
@@ -312,6 +325,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'clock',
         label: 'Graphics',
+        color: 7,
         unit: 'mhz',
         history: 'gpuClockGraphics',
         read: ({ gpu }) => gpu.clock_graphics_mhz,
@@ -330,6 +344,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'vram',
         label: 'VRAM',
+        color: 4,
         unit: 'percent',
         max: 100,
         history: 'gpuMemory',
@@ -352,6 +367,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'fan',
         label: 'Fan',
+        color: 5,
         unit: 'percent',
         max: 100,
         history: 'gpuFan',
@@ -372,6 +388,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'rx',
         label: 'RX',
+        color: 1,
         unit: 'bytes-per-sec',
         history: 'gpuPcieRx',
         read: ({ gpu }) => gpu.pcie_rx_bytes_per_sec,
@@ -379,6 +396,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'tx',
         label: 'TX',
+        color: 2,
         unit: 'bytes-per-sec',
         history: 'gpuPcieTx',
         read: ({ gpu }) => gpu.pcie_tx_bytes_per_sec,
@@ -394,6 +412,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'cpu',
         label: 'CPU utilization',
+        color: 5,
         unit: 'percent',
         max: 100,
         limits: THRESHOLDS.cpuUsage,
@@ -411,6 +430,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
     series: [],
     family: {
       label: 'CPU cores',
+      color: 5,
       unit: 'percent',
       max: 100,
       bands: [20, 40, 60, 80],
@@ -445,6 +465,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'used',
         label: 'Used',
+        color: 8,
         unit: 'bytes',
         max: ({ memory }) => memory.total_bytes,
         limits: ({ memory }) => shareOf(memory.total_bytes, THRESHOLDS.memoryUsage),
@@ -454,6 +475,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'gpu',
         label: 'GPU',
+        color: 4,
         unit: 'bytes',
         history: 'memoryGpu',
         read: ({ memory }) => memoryParts(memory).gpu,
@@ -461,6 +483,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'cpu',
         label: 'CPU',
+        color: 5,
         unit: 'bytes',
         history: 'memoryCpu',
         read: ({ memory }) => memoryParts(memory).cpu,
@@ -468,6 +491,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'cache',
         label: 'Cache',
+        color: 2,
         unit: 'bytes',
         history: 'memoryCached',
         read: ({ memory }) => memoryParts(memory).cache,
@@ -475,6 +499,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'free',
         label: 'Free',
+        color: 7,
         unit: 'bytes',
         history: 'memoryFree',
         read: ({ memory }) => memoryParts(memory).free,
@@ -490,6 +515,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'read',
         label: 'Read',
+        color: 1,
         unit: 'bytes-per-sec',
         history: 'diskRead',
         read: ({ disk }) => disk.read_bytes_per_sec,
@@ -497,6 +523,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'write',
         label: 'Write',
+        color: 2,
         unit: 'bytes-per-sec',
         history: 'diskWrite',
         read: ({ disk }) => disk.write_bytes_per_sec,
@@ -512,6 +539,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'rx',
         label: 'RX',
+        color: 1,
         unit: 'bytes-per-sec',
         history: 'networkRx',
         read: ({ network }) => network.rx_bytes_per_sec,
@@ -519,6 +547,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'tx',
         label: 'TX',
+        color: 2,
         unit: 'bytes-per-sec',
         history: 'networkTx',
         read: ({ network }) => network.tx_bytes_per_sec,
@@ -547,36 +576,42 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'ttft',
         label: 'TTFT',
+        color: 1,
         unit: 'ms',
         source: { latency: 'ttft' },
       },
       {
         id: 'queue',
         label: 'Queue',
+        color: 2,
         unit: 'ms',
         source: { field: 'queue_time_ms', history: 'queueTime' },
       },
       {
         id: 'itl',
         label: 'ITL',
+        color: 3,
         unit: 'ms',
         source: { latency: 'itl' },
       },
       {
         id: 'tpot',
         label: 'TPOT',
+        color: 4,
         unit: 'ms',
         source: { latency: 'tpot' },
       },
       {
         id: 'e2e',
         label: 'E2E',
+        color: 5,
         unit: 'ms',
         source: { latency: 'e2e' },
       },
       {
         id: 'batch',
         label: 'Batch',
+        color: 6,
         unit: 'per-step',
         source: { field: 'avg_batch_size', history: 'batchSize' },
       },
@@ -592,12 +627,13 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         ...GOODPUT,
         id: 'combined',
         label: 'Combined',
+        color: 8,
         source: { goodput: 'combined' },
       },
-      { ...GOODPUT, id: 'ttft', label: 'TTFT', source: { goodput: 'ttft' } },
-      { ...GOODPUT, id: 'itl', label: 'ITL', source: { goodput: 'itl' } },
-      { ...GOODPUT, id: 'tpot', label: 'TPOT', source: { goodput: 'tpot' } },
-      { ...GOODPUT, id: 'e2e', label: 'E2E', source: { goodput: 'e2e' } },
+      { ...GOODPUT, id: 'ttft', label: 'TTFT', color: 1, source: { goodput: 'ttft' } },
+      { ...GOODPUT, id: 'itl', label: 'ITL', color: 3, source: { goodput: 'itl' } },
+      { ...GOODPUT, id: 'tpot', label: 'TPOT', color: 4, source: { goodput: 'tpot' } },
+      { ...GOODPUT, id: 'e2e', label: 'E2E', color: 5, source: { goodput: 'e2e' } },
     ],
   },
   'engine-requests': {
@@ -608,6 +644,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'active',
         label: 'Active',
+        color: 1,
         unit: 'count',
         source: { field: 'active_requests', history: 'activeRequests' },
         detail: ({ metric, reports }) => {
@@ -618,12 +655,14 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'queued',
         label: 'Queued',
+        color: 2,
         unit: 'count',
         source: { field: 'queued_requests', history: 'queuedRequests' },
       },
       {
         id: 'total',
         label: 'Total',
+        color: 7,
         unit: 'count',
         source: { field: 'total_requests' },
       },
@@ -631,6 +670,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         ...PRESSURE,
         id: 'swapped',
         label: 'Swapped',
+        color: 5,
         limits: { warning: 1, critical: 1 },
         source: { field: 'swapped_requests' },
       },
@@ -640,6 +680,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         ...PRESSURE,
         id: 'preempted',
         label: 'Preempted',
+        color: 6,
         source: { field: 'preemptions_total' },
       },
     ],
@@ -651,6 +692,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'kv',
         label: 'KV cache',
+        color: 4,
         unit: 'percent',
         max: 100,
         limits: THRESHOLDS.kvCache,
@@ -659,6 +701,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'prefix-hit',
         label: 'Prefix hit',
+        color: 5,
         unit: 'percent',
         max: 100,
         source: { field: 'prefix_cache_hit_rate', history: 'prefixCacheHit' },
@@ -666,6 +709,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'prefix-queries',
         label: 'Prefix queries',
+        color: 7,
         unit: 'tokens',
         source: { field: 'prefix_cache_queries_total' },
       },
@@ -680,29 +724,34 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         ...ACCEPTANCE,
         id: 'acceptance',
         label: 'TAR',
+        color: 1,
         source: { field: 'spec_decode_acceptance_rate', history: 'specAcceptanceRate' },
       },
       {
         ...ACCEPTANCE,
         id: 'acceptance-live',
         label: 'TAR live',
+        color: 2,
         source: { field: 'spec_decode_acceptance_rate_live', history: 'specAcceptanceRateLive' },
       },
       {
         id: 'accept-length',
         label: 'Accept length',
+        color: 3,
         unit: 'tokens-per-draft',
         source: { field: 'spec_decode_mean_acceptance_length', history: 'specAcceptanceLength' },
       },
       {
         id: 'accepted',
         label: 'Accepted',
+        color: 5,
         unit: 'tokens',
         source: { field: 'spec_decode_accepted_tokens_total' },
       },
       {
         id: 'drafted',
         label: 'Drafted',
+        color: 7,
         unit: 'tokens',
         source: { field: 'spec_decode_draft_tokens_total' },
       },
@@ -717,6 +766,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'on-gpu',
         label: 'On GPU',
+        color: 4,
         unit: 'count',
         max: 'experts_total',
         source: { field: 'experts_on_gpu', history: 'expertsOnGpu' },
@@ -728,12 +778,14 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       {
         id: 'gpu-cache',
         label: 'GPU cache',
+        color: 2,
         unit: 'mib',
         source: { field: 'expert_gpu_cache_mib', history: 'expertGpuCache' },
       },
       {
         id: 'host-ram',
         label: 'Host RAM',
+        color: 5,
         unit: 'mib',
         source: { field: 'expert_host_ram_mib', history: 'expertHostRam' },
       },

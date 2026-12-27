@@ -1,4 +1,4 @@
-/** The limits a reading is judged by. The colours are in `index.css`. */
+/** The limits a reading is judged by. */
 export const THRESHOLDS = {
   gpuTemp: { warning: 70, critical: 85 },
   gpuPower: { warning: 80, critical: 95 },

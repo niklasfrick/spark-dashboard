@@ -1,15 +1,36 @@
 import { Trash2 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
+import {
+  ColorEditor,
+  ColorField,
+  ColorNotes,
+  DrawnColor,
+  SWATCH,
+  SWATCH_CHOSEN,
+  SwatchButton,
+  SwatchEditing,
+} from '@/components/ui/ColorField'
 import { Button, Field, FIELD_LABEL, Segmented, Select, TextInput } from '@/components/ui/controls'
+import { useColors } from '@/hooks/useColors'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
+import { colorName, seriesNotes } from '@/lib/color/notes'
+import { SLOTS } from '@/lib/color/presets'
+import { paint } from '@/lib/color/resolve'
 import { bindingChoices, bindingFromChoice } from '@/lib/dashboard/bindingChoices'
 import type { PanelBinding } from '@/lib/dashboard/bindings'
+import {
+  chosenColor,
+  colorLevel,
+  presetSlot,
+  type ColorChoice,
+  type ColorLevel,
+} from '@/lib/dashboard/colors'
 import { panelDescription } from '@/lib/dashboard/descriptions'
 import {
   FORM_LABEL,
+  familyOf,
   formDraws,
-  isTrendForm,
   offeredForms,
   panelUsesWindow,
   selectableSeries,
@@ -17,14 +38,13 @@ import {
   type PanelForm,
 } from '@/lib/dashboard/forms'
 import { defaultPanelTitle, panelBindingKind } from '@/lib/dashboard/panels'
-import { overlaid } from '@/lib/dashboard/readings'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
 import { snapshotGpus } from '@/lib/identity'
+import { cn } from '@/lib/utils'
 import { TIME_WINDOWS, TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 import { PHONE } from './breakpoint'
 import { FormIcon } from './FormIcon'
 import type { PanelHeader } from './panelFrame'
-import { SeriesKey } from './PanelHeader'
 
 /** What an edit session lets the operator change about one panel. */
 export interface PanelEdits {
@@ -32,6 +52,12 @@ export interface PanelEdits {
   /** Undefined is automatic. */
   onFormChange: (form: PanelForm | undefined) => void
   onSeriesChange: (series: readonly string[]) => void
+  /** The color of one series, in this panel alone. */
+  onColorChange: (seriesId: string, color: ColorChoice) => void
+  /** The panel's own color for a series, made that of the series everywhere. */
+  onColorSpread: (seriesId: string) => void
+  /** The color of a series, one level back. */
+  onColorReset: (seriesId: string) => void
   onWindowChange: (window: TimeWindow) => void
   onRepoint: (binding: PanelBinding) => void
   onRemove: () => void
@@ -46,7 +72,8 @@ interface PanelSettingsProps extends PanelEdits {
 
 /**
  * What one panel is, as opposed to where it sits: its title, the chart it is
- * drawn as, the series in it, the span it covers, and what it is pointed at.
+ * drawn as, the series in it and their colors, the span it covers, and what it is
+ * pointed at.
  * Every choice shows in the panel at once.
  *
  * It opens beside the panel's gear rather than inside the panel, because a
@@ -67,6 +94,9 @@ export function PanelSettings({
   onRename,
   onFormChange,
   onSeriesChange,
+  onColorChange,
+  onColorSpread,
+  onColorReset,
   onWindowChange,
   onRepoint,
   onRemove,
@@ -106,7 +136,13 @@ export function PanelSettings({
       </Field>
 
       <ChartType panel={panel} drawn={drawn} onChange={onFormChange} />
-      <ShownSeries panel={panel} onChange={onSeriesChange} />
+      <Series
+        panel={panel}
+        onChange={onSeriesChange}
+        onColorChange={onColorChange}
+        onColorSpread={onColorSpread}
+        onColorReset={onColorReset}
+      />
 
       {panelUsesWindow(panel) && (
         <Segmented
@@ -226,79 +262,183 @@ const NEEDS: Record<PanelForm, string> = {
   table: 'value',
 }
 
-/** Which of its series the panel shows, each with the mark it is drawn with. */
-function ShownSeries({
+type ColorEdits = Pick<PanelEdits, 'onColorChange' | 'onColorSpread' | 'onColorReset'>
+
+/** What of the panel has a color to pick, where it has no series to choose
+ *  between: its one series, or the whole family. */
+function singleSeries({ type, form }: DashboardPanel): { id: string; label: string } | undefined {
+  const description = panelDescription(type)
+  if (!description || selectableSeries(type).length > 0) return undefined
+  const drawnAs = form ?? description.auto
+  // One value in words alone has no color.
+  if (drawnAs === 'figure' || drawnAs === 'table') return undefined
+  const family = familyOf(description)
+  return family ? { id: '*', label: family.label } : description.series[0]
+}
+
+/** Which of its series the panel shows, and the color of each that it draws. */
+function Series({
   panel,
   onChange,
+  ...edits
 }: {
   panel: DashboardPanel
   onChange: PanelEdits['onSeriesChange']
-}) {
-  const all = selectableSeries(panel.type)
-  if (all.length === 0) return null
+} & ColorEdits) {
+  const { colors, theme } = useColors()
+  const [open, setOpen] = useState<string | null>(null)
+  const choices = selectableSeries(panel.type)
+  const single = singleSeries(panel)
+  const rows = single ? [single] : choices
+  if (rows.length === 0) return null
   const shown = shownSeries(panel)
-  const marks = seriesMarks(panel, shown)
 
   return (
-    <fieldset>
-      <legend className={FIELD_LABEL}>Series</legend>
-      {all.map(({ id, label }) => {
-        const checked = shown.includes(id)
-        const drawn = formDraws(panel.form, panel.type, id)
-        // A panel with no series would be an empty box.
-        const last = checked && shown.length === 1
-        const mark = marks.get(id)
-        return (
-          <label
-            key={id}
-            title={last ? 'A panel shows at least one series' : undefined}
-            className="-mx-1.5 flex h-7 cursor-pointer items-center gap-2 rounded-[2px] px-1.5 transition-colors hovered:bg-hover has-disabled:cursor-not-allowed phone:h-11"
-          >
-            <input
-              type="checkbox"
-              checked={checked}
-              disabled={last}
-              onChange={() =>
-                onChange(checked ? shown.filter((other) => other !== id) : [...shown, id])
-              }
-              className="size-4 shrink-0 cursor-[inherit]"
-            />
-            <span className={drawn ? undefined : 'text-ink-2'}>{label}</span>
-            {mark && <SeriesKey {...mark} />}
-            {!drawn && <span className="ml-auto text-xs text-ink-2">Not in this chart type</span>}
-          </label>
-        )
-      })}
-    </fieldset>
+    <SwatchEditing open={open !== null} onClose={() => setOpen(null)}>
+      <fieldset>
+        <legend className={FIELD_LABEL}>{single ? 'Color' : 'Series'}</legend>
+        <div className="flex flex-col gap-1">
+          {rows.map(({ id, label }) => {
+            const checked = shown.includes(id)
+            const drawn = single !== undefined || formDraws(panel.form, panel.type, id)
+            // A panel with no series would be an empty box.
+            const last = checked && shown.length === 1
+            const colored = single !== undefined || (checked && drawn)
+            const choice = chosenColor(colors, panel, id)
+            return (
+              <Fragment key={id}>
+                <div className="flex items-center gap-2">
+                  {single ? (
+                    <span className="flex-1">{label}</span>
+                  ) : (
+                    <label
+                      title={last ? 'A panel shows at least one series' : undefined}
+                      className="-ml-1.5 flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[2px] px-1.5 transition-colors hovered:bg-hover has-disabled:cursor-not-allowed phone:h-11"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={last}
+                        onChange={() =>
+                          onChange(checked ? shown.filter((other) => other !== id) : [...shown, id])
+                        }
+                        className="size-4 shrink-0 cursor-[inherit]"
+                      />
+                      <span className={drawn ? undefined : 'text-ink-2'}>{label}</span>
+                      {!drawn && (
+                        <span className="ml-auto text-xs text-ink-2">Not in this chart type</span>
+                      )}
+                    </label>
+                  )}
+                  {colored && (
+                    <SwatchButton
+                      color={paint(theme, choice).color}
+                      open={open === id}
+                      aria-label={`Color of ${label}: ${colorName(colors, choice)}`}
+                      onClick={() => setOpen(open === id ? null : id)}
+                    />
+                  )}
+                </div>
+                {colored && open === id && (
+                  <SeriesColor panel={panel} seriesId={id} label={label} {...edits} />
+                )}
+              </Fragment>
+            )
+          })}
+        </div>
+      </fieldset>
+    </SwatchEditing>
   )
 }
 
-/** The key of each series that shares a plot with others, as the panel draws
- *  it: a line among up to three, or a part of the stack under its sum's line. */
-function seriesMarks(
-  { type, form }: DashboardPanel,
-  shown: readonly string[],
-): Map<string, { index: number; kind: 'line' | 'part' }> {
-  const description = panelDescription(type)
-  const drawnAs = form ?? description?.auto
-  if (!description || !drawnAs || !isTrendForm(drawnAs)) return new Map()
+/** The color of one series: another of the eight, or one of the operator's own,
+ *  and how far it reaches. */
+function SeriesColor({
+  panel,
+  seriesId,
+  label,
+  onColorChange,
+  onColorSpread,
+  onColorReset,
+}: { panel: DashboardPanel; seriesId: string; label: string } & ColorEdits) {
+  const { colors, theme } = useColors()
+  const id = useId()
+  const choice = chosenColor(colors, panel, seriesId)
+  const level = colorLevel(colors, panel, seriesId)
+  // What a reset goes back to.
+  const before =
+    level === 'panel'
+      ? chosenColor(colors, { type: panel.type }, seriesId)
+      : presetSlot(panel.type, seriesId)
 
-  const drawn = description.series.filter(
-    ({ id }) => shown.includes(id) && formDraws(drawnAs, type, id),
+  return (
+    <ColorEditor label={`Color of ${label}`}>
+      <div role="radiogroup" aria-label="Series colors" className="flex flex-wrap gap-[7px]">
+        {SLOTS.map((slot) => (
+          <label
+            key={slot}
+            title={colorName(colors, slot)}
+            style={{ backgroundColor: paint(theme, slot).color }}
+            className={cn(
+              SWATCH,
+              'relative hovered:border-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2',
+              slot === choice && SWATCH_CHOSEN,
+            )}
+          >
+            <input
+              type="radio"
+              name={id}
+              aria-label={colorName(colors, slot)}
+              checked={slot === choice}
+              onChange={() => onColorChange(seriesId, slot)}
+              className="absolute inset-0 cursor-[inherit] opacity-0"
+            />
+          </label>
+        ))}
+      </div>
+      <ColorField
+        label="Own color"
+        value={typeof choice === 'string' ? choice : theme.slots[choice]}
+        describedBy={`${id}-notes`}
+        onChange={(color) => onColorChange(seriesId, color)}
+      />
+      <DrawnColor colors={colors} choice={choice} />
+      <ColorNotes
+        id={`${id}-notes`}
+        notes={[reach(level, panel.type), ...seriesNotes(colors, panel, seriesId)]}
+      />
+      {/* Neither is `disabled` while it has nothing to do, so each keeps the
+          focus after it was pressed. */}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          aria-disabled={level !== 'panel'}
+          onClick={() => {
+            if (level === 'panel') onColorSpread(seriesId)
+          }}
+        >
+          Use everywhere
+        </Button>
+        <Button
+          aria-disabled={level === 'preset'}
+          onClick={() => {
+            if (level !== 'preset') onColorReset(seriesId)
+          }}
+        >
+          {level === 'preset' ? 'Reset' : `Reset to ${colorName(colors, before)}`}
+        </Button>
+      </div>
+    </ColorEditor>
   )
-  if (drawnAs === 'stacked') {
-    const sum = description.parts?.of
-    const parts = drawn.filter(({ id }) => id !== sum)
-    return new Map(
-      drawn.map((series) => [
-        series.id,
-        series.id === sum
-          ? { index: 0, kind: 'line' }
-          : { index: parts.indexOf(series), kind: 'part' },
-      ]),
-    )
+}
+
+/** Where a color holds. */
+function reach(level: ColorLevel, type: string): string {
+  switch (level) {
+    case 'panel':
+      return 'Only in this panel.'
+    case 'everywhere':
+      return `On every ${defaultPanelTitle(type)} panel.`
+    case 'preset':
+      return 'From the preset.'
   }
-  // Rows of their own are told apart by their names.
-  if (!overlaid(drawnAs, drawn)) return new Map()
-  return new Map(drawn.map(({ id }, index) => [id, { index, kind: 'line' }]))
 }

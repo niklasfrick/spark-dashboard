@@ -61,13 +61,22 @@ const addPanelForm: DashboardMigration = {
 }
 
 /**
+ * v3 → v4: the `colors` of the document and of a panel arrived. Additive: with
+ * neither, everything has the colors of the default preset.
+ */
+const addColors: DashboardMigration = {
+  from: 3,
+  migrate: (document) => ({ ...document }),
+}
+
+/**
  * The real path, targeting the current version.
  *
  * Adding a migration means appending it here, bumping
  * `DASHBOARD_SCHEMA_VERSION`, and adding a fixture to `migrations.test.ts`.
  */
 export const DASHBOARD_MIGRATION_PATH: MigrationPath = {
-  migrations: [addPageSource, addPanelForm],
+  migrations: [addPageSource, addPanelForm, addColors],
   target: DASHBOARD_SCHEMA_VERSION,
 }
 

@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { ColorsContext, usePageColors } from './hooks/useColors'
 import { ConnectionLostContext } from './hooks/useConnectionLost'
 import { useDashboardConfiguration } from './hooks/useDashboardConfiguration'
 import { useMetrics } from './hooks/useMetrics'
@@ -6,10 +7,10 @@ import { useMetricsStore } from './hooks/useMetricsStore'
 import { useLastViewedPage } from './hooks/useLastViewedPage'
 import { usePageActions } from './hooks/usePageActions'
 import { useRoute } from './hooks/useRoute'
-import { useTheme } from './hooks/useTheme'
 import { LogStreamProvider } from './hooks/LogStreamProvider'
 import { MetricsStoreProvider } from './hooks/MetricsStoreProvider'
 import { AppHeader } from './components/AppHeader'
+import { ColorsButton, ColorsDialog } from './components/ColorsControl'
 import { ConnectionBadge } from './components/ConnectionBadge'
 import { ConfigurationNotices } from './components/ConfigurationNotices'
 import { GridPageEditor } from './components/grid/GridPageEditor'
@@ -18,7 +19,9 @@ import { ThemeSwitch } from './components/ThemeSwitch'
 import { PageBar } from './components/pages/PageBar'
 import { withPagePanels } from './lib/dashboard/editing'
 import { canRemovePage } from './lib/dashboard/pages'
+import { cn } from './lib/utils'
 import type { SaveOutcome } from './lib/dashboard/client'
+import type { DashboardColors } from './lib/dashboard/colors'
 import type { DashboardDocument, DashboardPage, DashboardPanel } from './lib/dashboard/schema'
 
 /**
@@ -32,12 +35,21 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   const { connectionStatus, isStale } = useMetrics(useMetricsStore())
   const { document, notices: configurationNotices, readOnly, save, reset } =
     useDashboardConfiguration()
+  const pageColors = usePageColors(document)
   // The edit session lives in the page below, and while it is open the header is
   // its edit bar. The page draws its controls into the header itself, so they
   // stay part of the session.
   const [editing, setEditing] = useState(false)
   const [controls, setControls] = useState<HTMLDivElement | null>(null)
   const [alarmSlot, setAlarmSlot] = useState<HTMLDivElement | null>(null)
+  // The colors are the whole dashboard's, so their dialog is out here: it stays
+  // from one page to the next, and out of an edit session.
+  const [coloring, setColoring] = useState(false)
+  const colorsButton = useRef<HTMLButtonElement>(null)
+  const closeColors = useCallback(() => {
+    setColoring(false)
+    colorsButton.current?.focus()
+  }, [])
 
   // Null document means the load has not resolved; rendering nothing beats
   // flashing the preset past an operator whose real page is milliseconds away.
@@ -60,9 +72,9 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   // configuration, and a save has to carry the pages the operator was not
   // editing along with the one they were.
   const savePanels = useCallback(
-    (panels: DashboardPanel[]) =>
+    (panels: DashboardPanel[], colors: DashboardColors | undefined) =>
       document && page
-        ? save(withPagePanels(document, page.id, panels))
+        ? save({ ...withPagePanels(document, page.id, panels), colors })
         : Promise.resolve<SaveOutcome['status']>('failed'),
     [document, page, save],
   )
@@ -75,13 +87,21 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   const connection = <ConnectionBadge status={connectionStatus} isStale={isStale} />
 
   return (
-    // On a phone this is what scrolls, under a header that stays.
-    <div className="flex h-dvh flex-col overflow-hidden phone:scroll-pt-28 phone:overflow-x-hidden phone:overflow-y-auto">
+    <ColorsContext.Provider value={pageColors}>
+    {/* On a phone this is what scrolls, under a header that stays. */}
+    <div
+      className={cn(
+        'flex h-dvh flex-col overflow-hidden phone:scroll-pt-28 phone:overflow-x-hidden phone:overflow-y-auto',
+        // The last panels scroll clear of the dialog in the lower half.
+        coloring && !editing && 'phone:pb-[calc(max(55dvh,320px)+16px)]',
+      )}
+    >
       <AppHeader
         pageName={page?.name}
         status={page && !lost ? <div ref={setAlarmSlot} className="contents" /> : connection}
         editing={editing}
         controlsRef={setControls}
+        menuGivesWay={coloring}
         pages={(closeMenu) =>
           document && (
             <PageBar
@@ -116,6 +136,11 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
               tools={
                 <>
                   <ThemeSwitch />
+                  <ColorsButton
+                    ref={colorsButton}
+                    open={coloring}
+                    onClick={() => (coloring ? closeColors() : setColoring(true))}
+                  />
                   <PageConfig
                     page={page}
                     position={document.pages.indexOf(page)}
@@ -132,7 +157,18 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
         </ConnectionLostContext.Provider>
         {document && !page && pageId !== null && <MissingPage pageId={pageId} />}
       </main>
+
+      {coloring && (
+        <ColorsDialog
+          trigger={colorsButton}
+          paused={editing}
+          readOnly={readOnly}
+          onSave={actions.setColors}
+          onClose={closeColors}
+        />
+      )}
     </div>
+    </ColorsContext.Provider>
   )
 }
 
@@ -168,9 +204,6 @@ function findPage(document: DashboardDocument, pageId: string): DashboardPage | 
  */
 function App() {
   const route = useRoute()
-  // Here as well as in the switch, which is not on screen in every mode.
-  useTheme()
-
   return (
     <MetricsStoreProvider>
       <LogStreamProvider>

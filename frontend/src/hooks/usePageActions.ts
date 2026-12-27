@@ -10,6 +10,7 @@ import {
   setPageSource,
   type PageDirection,
 } from '@/lib/dashboard/pages'
+import type { DashboardColors } from '@/lib/dashboard/colors'
 import type { PageSource } from '@/lib/dashboard/pageSource'
 import { defaultDashboardDocument } from '@/lib/dashboard/preset'
 import { pagePath } from '@/lib/dashboard/routes'
@@ -17,9 +18,9 @@ import type { DashboardDocument } from '@/lib/dashboard/schema'
 import type { StartingLayout } from '@/lib/dashboard/startingLayouts'
 
 /**
- * Every page write an operator can make. Each resolves to whether the server
- * took it, so the control that asked can close over a success and stay open
- * over a failure.
+ * Every write an operator can make outside an edit session. Each resolves to
+ * whether the server took it, so the control that asked can close over a success
+ * and stay open over a failure.
  */
 export interface PageActions {
   /** A page write is in flight. A second one would race it. */
@@ -35,6 +36,8 @@ export interface PageActions {
   /** Swaps the page with its neighbour. The address stays, since the id goes with the page. */
   move: (direction: PageDirection) => Promise<boolean>
   remove:() => Promise<boolean>
+  /** The colors of the whole dashboard, every page included. */
+  setColors: (colors: DashboardColors) => Promise<boolean>
   resetEverything: () => Promise<boolean>
 }
 
@@ -116,6 +119,8 @@ export function usePageActions(
         if (outcome.status !== 'removed') return false
         return saveAndGo(outcome.document, outcome.nextPageId)
       }),
+    setColors: (colors) =>
+      run(async (current) => (await save({ ...current, colors })) === 'saved'),
     resetEverything: () =>
       run(async () => {
         if ((await reset()) !== 'reset') return false

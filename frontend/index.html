@@ -4,12 +4,15 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#BABFC2" />
+    <meta name="theme-color" content="" />
     <meta name="color-scheme" content="light dark" />
     <script>
-      // Before the first paint, so a Night page never flashes Day while the app
-      // loads. hooks/useTheme.ts makes the same decision from then on.
+      // Before the first paint, so the page never flashes another theme or other
+      // colors while the app loads. hooks/useTheme.ts and hooks/useColors.ts
+      // decide the same from then on.
       ;(() => {
+        // Written by scripts/write-default-colors.mjs.
+        const PAGE = { day: '#DEC8B1', night: '#180E08' }
         let choice = null
         try {
           choice = localStorage.getItem('spark-dashboard:theme')
@@ -19,8 +22,18 @@
         const night =
           choice === 'night' ||
           (choice !== 'day' && matchMedia('(prefers-color-scheme: dark)').matches)
-        document.documentElement.dataset.theme = night ? 'night' : 'day'
-        if (night) document.querySelector('meta[name="theme-color"]').content = '#0F1214'
+        const theme = night ? 'night' : 'day'
+        document.documentElement.dataset.theme = theme
+        let colors = {}
+        try {
+          colors = JSON.parse(localStorage.getItem('spark-dashboard:colors-cache'))?.[theme] ?? {}
+        } catch {
+          // Nothing kept: the stylesheet has the default colors.
+        }
+        for (const [token, color] of Object.entries(colors)) {
+          document.documentElement.style.setProperty(`--${token}`, color)
+        }
+        document.querySelector('meta[name="theme-color"]').content = colors.page ?? PAGE[theme]
       })()
     </script>
     <title>Spark Dashboard</title>

@@ -1,0 +1,244 @@
+{
+  "default": "terra",
+  "alarm": {
+    "day": {
+      "warn": "#EFA000",
+      "on-warn": "#171C1F",
+      "crit": "#C0142C",
+      "on-crit": "#FFFFFF"
+    },
+    "night": {
+      "warn": "#CE910E",
+      "on-warn": "#15191C",
+      "crit": "#D42C3C",
+      "on-crit": "#FFFFFF"
+    }
+  },
+  "presets": {
+    "terra": {
+      "name": "Terra",
+      "tint": {
+        "day": { "plot": 0.042, "band": 0.02 },
+        "night": { "plot": 0.05, "band": 0.045 }
+      },
+      "slotNames": ["Terracotta", "Blue", "Plum", "Violet", "Green", "Rose", "Citron", "Teal"],
+      "day": {
+        "page": "#DEC8B1",
+        "panel": "#F6E9DB",
+        "plot": "#ECD9C5",
+        "band": "#FDF4EB",
+        "hover": "#EEDAC7",
+        "press": "#DDC6AE",
+        "rule": "#D0B9A1",
+        "edge": "#877766",
+        "ink": "#201912",
+        "ink-2": "#51453A",
+        "select": "#006191",
+        "on-select": "#FDF4EB",
+        "slots": ["#C85C00", "#2E50C7", "#A62695", "#8E60EA", "#008D59", "#D54093", "#8E6C02", "#0885AD"]
+      },
+      "night": {
+        "page": "#180E08",
+        "panel": "#2C1E16",
+        "plot": "#33271F",
+        "band": "#47372C",
+        "hover": "#3C2D22",
+        "press": "#49392F",
+        "rule": "#504035",
+        "edge": "#897E76",
+        "ink": "#E0D9D5",
+        "ink-2": "#B5ACA6",
+        "select": "#74C2EE",
+        "on-select": "#33271F",
+        "slots": ["#FC6645", "#0AA8F7", "#CE7CC7", "#8472FE", "#03BA7D", "#E44C98", "#80A100", "#0A9B91"]
+      }
+    },
+    "dusk": {
+      "name": "Dusk",
+      "tint": {
+        "day": { "plot": 0.04, "band": 0.02 },
+        "night": { "plot": 0.06, "band": 0.055 }
+      },
+      "slotNames": ["Pink", "Cyan", "Lime", "Violet", "Mint", "Coral", "Orchid", "Aqua"],
+      "day": {
+        "page": "#E3C3C6",
+        "panel": "#F9E6E7",
+        "plot": "#F0D5D7",
+        "band": "#FEF3F3",
+        "hover": "#F2D6D8",
+        "press": "#E2C1C4",
+        "rule": "#D5B4B7",
+        "edge": "#8B7476",
+        "ink": "#221819",
+        "ink-2": "#534344",
+        "select": "#6B3BAA",
+        "on-select": "#FEF3F3",
+        "slots": ["#E52296", "#5779C9", "#578900", "#9F4DFF", "#00764E", "#C85C00", "#CE2DD8", "#008B7D"]
+      },
+      "night": {
+        "page": "#170B1A",
+        "panel": "#2B1A2F",
+        "plot": "#321D37",
+        "band": "#45304A",
+        "hover": "#3B2840",
+        "press": "#49354D",
+        "rule": "#503B54",
+        "edge": "#897A8C",
+        "ink": "#E0D8E1",
+        "ink-2": "#B5A9B8",
+        "select": "#C9A3F5",
+        "on-select": "#321D37",
+        "slots": ["#F339AB", "#05A8F5", "#81A100", "#9F62FE", "#0BBA7D", "#FF6235", "#D63DE7", "#139A8E"]
+      }
+    },
+    "linen": {
+      "name": "Linen",
+      "tint": {
+        "day": { "plot": 0.025, "band": 0.012 },
+        "night": { "plot": 0.035, "band": 0.03 }
+      },
+      "slotNames": ["Clay", "Denim", "Mauve", "Lavender", "Sage", "Rosewood", "Ochre", "Sea"],
+      "day": {
+        "page": "#D3CBBC",
+        "panel": "#EFEBE1",
+        "plot": "#E2DCCF",
+        "band": "#F8F5EF",
+        "hover": "#E4DDD0",
+        "press": "#D1CABA",
+        "rule": "#C5BDAD",
+        "edge": "#7F7A6F",
+        "ink": "#1D1A15",
+        "ink-2": "#4B4740",
+        "select": "#00638A",
+        "on-select": "#F8F5EF",
+        "slots": ["#C16128", "#3252AD", "#95377B", "#8B69CE", "#048D57", "#BF5795", "#8E7B01", "#0087A4"]
+      },
+      "night": {
+        "page": "#14100A",
+        "panel": "#272019",
+        "plot": "#26211A",
+        "band": "#3B342C",
+        "hover": "#362F27",
+        "press": "#433C33",
+        "rule": "#4A423A",
+        "edge": "#857F79",
+        "ink": "#DDDAD7",
+        "ink-2": "#B2ADA8",
+        "select": "#74C2EE",
+        "on-select": "#26211A",
+        "slots": ["#E56F5F", "#19A7F7", "#DA71CB", "#826FE2", "#29B979", "#B76A8D", "#7F990E", "#059693"]
+      }
+    },
+    "garden": {
+      "name": "Garden",
+      "tint": {
+        "day": { "plot": 0.038, "band": 0.018 },
+        "night": { "plot": 0.05, "band": 0.045 }
+      },
+      "slotNames": ["Rose", "Cornflower", "Moss", "Iris", "Fern", "Foxglove", "Marigold", "Pond"],
+      "day": {
+        "page": "#C4D1BC",
+        "panel": "#E6EEE1",
+        "plot": "#D6E0CE",
+        "band": "#F3F8EF",
+        "hover": "#D7E2D0",
+        "press": "#C3D0B9",
+        "rule": "#B6C3AD",
+        "edge": "#757E6E",
+        "ink": "#181C15",
+        "ink-2": "#444A3F",
+        "select": "#206B38",
+        "on-select": "#F3F8EF",
+        "slots": ["#D04593", "#1951C5", "#7C8000", "#8163EE", "#008C64", "#BA48D4", "#BF6200", "#0084AC"]
+      },
+      "night": {
+        "page": "#09130B",
+        "panel": "#18251A",
+        "plot": "#1C291F",
+        "band": "#2D3D30",
+        "hover": "#253528",
+        "press": "#324235",
+        "rule": "#38493B",
+        "edge": "#78847A",
+        "ink": "#D6DDD7",
+        "ink-2": "#A7B1A9",
+        "select": "#82CB92",
+        "on-select": "#1C291F",
+        "slots": ["#F462A4", "#56A2F2", "#80A100", "#9668F3", "#00BB7D", "#C955C8", "#F96A56", "#009B92"]
+      }
+    },
+    "harbor": {
+      "name": "Harbor",
+      "tint": {
+        "day": { "plot": 0.035, "band": 0.018 },
+        "night": { "plot": 0.05, "band": 0.045 }
+      },
+      "slotNames": ["Aqua", "Navy", "Orchid", "Violet", "Green", "Pink", "Moss", "Teal"],
+      "day": {
+        "page": "#BECFDA",
+        "panel": "#E3EDF4",
+        "plot": "#D1DFE9",
+        "band": "#F0F7FC",
+        "hover": "#D2E0EA",
+        "press": "#BCCDD9",
+        "rule": "#AFC1CC",
+        "edge": "#707C85",
+        "ink": "#161B1F",
+        "ink-2": "#41494F",
+        "select": "#0859AC",
+        "on-select": "#F0F7FC",
+        "slots": ["#0285B1", "#3A45CF", "#A01989", "#9060EA", "#057648", "#CD489D", "#9A7700", "#0E8C71"]
+      },
+      "night": {
+        "page": "#08111D",
+        "panel": "#162232",
+        "plot": "#1B2634",
+        "band": "#2A394C",
+        "hover": "#233144",
+        "press": "#2F3E51",
+        "rule": "#364558",
+        "edge": "#77818F",
+        "ink": "#D5DBE3",
+        "ink-2": "#A6AFBA",
+        "select": "#78BFF9",
+        "on-select": "#1B2634",
+        "slots": ["#01AFD7", "#417DFC", "#DD4BA1", "#AF88E0", "#00B855", "#DC7C93", "#769305", "#009493"]
+      }
+    },
+    "slate": {
+      "name": "Slate",
+      "monochrome": true,
+      "slotNames": ["Ink", "Dark gray", "Light gray", "Gray", "Gray", "Gray", "Gray", "Gray"],
+      "day": {
+        "page": "#BABFC2",
+        "panel": "#DADDDF",
+        "plot": "#C3C8CB",
+        "band": "#EDEFF0",
+        "hover": "#C8CDD0",
+        "press": "#B6BCC0",
+        "rule": "#ACB6BB",
+        "edge": "#737D83",
+        "ink": "#171C1F",
+        "ink-2": "#414A4F",
+        "select": "#171C1F",
+        "on-select": "#EDEFF0",
+        "slots": ["#171C1F", "#4C585F", "#646F76", "#56626A", "#56626A", "#56626A", "#56626A", "#56626A"]
+      },
+      "night": {
+        "page": "#0F1214",
+        "panel": "#1D2226",
+        "plot": "#15191C",
+        "band": "#2E363B",
+        "hover": "#2A3136",
+        "press": "#373F45",
+        "rule": "#3C454B",
+        "edge": "#78838A",
+        "ink": "#D3D9DB",
+        "ink-2": "#A3ACB1",
+        "select": "#D3D9DB",
+        "on-select": "#15191C",
+        "slots": ["#D3D9DB", "#99A4AA", "#6F7A81", "#87929A", "#87929A", "#87929A", "#87929A", "#87929A"]
+      }
+    }
+  }
+}

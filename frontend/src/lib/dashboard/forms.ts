@@ -204,6 +204,7 @@ export function hasHistory(series: AnySeries): boolean {
   return 'field' in series.source ? series.source.history !== undefined : 'latency' in series.source
 }
 
-function familyOf(description: PanelDescription) {
+/** The one family of series a type can have in place of a fixed list. */
+export function familyOf(description: PanelDescription) {
   return description.source === 'host' ? description.family : undefined
 }

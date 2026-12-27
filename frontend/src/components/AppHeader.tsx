@@ -24,6 +24,7 @@ export function AppHeader({
   status,
   editing,
   controlsRef,
+  menuGivesWay,
 }: {
   /** The page in view, which is all a phone's row has room to say. */
   pageName?: string
@@ -33,6 +34,8 @@ export function AppHeader({
   status: ReactNode
   editing: boolean
   controlsRef: Ref<HTMLDivElement>
+  /** See `MobileMenu`. */
+  menuGivesWay?: boolean
 }) {
   const phone = useMediaQuery(PHONE)
   const narrow = useMediaQuery(NARROW)
@@ -53,7 +56,7 @@ export function AppHeader({
     return (
       <>
         <header className={ROW}>
-          <MobileMenu pages={pages} controlsRef={controlsRef} />
+          <MobileMenu pages={pages} controlsRef={controlsRef} givesWay={menuGivesWay} />
           <h1 className="min-w-0 truncate text-[15px] font-bold">{pageName ?? 'Spark Dashboard'}</h1>
           <span className="ml-auto">
             <Clock />

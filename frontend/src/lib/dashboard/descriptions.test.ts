@@ -23,7 +23,7 @@ describe('the series ids', () => {
     const ids = Object.fromEntries(entries.map(([type, d]) => [type, d.series.map((s) => s.id)]))
 
     // Changing these is a new version with a migration, not an edit here.
-    expect(DASHBOARD_SCHEMA_VERSION).toBe(3)
+    expect(DASHBOARD_SCHEMA_VERSION).toBe(4)
     expect(ids).toEqual({
       'gpu-utilization': ['util'],
       'gpu-temperature': ['temp'],
@@ -60,6 +60,12 @@ describe('every description', () => {
     for (const [type, { series }] of entries) {
       expect(new Set(series.map((s) => s.id)).size, type).toBe(series.length)
       expect(new Set(series.map((s) => s.label)).size, type).toBe(series.length)
+    }
+  })
+
+  it('gives each of its series a color of its own', () => {
+    for (const [type, { series }] of entries) {
+      expect(new Set(series.map((s) => s.color)).size, type).toBe(series.length)
     }
   })
 

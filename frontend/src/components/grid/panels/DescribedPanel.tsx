@@ -8,6 +8,7 @@ import {
   latencyModeControlWidth,
   retentionControlWidth,
 } from '@/components/engines/controlWidths'
+import { useColors } from '@/hooks/useColors'
 import { useConnectionLost } from '@/hooks/useConnectionLost'
 import type { ElementSize } from '@/hooks/useElementSize'
 import { useLatencyMode } from '@/hooks/useLatencyMode'
@@ -20,7 +21,7 @@ import {
   type GpuDescription,
   type HostDescription,
 } from '@/lib/dashboard/descriptions'
-import { isTrendForm, shownSeries, type TrendForm, type ValueForm } from '@/lib/dashboard/forms'
+import { isTrendForm, type TrendForm, type ValueForm } from '@/lib/dashboard/forms'
 import { excursions, missedTarget } from '@/lib/dashboard/limits'
 import {
   hasServed,
@@ -320,9 +321,10 @@ interface ReadingsProps {
 }
 
 function Readings({ panel, described, source, note }: ReadingsProps) {
+  const { colors } = useColors()
   const readings = useMemo(
-    () => resolveReadings(described, shownSeries(panel)),
-    [described, panel],
+    () => resolveReadings(described, panel, colors),
+    [described, panel, colors],
   )
   const notice = noticeOf(described) ?? unreported(readings, source.source)
   return notice ? (

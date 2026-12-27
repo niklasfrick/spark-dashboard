@@ -1,41 +1,55 @@
 ---
 name: Spark Dashboard
-description: Quiet until it matters. Normal is neutral, and saturated colour means a value is outside its limits now.
+description: Warm, and colored by what is measured. Amber and red are kept for a value outside its limits now.
 colors:
-  page: "#BABFC2"
-  panel: "#DADDDF"
-  plot: "#C3C8CB"
-  band: "#EDEFF0"
-  hover: "#C8CDD0"
-  press: "#B6BCC0"
-  rule: "#ACB6BB"
-  edge: "#737D83"
-  ink: "#171C1F"
-  ink-2: "#414A4F"
-  mark: "#56626A"
+  page: "#DEC8B1"
+  panel: "#F6E9DB"
+  plot: "#ECD9C5"
+  band: "#FDF4EB"
+  hover: "#EEDAC7"
+  press: "#DDC6AE"
+  rule: "#D0B9A1"
+  edge: "#877766"
+  ink: "#201912"
+  ink-2: "#51453A"
   warn: "#EFA000"
   on-warn: "#171C1F"
   crit: "#C0142C"
   on-crit: "#FFFFFF"
-  select: "#171C1F"
-  on-select: "#EDEFF0"
-  night-page: "#0F1214"
-  night-panel: "#1D2226"
-  night-plot: "#15191C"
-  night-band: "#2E363B"
-  night-hover: "#2A3136"
-  night-press: "#373F45"
-  night-rule: "#3C454B"
-  night-edge: "#78838A"
-  night-ink: "#D3D9DB"
-  night-ink-2: "#A3ACB1"
-  night-mark: "#87929A"
+  select: "#006191"
+  on-select: "#FDF4EB"
+  c1: "#C85C00"
+  c2: "#2E50C7"
+  c3: "#A62695"
+  c4: "#8E60EA"
+  c5: "#008D59"
+  c6: "#D54093"
+  c7: "#8E6C02"
+  c8: "#0885AD"
+  night-page: "#180E08"
+  night-panel: "#2C1E16"
+  night-plot: "#33271F"
+  night-band: "#47372C"
+  night-hover: "#3C2D22"
+  night-press: "#49392F"
+  night-rule: "#504035"
+  night-edge: "#897E76"
+  night-ink: "#E0D9D5"
+  night-ink-2: "#B5ACA6"
   night-warn: "#CE910E"
   night-on-warn: "#15191C"
   night-crit: "#D42C3C"
   night-on-crit: "#FFFFFF"
-  night-select: "#D3D9DB"
-  night-on-select: "#15191C"
+  night-select: "#74C2EE"
+  night-on-select: "#33271F"
+  night-c1: "#FC6645"
+  night-c2: "#0AA8F7"
+  night-c3: "#CE7CC7"
+  night-c4: "#8472FE"
+  night-c5: "#03BA7D"
+  night-c6: "#E44C98"
+  night-c7: "#80A100"
+  night-c8: "#0A9B91"
 typography:
   figure:
     fontFamily: "B612, sans-serif"
@@ -115,58 +129,98 @@ components:
 
 ## Overview
 
-**Creative North Star: "Quiet until it matters"**
+**Creative North Star: "Every measure has its color, and trouble has two"**
 
-The operator looks at this page for hours and needs it for seconds. It follows high-performance HMI practice from control rooms. A healthy page is grey. A value outside its limits is the only coloured thing on it, so the eye finds it without searching.
+The operator looks at this page for hours and needs it for seconds. For the hours it is warm, and colored by what is measured, also when the host is idle. For the seconds it follows high-performance HMI practice from control rooms: a value outside its limits fills a header or a plate in amber or red, with an icon and words. Nothing else on the page looks like that, so the eye finds it without searching.
 
 These rules decide arguments. When two of them conflict, the lower number wins.
 
-1. **Colour means out of limits, now.** Nothing else gets a saturated colour: not a brand, a series, a button, a link, a delete action, or an excursion that has ended. The one exception is a lost connection.
+1. **Amber and red mean out of limits, now.** Nothing else is given them: not a brand, a button, a delete action, or an excursion that has ended. No preset gives a series the alarm colors themselves, and only an alarm fills a plate or a header. The one exception is a lost connection. Every other color says what is measured, and the operator may change it.
 2. **Draw no range that is not a real limit.** The light band is a claim that values inside it are fine. No limit, no band.
 3. **The value is part of every form.** It can be read across a desk, and it sits with the scale that explains it.
-4. **State is never colour alone.** It also has an icon, a word and a filled shape.
+4. **State is never color alone.** It also has an icon, a word and a filled shape.
 5. **Lines tell the truth.** No smoothing curve, no hidden spike, no interpolation across a gap, no second y-axis.
 6. **The panel's own box decides its detail.** Not the window, not the panel type.
 7. **Say what is missing in words.** Never a zero, a dash or an empty plot.
 
 ## Colors
 
-Two neutral ramps with the same token names. Day is a clean mid grey, not a white page. Night is chosen for a dark room: soft light ink, no pure black, no neon. It is not Day inverted. The theme follows the system until the operator picks one, and the browser keeps the choice.
+A **color preset** gives the grounds, the accent and eight series colors, each for Day and for Night. **Terra** is the default. Day is warm sand, not a white page. Night is for a dark room: warm and dark, never black, and no neon. It is not Day inverted. The theme follows the system until the operator picks one, and the browser keeps the choice. The preset and the operator's own colors are part of the dashboard, so every screen shows the same.
+
+| Preset | What it is |
+|---|---|
+| **Terra** | Warm sand, with terracotta in the lead |
+| **Dusk** | Vivid. Rose by day, plum by night |
+| **Linen** | Calm. Light paper and soft colors |
+| **Garden** | Sage green with flower colors |
+| **Harbor** | Cool. Blue-gray with sea colors |
+| **Slate** | Grays. Color only for alarms |
+
+All values are in `frontend/src/lib/color/presets.json`. These are Terra's:
 
 | Token | Day | Night | Use |
 |---|---|---|---|
-| `page` | #BABFC2 | #0F1214 | Behind the panels, the header |
-| `panel` | #DADDDF | #1D2226 | Panel, button, menu, popover |
-| `plot` | #C3C8CB | #15191C | Plot ground, empty part of a scale |
-| `band` | #EDEFF0 | #2E363B | In-range part of a scale, text input |
-| `hover` | #C8CDD0 | #2A3136 | Hovered control |
-| `press` | #B6BCC0 | #373F45 | Pressed control |
-| `rule` | #ACB6BB | #3C454B | Gridline, table rule |
-| `edge` | #737D83 | #78838A | Control border, panel outline in edit mode |
-| `ink` | #171C1F | #D3D9DB | Text, primary line, pointer, focus ring |
-| `ink-2` | #414A4F | #A3ACB1 | Secondary text, axis text, limit lines |
-| `mark` | #56626A | #87929A | Columns, level and gauge fill, area wash |
-| `series-2` | #4C585F | #99A4AA | Second line |
-| `series-3` | #646F76 | #6F7A81 | Third line |
-| `part-1` | #4F595F | #7D888F | Bottom part of a stack |
-| `part-2` | #6B767D | #626D74 | Second part |
-| `part-3` | #828C94 | #4B565C | Third part |
-| `heat-1` to `heat-5` | #E3E7E9 #BCC4C9 #929DA3 #68747B #38434A | #23292D #3B454B #59656C #7F8B92 #B4BEC3 | Heatmap, 20 points per step |
+| `page` | #DEC8B1 | #180E08 | Behind the panels, the header |
+| `panel` | #F6E9DB | #2C1E16 | Panel, button, menu, popover |
+| `plot` | #ECD9C5 | #33271F | Plot ground, empty part of a scale |
+| `band` | #FDF4EB | #47372C | In-range part of a scale, text input |
+| `hover` | #EEDAC7 | #3C2D22 | Hovered control |
+| `press` | #DDC6AE | #49392F | Pressed control |
+| `rule` | #D0B9A1 | #504035 | Gridline, table rule |
+| `edge` | #877766 | #897E76 | Control border, panel outline in edit mode |
+| `ink` | #201912 | #E0D9D5 | Text, pointer, focus ring |
+| `ink-2` | #51453A | #B5ACA6 | Secondary text, axis text, limit lines |
+| `select` / `on-select` | #006191 / #FDF4EB | #74C2EE / #33271F | The accent: primary button, chosen option, current page tab, text selection |
 | `warn` / `on-warn` | #EFA000 / #171C1F | #CE910E / #15191C | Above the warning limit, now |
 | `crit` / `on-crit` | #C0142C / #FFFFFF | #D42C3C / #FFFFFF | Above the critical limit, now |
-| `select` / `on-select` | #171C1F / #EDEFF0 | #D3D9DB / #15191C | Primary button, chosen option, text selection |
 
-`mark` and all fills are neutral in both themes. `warn` and `crit` are for fills only. Text on them uses `on-warn` and `on-crit`. Never set text in amber or red. Labels on `part-1` are white in Day and `page` in Night. Labels on `part-2` are white in both.
+- **Grounds**, `page` to `edge`, are one hue. A preset fixes how light each is, and a ground color of the operator's own never changes that, so text reads as well on it.
+- **Ink** is all text. Text never wears a series color, the accent, amber or red.
+- **The accent** is what the operator can press or has chosen. It is never warm, because it stands beside the alarms in the header. Focus rings stay `ink`.
+- **`warn` and `crit`** are the same in every preset, and for fills only. Text on them uses `on-warn` and `on-crit`.
+
+### Series colors
+
+A series wears one of the eight by what it measures. `descriptions.ts` says which.
+
+| Slot | In Terra | Day | Night | Warm |
+|---|---|---|---|---|
+| 1 | Terracotta | #C85C00 | #FC6645 | yes |
+| 2 | Blue | #2E50C7 | #0AA8F7 | |
+| 3 | Plum | #A62695 | #CE7CC7 | yes |
+| 4 | Violet | #8E60EA | #8472FE | |
+| 5 | Green | #008D59 | #03BA7D | |
+| 6 | Rose | #D54093 | #E44C98 | yes |
+| 7 | Citron | #8E6C02 | #80A100 | yes |
+| 8 | Teal | #0885AD | #0A9B91 | |
+
+- **A series keeps its color** in every chart type, on every page, and whichever other series are shown or hidden. The same measure has the same slot in every panel type, and no two series of one type share a slot. The sum of a stack is a series of its own.
+- **Slot 1 covers the most area:** utilization, live throughput, active requests, read and receive.
+- **A series with limits wears 2, 4, 5 or 8.** Its chart can show amber and red, and so they never sit beside a warm line.
+- **All eight cannot be told apart by everyone.** So every line also has its name. Colors that share a plot by default are held apart, also for a dichromat, and `presets.test.ts` checks it. One pair is not: the line of used memory is close to the color of the CPU part below it.
+- **Tint.** A plot, its band, a gauge's track and a level's track take the hue of the panel's first series, at the ground's own lightness. In rows each row takes its own. How strong the tint is belongs to the preset. Slate has none.
+- **A tint is never dark red.** By night, a hue from pink over red to orange goes to plum or to orange-brown, whichever is nearer. A calm panel must not look like trouble. The line keeps its color.
+- **A part of a stack** is a large fill. By day it is the series color let down with `band`, 62 % color, and its name is `ink`. By night it is solid, and its name is `page`.
+- **A heatmap and cells** use five steps of their series color. More is darker by day and lighter by night.
+- **A key**, a short mark in the series color, stands beside a name where a panel has several series. It is the only color in a table or a figure.
+- **With the connection lost**, series go to `ink-2`.
+
+### The operator's own colors
+
+The operator may pick another preset, a ground, an accent, any of the eight, and a color for one series, in one panel or everywhere. The most specific choice wins: the panel's, then the series' everywhere, then the slot. Alarm colors are not a choice.
+
+A choice is stored as it was picked. What is drawn has at least 3:1 on every plot, band and panel, in any tint: a color that has less is darkened by day or lightened by night, no further than that takes, and keeps its hue. The settings say so. A color close to amber or red is allowed, with a note, because an alarm never relies on its color alone.
 
 ### State
 
-- **In range:** no colour, no icon, no "OK" badge. The header says "No limit exceeded".
+- **In range:** no amber or red, no icon, no "OK" badge. The header says "No limit exceeded".
 - **Warning:** the value sits on a `warn` plate, with a 1.5 px `on-warn` outline in Day. The subtitle becomes a triangle icon and "Above 70 °C for 1 min 31 s".
-- **Critical:** the whole panel header is filled `crit`. The subtitle becomes an octagon icon and "Critical, above 90 % for 4 s". Critical is larger than warning, so the two differ without colour. In a figure, gauge or level the value also has a `crit` plate.
+- **Critical:** the whole panel header is filled `crit`. The subtitle becomes an octagon icon and "Critical, above 90 % for 4 s". Critical is larger than warning, so the two differ without color. In a figure, gauge or level the value also has a `crit` plate.
 - The header lists every panel with a value outside its limits, worst first. A panel has one entry, for the worst of its values, and a value that two panels show has one too. Each entry is a button that takes the operator to its panel.
-- An excursion that ended stays in the plot as a `mark` fill above the limit.
+- An excursion that ended stays in the plot as a fill above the limit, in the series color at 75 %.
 - A state starts after 2 s above the limit and ends with the first reading below it, or at a gap in the data. A shorter spike shows in the plot only. A value without a history takes its state at once and shows no duration. Nothing blinks.
-- Limits come from `frontend/src/lib/theme.ts`: GPU temperature 70 and 85 °C, GPU power 80 and 95 % of its limit, CPU 80 and 95 %, memory 90 and 95 %, since a unified host with a model loaded sits at 86 % by design, KV cache 70 and 90 %. Any swapped request is critical, because that count is live. Preemptions are a total since the last reset, so a past one says nothing about now and they have no limit. No other metric has limits today. One busy core is normal work, so cores stay neutral.
+- Limits come from `frontend/src/lib/theme.ts`: GPU temperature 70 and 85 °C, GPU power 80 and 95 % of its limit, CPU 80 and 95 %, memory 90 and 95 %, since a unified host with a model loaded sits at 86 % by design, KV cache 70 and 90 %. Any swapped request is critical, because that count is live. Preemptions are a total since the last reset, so a past one says nothing about now and they have no limit. No other metric has limits today. One busy core is normal work, so cores have no limits.
+- **A series color never fills a plate, a header or an icon, and an alarm color never draws a series.** Critical is the only filled header. Both states carry an icon and words, and both are listed in the page header.
 - **Only a live figure takes a state.** A retained one, such as a total or a share of all requests since a date, tells of weeks and not of now. It never has a limit, a state or an entry in the header. SLO goodput has targets instead, 90 and 99 %: plain ticks on its scale, without a band, and the worst miss in words ahead of the source, "Combined is below 90 %, Qwen3-32B". Under 300 px wide only those words are there.
 
 ## Typography
@@ -208,7 +262,7 @@ B612 sits high in its line box, so move a figure down by 6.5 % of its size to ce
 - The header reads: the product, the page tabs, the alarms, the controls, the clock. **The tabs come before the alarms.** The current page's tab is always whole. Where the row is short, the alarms fold first, into "5 more" and at last into "6 alarms", with the state of the worst one. Then the other tabs fold into "4 more". Under 1200 px wide the alarms have a line of their own. Under 1024 px the product's name goes.
 - Panel padding is 10/12 px. Small: 8/10. Large: 14/16.
 - Header to plot is 10 px, 5 when small, 14 when large.
-- Line weights: 1 px for rules, borders and gridlines, 1.5 px for limits and ticks, 1.75 px for second and third series, 2.25 px for the primary line, 2 px for focus, selection and popover borders.
+- Line weights: 1 px for rules, borders and gridlines, 1.5 px for limits and ticks, 2.25 px for the first line of a plot, 1.75 px for the others, 2 px for focus, selection and popover borders.
 
 ### Panel anatomy
 
@@ -244,16 +298,16 @@ One radius, 3 px, for panels, plates and controls. 2 px inside a menu. Marks hav
 - **In-range band.** `band` from zero to the warning limit, only where a limit exists.
 - **Limit line.** 1.5 px, dashed 6 on 4 off, `ink-2`, full width. Its number stands at the right end.
 - **Clock.** Whole minutes, 12 px, every minute, or every second minute if a minute is under 42 px wide. Ticks move with the data. Drop a label that would be cut off.
-- **Pointer.** A 10 x 12 px triangle outside the scale, pointing into it at the current value. It is the same sign in every form with a scale. It takes the state colour.
+- **Pointer.** A 10 x 12 px triangle outside the scale, pointing into it at the current value. It is the same sign in every form with a scale. It is `ink`. In a state it takes the state color with an `ink` edge, because by day amber alone is too weak and a series may be warm.
 - **Peak note.** A ring on the highest reading and "Peak 97 at 12:11". The label takes the first place free of the line and the plot edge. If there is none, the ring stands alone. No note if the peak is less than 12 s old.
-- **Excess.** The area between the limit and the line. Amber above warning and red above critical for the excursion still running, `mark` for earlier ones.
+- **Excess.** The area between the limit and the line. Amber above warning and red above critical for the excursion still running, the series color at 75 % for earlier ones.
 
 ### Honest lines
 
 Whole-number sources, sampled twice a second, draw stairs the machine never made. Draw them in two steps.
 
 1. **Undo the rounding.** Where two runs of equal readings differ by one step, the line crosses at the halfway point between them. A larger change is a real jump and stays one. The line never leaves a reading by more than half a step.
-2. **One point per 2 px.** The point is the mean of its slice of time. An envelope in `mark` at 35 % shows the lowest and highest raw reading in that slice, so no spike is lost. Slices start at fixed times, so a moving line does not shimmer.
+2. **One point per 2 px.** The point is the mean of its slice of time. An envelope in the series color at 35 % shows the lowest and highest raw reading in that slice, so no spike is lost. Slices start at fixed times, so a moving line does not shimmer.
 
 Join points with straight segments. No splines. A gap in the data is a gap in the line. The peak, the limits and the reading line use raw readings.
 
@@ -275,19 +329,19 @@ The panel settings offer only the forms the data supports. **Auto** is the form 
 | Table | Exact values, mixed units | Anything |
 
 - **Figure.** The value at the left, centred in height. Below it, low, peak and average of the window. *Smaller:* average goes under 260 px wide or where the row has no room for it, then low, then the row goes under 150 high. Several are a tile each, as wide as the longest name and value, or a table where that does not fit.
-- **Gauge.** A 240 degree arc, 15 % of the radius thick, `plot` ground and `band` in range. The fill is 44 % of the arc's thickness, in `mark` or the state colour. The pointer touches the inside of the arc and a 2.5 px `ink` line crosses the arc there, so the reading ends on the scale. The value and unit are in the centre. Numbers stand outside. *Smaller:* under 240 px of plot the limits move below as text. Under 100 px high it is a half arc with the value inside and no numbers.
+- **Gauge.** A 240 degree arc, 15 % of the radius thick, `plot` ground and `band` in range. The fill is 44 % of the arc's thickness, in the series color, or in the state color with an `ink` edge. The pointer touches the inside of the arc and a 2.5 px `ink` line crosses the arc there, so the reading ends on the scale. The value and unit are in the centre. Numbers stand outside. *Smaller:* under 240 px of plot the limits move below as text. Under 100 px high it is a half arc with the value inside and no numbers.
 - **Level.** The value above a horizontal scale of 10 to 72 px. Same ground, band, fill and pointer as the gauge. Limits are ticks with numbers below, and names from 380 px, and without limits the half where it has room. Several are one row each: name, scale, value, or the scale below the other two where it would be under 96 px long. *Smaller:* in a low, wide panel the value moves to the header. Under 44 px of plot the numbers go.
-- **Line.** 2.25 px, `ink`, round joins. *Smaller:* the peak note goes, then the axis text, then only the line, band, limits and pointer stay.
-- **Area.** The line plus a `mark` wash at 30 % down to zero. The scale always starts at zero. *Smaller:* as line.
-- **Columns.** Each is the mean of a slice of 2, 5, 10, 15, 20, 30 or 60 s that starts on the clock, so a closed column never changes. The slot is at least 11 px, 6 when small, with 2 px between columns. A slice that read zero is 1 px high, so it is not taken for one without data. The slice still filling is hollow. The part above a limit is split off and coloured like excess. *Smaller:* wider slices.
-- **Stacked area.** `part-1` at the bottom, 2 px of ground between parts, names inside at the left. The part the limits judge is at the bottom, has the `ink` line on its top edge and gives the header its value. What is left is empty scale. *Smaller:* names go.
-- **Heatmap.** One row per core, one column per slice of time, 1 px between cells, five steps with a key. Higher is darker by day and lighter by night. The header shows the busiest, and the subtitle says so. *Smaller:* under 4 px a row or 180 px wide it becomes one cell per core for now.
-- **Table.** One row per series: name, now, average, peak. Numbers right-aligned and tabular, "now" bold at 20 px. Rows are 28 px, 40 when large, with 1 px rules. *Smaller:* average and peak go, then the note of what a value is out of, then the head and the rules, at 19 px a row or up to 28 where there is height. Where a name still does not fit, it goes over its value, in two lines if it needs them. A name is never cut. Rows that do not fit are scrolled to, and none is cut in half. Events, logs and loaded models are lists in the same style. Their entries are history, so they are neutral. In a list only the name of a model may end in dots, with all of it on hover. Under 420 px wide an event has its detail below it, and under 240 a loaded model its size. Each column of figures has room for "Not reported" and "No reading". An engine that does not answer says "Health check failed", and below its facts what it failed on. A log shows whole lines only.
+- **Line.** 2.25 px, in its series color, round joins. *Smaller:* the peak note goes, then the axis text, then only the line, band, limits and pointer stay.
+- **Area.** The line plus a wash of its color at 30 % down to zero. The scale always starts at zero. *Smaller:* as line.
+- **Columns.** In the series color. Each is the mean of a slice of 2, 5, 10, 15, 20, 30 or 60 s that starts on the clock, so a closed column never changes. The slot is at least 11 px, 6 when small, with 2 px between columns. A slice that read zero is 1 px high, so it is not taken for one without data. The slice still filling is hollow. The part above a limit is split off and colored like excess. *Smaller:* wider slices.
+- **Stacked area.** Each part in its series color, as "Series colors" says, 2 px of ground between parts, names inside at the left. What the limits judge, the sum of the lower parts or else the bottom part, has a line in its own color on its top edge and gives the header its value. What is left is empty scale. *Smaller:* names go.
+- **Heatmap.** One row per core, one column per slice of time, 1 px between cells, five steps of the series color with a key. Higher is darker by day and lighter by night. The header shows the busiest, and the subtitle says so. *Smaller:* under 4 px a row or 180 px wide it becomes one cell per core for now.
+- **Table.** One row per series: name, now, average, peak. Numbers right-aligned and tabular, "now" bold at 20 px. Rows are 28 px, 40 when large, with 1 px rules. *Smaller:* average and peak go, then the note of what a value is out of, then the head and the rules, at 19 px a row or up to 28 where there is height. Where a name still does not fit, it goes over its value, in two lines if it needs them. A name is never cut. Rows that do not fit are scrolled to, and none is cut in half. Events, logs and loaded models are lists in the same style. Their entries are history, so they have no color. In a list only the name of a model may end in dots, with all of it on hover. Under 420 px wide an event has its detail below it, and under 240 a loaded model its size. Each column of figures has room for "Not reported" and "No reading". An engine that does not answer says "Health check failed", and below its facts what it failed on. A log shows whole lines only.
 
 ### Several series
 
 - **Which ones.** All of a panel's series, until the operator picks. Where some are parts of another, as memory in use is made of GPU, CPU and cache, only the stacked area and the table show them all. Every other form shows the sum alone, and ticking a part adds it. The settings tick what is drawn.
-- **Up to 3, same unit, no limits:** overlay them. `ink` at 2.25 px, then `series-2` and `series-3` at 1.75 px. Write each name at its line's end. If names collide, move them apart and join each to its line with a thin leader. The header keeps a line key, name and value for each. The scale moves to the left.
+- **Up to 3, same unit, no limits:** overlay them. Each in its own color, the first at 2.25 px, the others at 1.75 px. Write each name at its line's end. If names collide, move them apart and join each to its line with a thin leader. The header keeps a line key, name and value for each. The scale moves to the left.
 - **More than 3, different units, or a series with limits:** small multiples. One row each with its name, value and own scale from zero. All rows share one clock at the bottom, and its gridlines run through every row. A plate keeps 4 px from the name over it.
 - **Never two y-axes.** A row's scale loses its numbers before its name is cut. Under 200 px wide, or where a row would be under 28 px high, a plot under 60 px wide or the header cannot hold every figure at 16 px, show the names and values as a list with no plot.
 - **Totals.** A count without a history or a full scale has no place in a trend, a gauge or a level. It stands in one 28 px line under it, 12 px name and 14 px bold value. The line goes under 200 px of panel height. One that does not fit is left out, and on hover.
@@ -309,7 +363,7 @@ One series without a value, in a panel that has others, says so where its value 
 - **Metrics off:** "Relaunch it with `--metrics`." Name the flag.
 - **Key needed:** the engine refused the dashboard. Name the key to set.
 - **Warming up:** words until the first reading. After it, the line starts where the data starts.
-- **Connection lost:** the header says so on a `crit` plate, with the time of the last values. All state colour leaves the panels, because nothing is known about now. Figures go to `ink-2` at 400.
+- **Connection lost:** the header says so on a `crit` plate, with the time of the last values. All state color leaves the panels and series go to `ink-2`, because nothing is known about now. Figures go to `ink-2` at 400.
 
 ### Controls
 
@@ -318,13 +372,13 @@ One series without a value, in a panel that has others, says so where its value 
 | State | Button, select, input, option | Primary or chosen |
 |---|---|---|
 | Default | `panel`, or `band` for a text input | `select` with `on-select` |
-| Hover | `hover`. A text input stays `band` and gets an `ink` border | `ink-2` |
+| Hover | `hover`. A text input stays `band` and gets an `ink` border | `select`, 30 % toward `ink-2` |
 | Focus | 2 px `ink` ring, 2 px away | the same ring |
-| Active | `press` | `mark` |
+| Active | `press` | `select`, 60 % toward `ink-2` |
 | Disabled | 45 % opacity, `not-allowed` cursor | the same |
 
 - **Quiet button:** no border or ground until hover. For icon buttons and Remove panel.
-- **Tabs:** `ink-2` text on the page. Current is a `panel` ground with bold `ink`. Active is `band`.
+- **Tabs:** `ink-2` text on the page. Current is `select` with bold `on-select`. Active is `band`.
 - **Segmented control:** one border, 1 px dividers, chosen part in `select`.
 - **Menu:** 32 px rows, a check on the chosen row, unavailable rows disabled with the reason in the row.
 - **Removing** is a quiet button with a trash icon and clear words, with Undo after it. It is not red.
@@ -335,16 +389,27 @@ The header becomes the edit bar: the page name, "Charts are paused at 12:11:52",
 
 A panel in edit mode has a settings button and a remove button in its header. Under 240 px wide it has the settings button alone. The figure shrinks to make room, or goes until editing ends, and nothing below the header moves.
 
-Panel settings open beside the selected panel, never over it, 344 px wide. In order: title, chart type as icon tiles in rows of 4, the series shown, time window, source, then Remove panel and Done. A control that would change nothing is not shown. A choice shows in the panel at once.
+Panel settings open beside the selected panel, never over it, 344 px wide. In order: title, chart type as icon tiles in rows of 4, the series shown with the color of each, time window, source, then Remove panel and Done. A control that would change nothing is not shown. A choice shows in the panel at once.
+
+### Picking colors
+
+The page is the preview. Every pick shows on it at once, so nothing that picks colors may cover it.
+
+- **The whole dashboard.** The palette button in the header opens Colors, 344 px wide, at the right edge under the header. On a phone it has the lower 55 % of the screen, and the page scrolls above it. In order: the presets as tiles in two columns, "Custom" beside them once there are own colors, the background, the accent, the eight series colors, then Reset all, Discard and Save colors. The buttons and the words above them stay in view while the rest scrolls.
+- **One series.** Its swatch stands at the end of its row in the panel settings, and in a row "Color" where the panel has one series. The editor opens below the row. It always says where the color holds: "Only in this panel.", "On every Latency panel." or "From the preset."
+- **A swatch** is 28 px, 44 on a phone. The chosen one has a 2 px `ink` frame, so it is not told by its color alone.
+- **A hex field** keeps what was typed. While that is no color, the last good one stays in use, and "Write a color as #RRGGBB." stands below it once the field is left.
+- **Notes** say in words what was done to a color to keep it readable, and what it may be taken for. Nothing is refused.
 
 ### Motion
 
-Motion only shows a change. Ground and border colours change over 150 ms, a state plate over 200 ms. Menus and popovers open in 150 ms. A panel that moves in edit mode takes 200 ms. All use ease-out. Values never count up, lines never animate in, and nothing moves on page load. With `prefers-reduced-motion`, there are no transitions.
+Motion only shows a change. Ground and border colors change over 150 ms, a state plate over 200 ms. Menus and popovers open in 150 ms. A panel that moves in edit mode takes 200 ms. All use ease-out. Values never count up, lines never animate in, and nothing moves on page load. With `prefers-reduced-motion`, there are no transitions.
 
 ### Accessibility
 
 - Text has at least 4.5:1 against its real ground. Lines, fills with meaning and control borders have at least 3:1.
-- Three things are below 3:1 on purpose. Amber by day has an `ink` edge, a word and an icon. `part-3` has a name and a gap. Low heatmap steps have a key and a table.
+- Two things are below 3:1 on purpose. Amber by day has a dark edge, a word and an icon. Low heatmap steps have a key and a table.
+- Color is never the only sign of which series is which. Its name is at its line, on its part or beside its key.
 - Every chart has a text name with the metric, window and current value. Table is offered for every panel.
 - Alarms are a live region. Announce a change of state, not each value.
 - A thin mark is never the hover target. The whole plot is.
@@ -352,14 +417,15 @@ Motion only shows a change. Ground and border colours change over 150 ms, a stat
 ## Do's and Don'ts
 
 ### Do:
-- **Do** ask "does the operator need to act?" before using a colour. If not, it is grey.
-- **Do** check a new screen healthy first. It should look calm and a little dull.
+- **Do** ask "is it out of limits now?" before using amber or red. If not, it is another color.
+- **Do** check an idle page in Day and in Night. Every plot must show its color, and nothing may look like trouble.
 - **Do** drop detail in the order given when a box is small. Never shrink text below 12 px.
 - **Do** check both themes. A token needs a value in each.
 
 ### Don't:
 - **Don't** draw a "usual" range, a trend arrow or a green "healthy" mark.
-- **Don't** colour series, engines, GPUs or page tabs. Show provider pictures in grey.
+- **Don't** color by engine, GPU, page or rank. Show provider pictures in gray.
+- **Don't** give a series with limits a warm color. Don't make the accent warm.
 - **Don't** use a legend box where a name fits on the line.
-- **Don't** put a panel inside a panel, or a coloured stripe on a panel's edge.
+- **Don't** put a panel inside a panel, or a colored stripe on a panel's edge.
 - **Don't** hide the value behind hover, and don't blink, pulse, glow or count up.

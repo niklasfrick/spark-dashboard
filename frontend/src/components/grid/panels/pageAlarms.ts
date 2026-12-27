@@ -2,7 +2,6 @@ import type { Alarm } from '@/components/AlarmList'
 import { storedSlo } from '@/hooks/useSloSettings'
 import type { PageSource } from '@/lib/dashboard/pageSource'
 import { panelDescription } from '@/lib/dashboard/descriptions'
-import { shownSeries } from '@/lib/dashboard/forms'
 import { excursions } from '@/lib/dashboard/limits'
 import { resolveReadings, type Described, type SeriesReading } from '@/lib/dashboard/readings'
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
@@ -48,7 +47,7 @@ export function pageAlarms(panels: readonly DashboardPanel[], page: PageReadings
     targetsOf(panel, page).map((target) => ({ panel, target })),
   )
   for (const { panel, target } of targets) {
-    const readings = resolveReadings(target.described, shownSeries(panel))
+    const readings = resolveReadings(target.described, panel)
     // The history says which value it is, whichever panel type shows it.
     const idOf = ({ history, id }: SeriesReading) => history ?? `${panel.type}:${target.id}:${id}`
     const worst = excursions(readings, (key) => page.store.getChartData(key, '15m')).find(

@@ -1,22 +1,15 @@
 @import "tailwindcss";
 @import "@fontsource/b612/latin-400.css";
 @import "@fontsource/b612/latin-700.css";
+@import "./default-colors.css";
 
-/* DESIGN.md, "Colors". Every colour in the app is one of these names, chosen
-   once per theme. `data-theme` is set before the first paint by the script in
-   index.html, and by hooks/useTheme from then on. */
+/* DESIGN.md, "Colors". Every color in the app is one of these names. The grounds,
+   the ink, the accent and the alarms are in default-colors.css until
+   hooks/useColors puts the dashboard's own on <html>. `data-theme` is set before
+   the first paint by the script in index.html, and by hooks/useTheme from then
+   on. */
 :root {
   color-scheme: light;
-  --page: #BABFC2;
-  --panel: #DADDDF;
-  --plot: #C3C8CB;
-  --band: #EDEFF0;
-  --hover: #C8CDD0;
-  --press: #B6BCC0;
-  --rule: #ACB6BB;
-  --edge: #737D83;
-  --ink: #171C1F;
-  --ink-2: #414A4F;
   --mark: #56626A;
   --series-2: #4C585F;
   --series-3: #646F76;
@@ -36,26 +29,10 @@
   --on-heat-3: #171C1F;
   --on-heat-4: #FFFFFF;
   --on-heat-5: #FFFFFF;
-  --warn: #EFA000;
-  --on-warn: #171C1F;
-  --crit: #C0142C;
-  --on-crit: #FFFFFF;
-  --select: #171C1F;
-  --on-select: #EDEFF0;
 }
 
 [data-theme='night'] {
   color-scheme: dark;
-  --page: #0F1214;
-  --panel: #1D2226;
-  --plot: #15191C;
-  --band: #2E363B;
-  --hover: #2A3136;
-  --press: #373F45;
-  --rule: #3C454B;
-  --edge: #78838A;
-  --ink: #D3D9DB;
-  --ink-2: #A3ACB1;
   --mark: #87929A;
   --series-2: #99A4AA;
   --series-3: #6F7A81;
@@ -75,12 +52,6 @@
   --on-heat-3: #FFFFFF;
   --on-heat-4: #0F1214;
   --on-heat-5: #0F1214;
-  --warn: #CE910E;
-  --on-warn: #15191C;
-  --crit: #D42C3C;
-  --on-crit: #FFFFFF;
-  --select: #D3D9DB;
-  --on-select: #15191C;
 }
 
 /* DESIGN.md, "State". Amber is the weaker of the two on a light ground, so by
