@@ -19,7 +19,8 @@ import { stubWindowWidth } from '../test/windowWidth'
 
 // The colors of the whole dashboard, picked over the page they change: through
 // the application, with the real loading and saving over the fetch stub. What the
-// page wears is read off <html>. No spec here names a preset or a color of one.
+// page wears is read off <html>. Only the spec on Catppuccin names a preset or a color
+// of one.
 substituteWebSocket()
 
 /** The one after the default, which is where an arrow key goes. */
@@ -91,6 +92,20 @@ afterEach(() => {
 })
 
 describe('picking a preset', () => {
+  it('offers Catppuccin under its name, and the theme switch goes between its flavors', async () => {
+    await openPage()
+    await userEvent.click(colorsButton())
+    const group = within(dialog()).getByRole('group', { name: 'Catppuccin' })
+    expect(within(group).getAllByRole('radio').map((radio) => radio.getAttribute('aria-label')))
+      .toEqual(['Latte and Frappé', 'Latte and Macchiato', 'Latte and Mocha'])
+
+    await userEvent.click(tile('Latte and Mocha'))
+    expect(worn('panel')).toBe('#EFF1F5')
+    await userEvent.click(screen.getByRole('button', { name: 'Night theme' }))
+    expect(worn('panel')).toBe('#1E1E2E')
+    expect(tile('Latte and Mocha')).toBeChecked()
+  })
+
   it('works by keyboard alone, shows on the page at once, and is written once', async () => {
     const fetchMock = await openPage()
     colorsButton().focus()

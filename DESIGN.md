@@ -155,6 +155,7 @@ A **color preset** gives the grounds, the accent and eight series colors, each f
 | **Garden** | Sage green with flower colors |
 | **Harbor** | Cool. Blue-gray with sea colors |
 | **Slate** | Grays. Color only for alarms |
+| **Latte and Frappé**, **Latte and Macchiato**, **Latte and Mocha** | Catppuccin. Latte by day, the other flavor by night |
 
 All values are in `frontend/src/lib/color/presets.json`. These are Terra's:
 
@@ -178,6 +179,24 @@ All values are in `frontend/src/lib/color/presets.json`. These are Terra's:
 - **Ink** is all text. Text never wears a series color, the accent, amber or red.
 - **The accent** is what the operator can press or has chosen. It is never warm, because it stands beside the alarms in the header. Focus rings stay `ink`. An operator may still pick one that looks like an alarm. It is then an edge and not a fill, see "Controls".
 - **`warn` and `crit`** are the same in every preset, and for fills only. Text on them uses `on-warn` and `on-crit`.
+
+### Catppuccin
+
+The values are those of the [Catppuccin palette](https://github.com/catppuccin/palette) 1.8.0, so that who uses it elsewhere knows it here. Latte is its only light flavor, so it is the Day of all three.
+
+| Token | Latte | Frappé, Macchiato | Mocha |
+|---|---|---|---|
+| `page`, `panel` | Crust, Base | Crust, Base | Crust, Base |
+| `plot`, `band` | Mantle, Base | Mantle, Surface 0 | Surface 0, Surface 1 |
+| `hover`, `press` | Crust, Surface 0 | Surface 0, Surface 1 | Surface 0, Surface 1 |
+| `rule`, `edge` | Surface 0, Overlay 2 | Surface 1, Overlay 1 | Surface 2, Overlay 1 |
+| `ink`, `ink-2` | Text, Subtext 1 | Text, Subtext 1 | Text, Subtext 1 |
+| `select`, `on-select` | Mauve, Base | Mauve, Crust | Mauve, Crust |
+
+- **The eight** are Mauve, Sky, Peach, Blue, Green, Pink, Yellow and Teal. Red and Maroon are left out, because they look like a critical alarm.
+- **Mocha's plots are lighter than its panels.** Its Mantle is near black, and a tint does not show on it.
+- **Five values are changed**, all in Latte. They had less than 3:1 as a line, and are darkened no further than that takes: Sky #04A5E5 to #038DC4, Peach #FE640B to #E25703, Green #40A02B to #36971F, Pink #EA76CB to #CB5AAE, Yellow #DF8E1D to #BA7302.
+- **The dark flavors are pastels**, so their eight are closer to each other and to amber than those of the other presets. `presets.test.ts` holds them to lower distances, and says which.
 
 ### Series colors
 
@@ -397,7 +416,7 @@ Panel settings open beside the selected panel, never over it, 344 px wide. In or
 
 The page is the preview. Every pick shows on it at once, so nothing that picks colors may cover it.
 
-- **The whole dashboard.** The palette button in the header opens Colors, 344 px wide, at the right edge under the header. On a phone it has the lower 55 % of the screen, and the page scrolls above it. In order: the presets as tiles in two columns, "Custom" beside them once there are own colors, the background, the accent, the eight series colors, then Reset to Terra, Discard and Save colors. The buttons and the words above them stay in view while the rest scrolls. A draft with colors the operator made goes only after a question in the place of Discard, however it is left. Reset to Terra leaves the colors of single series.
+- **The whole dashboard.** The palette button in the header opens Colors, 344 px wide, at the right edge under the header. On a phone it has the lower 55 % of the screen, and the page scrolls above it. In order: the presets as tiles in two columns, "Custom" beside them once there are own colors, the Catppuccin ones as rows under that name, the background, the accent, the eight series colors, then Reset to Terra, Discard and Save colors. The buttons and the words above them stay in view while the rest scrolls. A draft with colors the operator made goes only after a question in the place of Discard, however it is left. Reset to Terra leaves the colors of single series.
 - **One series.** Its swatch stands at the end of its row in the panel settings, and in a row "Color" where the panel has one series. The editor opens below the row. It always says where the color holds: "Only in this panel.", "On every Latency panel." or "From the preset."
 - **A swatch** is 28 px, 44 on a phone. The chosen one has a 2 px `ink` frame, so it is not told by its color alone.
 - **A hex field** keeps what was typed. While that is no color, the last good one stays in use, and "Write a color as #RRGGBB." stands below it once the field is left.
@@ -410,7 +429,7 @@ Motion only shows a change. Ground and border colors change over 150 ms, a state
 ### Accessibility
 
 - Text has at least 4.5:1 against its real ground. Lines, fills with meaning and control borders have at least 3:1.
-- Two things are below 3:1 on purpose. Amber by day has a dark edge, a word and an icon. Low heatmap steps have a key and a table.
+- Three things are below 3:1 on purpose. Amber by day has a dark edge, a word and an icon. Low heatmap steps have a key and a table. A critical header on a panel of Frappé, 2.5:1, or Macchiato, 2.96:1, has its words and its icon in white.
 - Color is never the only sign of which series is which. Its name is at its line, on its part or beside its key.
 - Every chart has a text name with the metric, window and current value. Table is offered for every panel.
 - Alarms are a live region. Announce a change of state, not each value.

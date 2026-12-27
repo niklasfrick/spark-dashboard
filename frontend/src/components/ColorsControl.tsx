@@ -26,7 +26,15 @@ import { useColors } from '@/hooks/useColors'
 import { useDismissal } from '@/hooks/useDismissablePopover'
 import { useUnloadWarning } from '@/hooks/useUnloadWarning'
 import { accentNotes, colorName, slotNotes } from '@/lib/color/notes'
-import { DEFAULT_PRESET, PRESET_IDS, PRESETS, SLOTS, type Slot } from '@/lib/color/presets'
+import type { Theme } from '@/lib/color/oklch'
+import {
+  DEFAULT_PRESET,
+  PRESET_IDS,
+  PRESETS,
+  SLOTS,
+  type PresetId,
+  type Slot,
+} from '@/lib/color/presets'
 import { paint, resolveTheme } from '@/lib/color/resolve'
 import {
   changeColors,
@@ -228,6 +236,10 @@ export function ColorsDialog({
   )
 }
 
+/** The one published palette there is. Its presets stand under its name. */
+const CATPPUCCIN_IDS = PRESET_IDS.filter((id) => PRESETS[id].family)
+const PLAIN_IDS = PRESET_IDS.filter((id) => !PRESETS[id].family)
+
 /** The presets, and the operator's own colors beside them once there are any. */
 function Presets({
   colors,
@@ -241,47 +253,72 @@ function Presets({
   const name = useId()
   const own = hasOwn(colors)
   const preset = colors?.preset ?? DEFAULT_PRESET
+  const tile = (id: PresetId) => (
+    <Tile
+      key={id}
+      group={name}
+      label={PRESETS[id].name}
+      colors={{ preset: id }}
+      chosen={!own && id === preset}
+      onPick={onPick}
+      bothThemes={PRESETS[id].family !== undefined}
+    />
+  )
 
   return (
-    <fieldset>
+    <fieldset className="min-w-0">
       <legend className={FIELD_LABEL}>Presets</legend>
       <div className="grid grid-cols-2 gap-1.5">
-        {PRESET_IDS.map((id) => (
-          <Tile
-            key={id}
-            group={name}
-            label={PRESETS[id].name}
-            colors={{ preset: id }}
-            chosen={!own && id === preset}
-            onPick={onPick}
-          />
-        ))}
+        {PLAIN_IDS.map(tile)}
         {custom && (
           <Tile group={name} label="Custom" colors={custom} chosen={own} onPick={onPick} />
         )}
+      </div>
+      <div
+        role="group"
+        aria-labelledby={`${name}-family`}
+        aria-describedby={`${name}-themes`}
+        className="mt-3 flex flex-col gap-1.5"
+      >
+        <p className="flex items-baseline justify-between gap-2 text-ink-2">
+          <span id={`${name}-family`} className="text-[13px]">
+            Catppuccin
+          </span>
+          <span id={`${name}-themes`} className="text-xs">
+            Latte by day, a dark one by night
+          </span>
+        </p>
+        {CATPPUCCIN_IDS.map(tile)}
       </div>
     </fieldset>
   )
 }
 
-/** A set of colors to pick: a panel on its page, with the eight in it. */
+/** A set of colors to pick, as it looks in the theme on screen. One with
+ *  `bothThemes` is a row that shows Day and then Night, in the order of its name. */
 function Tile({
   group,
   label,
   colors,
   chosen,
   onPick,
+  bothThemes = false,
 }: {
   group: string
   label: string
   colors: Draft
   chosen: boolean
   onPick: (colors: Draft) => void
+  bothThemes?: boolean
 }) {
   const { name } = useColors().theme
-  const theme = resolveTheme(colors, name)
   return (
-    <label className="relative block cursor-pointer overflow-hidden rounded-sm border border-edge transition-colors hovered:border-ink has-checked:border-ink has-checked:font-bold has-checked:outline has-checked:-outline-offset-2 has-focus-visible:outline-2 has-focus-visible:outline-offset-2">
+    <label
+      className={cn(
+        'relative block cursor-pointer overflow-hidden rounded-sm border border-edge transition-colors hovered:border-ink has-checked:border-ink has-checked:font-bold has-checked:outline has-checked:-outline-offset-2 has-focus-visible:outline-2 has-focus-visible:outline-offset-2',
+        bothThemes && 'flex h-9 items-stretch phone:h-11',
+      )}
+    >
       <input
         type="radio"
         name={group}
@@ -290,25 +327,40 @@ function Tile({
         onChange={() => onPick(colors)}
         className="absolute inset-0 cursor-[inherit] opacity-0"
       />
-      <span className="block p-1.5" style={{ backgroundColor: theme.tokens.page }}>
-        <span
-          className="flex h-6 gap-0.5 rounded-[2px] p-1"
-          style={{ backgroundColor: theme.tokens.panel }}
-        >
-          {SLOTS.map((slot) => (
-            <span
-              key={slot}
-              className="flex-1"
-              style={{ backgroundColor: paint(theme, slot).color }}
-            />
-          ))}
+      {bothThemes ? (
+        <span className="flex w-32 shrink-0 *:flex-1 phone:w-24">
+          <Sample colors={colors} theme="day" />
+          <Sample colors={colors} theme="night" />
         </span>
-      </span>
-      <span className="flex h-7 items-center gap-1.5 px-2">
+      ) : (
+        <Sample colors={colors} theme={name} />
+      )}
+      <span className="flex h-7 min-w-0 flex-1 items-center gap-1.5 self-center px-2">
         <span className="truncate">{label}</span>
         {chosen && <Check aria-hidden className="ml-auto" />}
       </span>
     </label>
+  )
+}
+
+/** A panel on its page, with the eight in it. */
+function Sample({ colors, theme: name }: { colors: Draft; theme: Theme }) {
+  const theme = resolveTheme(colors, name)
+  return (
+    <span className="flex p-1.5" style={{ backgroundColor: theme.tokens.page }}>
+      <span
+        className="flex min-h-6 flex-1 gap-0.5 rounded-[2px] p-1"
+        style={{ backgroundColor: theme.tokens.panel }}
+      >
+        {SLOTS.map((slot) => (
+          <span
+            key={slot}
+            className="flex-1"
+            style={{ backgroundColor: paint(theme, slot).color }}
+          />
+        ))}
+      </span>
+    </span>
   )
 }
 

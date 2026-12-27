@@ -3,6 +3,10 @@
  * their order and which one is the default. After a change there, `npm run
  * colors` writes the default's to the stylesheet and the page.
  *
+ * The Catppuccin ones have the values of its palette 1.8.0
+ * (https://github.com/catppuccin/palette, MIT). DESIGN.md lists the five that are
+ * changed. The license is in `public/licenses/catppuccin-mit.txt`.
+ *
  * **The preset ids are persisted**, in the configuration's `colors`. Adding,
  * renaming or removing one bumps `DASHBOARD_SCHEMA_VERSION`, which says why.
  */
@@ -35,6 +39,9 @@ export type Tint = Record<'plot' | 'band', number>
 
 export interface Preset {
   name: string
+  /** The published palette it is taken from, which its name is found under. Its
+   *  name then says the variant by day and the one by night. */
+  family?: string
   /** The chroma a plot and its band take in the hue of their series. Absent,
    *  they are plain. */
   tint?: Record<Theme, Tint>

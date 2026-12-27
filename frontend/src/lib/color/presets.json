@@ -239,6 +239,123 @@
         "on-select": "#15191C",
         "slots": ["#D3D9DB", "#99A4AA", "#6F7A81", "#87929A", "#87929A", "#87929A", "#87929A", "#87929A"]
       }
+    },
+    "catppuccin-frappe": {
+      "name": "Latte and Frappé",
+      "family": "Catppuccin",
+      "tint": {
+        "day": { "plot": 0.04, "band": 0.02 },
+        "night": { "plot": 0.06, "band": 0.05 }
+      },
+      "slotNames": ["Mauve", "Sky", "Peach", "Blue", "Green", "Pink", "Yellow", "Teal"],
+      "day": {
+        "page": "#DCE0E8",
+        "panel": "#EFF1F5",
+        "plot": "#E6E9EF",
+        "band": "#EFF1F5",
+        "hover": "#DCE0E8",
+        "press": "#CCD0DA",
+        "rule": "#CCD0DA",
+        "edge": "#7C7F93",
+        "ink": "#4C4F69",
+        "ink-2": "#5C5F77",
+        "select": "#8839EF",
+        "on-select": "#EFF1F5",
+        "slots": ["#8839EF", "#038DC4", "#E25703", "#1E66F5", "#36971F", "#CB5AAE", "#BA7302", "#179299"]
+      },
+      "night": {
+        "page": "#232634",
+        "panel": "#303446",
+        "plot": "#292C3C",
+        "band": "#414559",
+        "hover": "#414559",
+        "press": "#51576D",
+        "rule": "#51576D",
+        "edge": "#838BA7",
+        "ink": "#C6D0F5",
+        "ink-2": "#B5BFE2",
+        "select": "#CA9EE6",
+        "on-select": "#232634",
+        "slots": ["#CA9EE6", "#99D1DB", "#EF9F76", "#8CAAEE", "#A6D189", "#F4B8E4", "#E5C890", "#81C8BE"]
+      }
+    },
+    "catppuccin-macchiato": {
+      "name": "Latte and Macchiato",
+      "family": "Catppuccin",
+      "tint": {
+        "day": { "plot": 0.04, "band": 0.02 },
+        "night": { "plot": 0.06, "band": 0.05 }
+      },
+      "slotNames": ["Mauve", "Sky", "Peach", "Blue", "Green", "Pink", "Yellow", "Teal"],
+      "day": {
+        "page": "#DCE0E8",
+        "panel": "#EFF1F5",
+        "plot": "#E6E9EF",
+        "band": "#EFF1F5",
+        "hover": "#DCE0E8",
+        "press": "#CCD0DA",
+        "rule": "#CCD0DA",
+        "edge": "#7C7F93",
+        "ink": "#4C4F69",
+        "ink-2": "#5C5F77",
+        "select": "#8839EF",
+        "on-select": "#EFF1F5",
+        "slots": ["#8839EF", "#038DC4", "#E25703", "#1E66F5", "#36971F", "#CB5AAE", "#BA7302", "#179299"]
+      },
+      "night": {
+        "page": "#181926",
+        "panel": "#24273A",
+        "plot": "#1E2030",
+        "band": "#363A4F",
+        "hover": "#363A4F",
+        "press": "#494D64",
+        "rule": "#494D64",
+        "edge": "#8087A2",
+        "ink": "#CAD3F5",
+        "ink-2": "#B8C0E0",
+        "select": "#C6A0F6",
+        "on-select": "#181926",
+        "slots": ["#C6A0F6", "#91D7E3", "#F5A97F", "#8AADF4", "#A6DA95", "#F5BDE6", "#EED49F", "#8BD5CA"]
+      }
+    },
+    "catppuccin-mocha": {
+      "name": "Latte and Mocha",
+      "family": "Catppuccin",
+      "tint": {
+        "day": { "plot": 0.04, "band": 0.02 },
+        "night": { "plot": 0.05, "band": 0.045 }
+      },
+      "slotNames": ["Mauve", "Sky", "Peach", "Blue", "Green", "Pink", "Yellow", "Teal"],
+      "day": {
+        "page": "#DCE0E8",
+        "panel": "#EFF1F5",
+        "plot": "#E6E9EF",
+        "band": "#EFF1F5",
+        "hover": "#DCE0E8",
+        "press": "#CCD0DA",
+        "rule": "#CCD0DA",
+        "edge": "#7C7F93",
+        "ink": "#4C4F69",
+        "ink-2": "#5C5F77",
+        "select": "#8839EF",
+        "on-select": "#EFF1F5",
+        "slots": ["#8839EF", "#038DC4", "#E25703", "#1E66F5", "#36971F", "#CB5AAE", "#BA7302", "#179299"]
+      },
+      "night": {
+        "page": "#11111B",
+        "panel": "#1E1E2E",
+        "plot": "#313244",
+        "band": "#45475A",
+        "hover": "#313244",
+        "press": "#45475A",
+        "rule": "#585B70",
+        "edge": "#7F849C",
+        "ink": "#CDD6F4",
+        "ink-2": "#BAC2DE",
+        "select": "#CBA6F7",
+        "on-select": "#11111B",
+        "slots": ["#CBA6F7", "#89DCEB", "#FAB387", "#89B4FA", "#A6E3A1", "#F5C2E7", "#F9E2AF", "#94E2D5"]
+      }
     }
   }
 }
