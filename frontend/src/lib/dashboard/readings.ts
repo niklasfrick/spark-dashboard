@@ -36,8 +36,10 @@ import type {
   SeriesFamily,
   Unit,
 } from './descriptions'
-import { hasHistory, type PanelForm } from './forms'
+import { chosenColor, type ColorChoice, type DashboardColors } from './colors'
+import { hasHistory, shownSeries, type PanelForm } from './forms'
 import type { Limits } from './limits'
+import type { DashboardPanel } from './schema'
 
 /** A series' current value, with the two ways of having none kept apart. */
 export type Reading =
@@ -76,9 +78,9 @@ export interface SeriesReading {
   headline: boolean
   /** One of the description's additive parts. */
   part: boolean
-  /** Its position in the description: the colour slot, which hiding a
-   *  neighbour does not move. */
-  slot: number
+  /** The color it wears: one of the preset's eight, or one the operator picked.
+   *  `paint` makes it readable in the theme on screen. */
+  color: ColorChoice
 }
 
 /** A description and what it is read off. */
@@ -88,8 +90,8 @@ export type Described =
   | { description: EngineDescription; subject: EngineSubject }
 
 /**
- * The shown series, read off the target. `selection` is the panel's own
- * (`shownSeries`).
+ * The series a panel shows, read off the target. `colors` are the document's: a
+ * caller that draws nothing leaves them out.
  *
  * A series that is quiet at zero says nothing below the last one that is not,
  * and keeps its place there. Above that it says its zero, or it would be a hole
@@ -97,28 +99,32 @@ export type Described =
  */
 export function resolveReadings(
   described: Described,
-  selection: readonly string[],
+  panel: Pick<DashboardPanel, 'type' | 'form' | 'series' | 'colors'>,
+  colors?: DashboardColors,
 ): SeriesReading[] {
+  const color = (id: string) => chosenColor(colors, panel, id)
   if (readsFrom(described, 'host') && described.description.family) {
-    return familyReadings(described.description.family, described.subject)
+    return familyReadings(described.description.family, described.subject, color)
   }
 
   const { series, parts } = described.description
   const measured = measure(described)
+  const selection = shownSeries(panel)
   const shown = series
-    .map((traits, slot): SeriesReading => ({
+    .map((traits, i): SeriesReading => ({
       id: traits.id,
       label: traits.label,
       unit: traits.unit,
       charted: hasHistory(traits),
       headline: traits.id === parts?.of,
       part: parts?.series.includes(traits.id) ?? false,
-      slot,
+      color: color(traits.id),
       quiet: false,
-      ...measured[slot],
+      ...measured[i],
     }))
     .filter(({ id }) => selection.includes(id))
-  const loud = shown.findLastIndex(({ slot, now }) => !series[slot].quietAtZero || !isQuiet(now))
+  const minor = new Set(series.filter(({ quietAtZero }) => quietAtZero).map(({ id }) => id))
+  const loud = shown.findLastIndex(({ id, now }) => !minor.has(id) || !isQuiet(now))
 
   return shown.map((reading, i) => ({ ...reading, quiet: loud >= 0 && i > loud }))
 }
@@ -340,8 +346,12 @@ const GOODPUT_FIELDS = {
 >
 
 /** One reading per member. They are one quantity many times over, so they share
- *  a scale and a colour slot. */
-function familyReadings(family: SeriesFamily, snapshot: MetricsSnapshot): SeriesReading[] {
+ *  a scale and a color. */
+function familyReadings(
+  family: SeriesFamily,
+  snapshot: MetricsSnapshot,
+  color: (id: string) => ColorChoice,
+): SeriesReading[] {
   return family.members(snapshot).map(({ id, label, value, history }) => ({
     id,
     label,
@@ -357,7 +367,7 @@ function familyReadings(family: SeriesFamily, snapshot: MetricsSnapshot): Series
     quiet: false,
     headline: false,
     part: false,
-    slot: 0,
+    color: color(id),
   }))
 }
 

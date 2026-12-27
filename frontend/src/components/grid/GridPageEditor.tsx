@@ -9,13 +9,16 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { PageAlarms } from '@/components/PageAlarms'
+import { ColorsContext, useColors } from '@/hooks/useColors'
 import { useConnectionLost } from '@/hooks/useConnectionLost'
 import { useEngineRotation } from '@/hooks/useEngineRotation'
 import { LiveMotionContext } from '@/hooks/useLiveMotion'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import { useUnloadWarning } from '@/hooks/useUnloadWarning'
 import { MetricsStoreContext, useMetricsStore } from '@/hooks/useMetricsStore'
 import { PageSelectionProvider } from '@/hooks/PageSelectionProvider'
 import type { SaveOutcome } from '@/lib/dashboard/client'
+import { sameColors, type DashboardColors } from '@/lib/dashboard/colors'
 import {
   addPanel,
   applyLayoutChanges,
@@ -23,11 +26,14 @@ import {
   removePanel,
   renamePanel,
   repointPanel,
+  resetSeriesColor,
   restorePanel,
   sessionIsDirty,
+  setPanelColor,
   setPanelForm,
   setPanelSeries,
   setPanelWindow,
+  spreadPanelColor,
   type RemovedPanel,
 } from '@/lib/dashboard/editing'
 import { readGeometry } from '@/lib/dashboard/grid'
@@ -54,6 +60,8 @@ interface EditSession {
   /** In the desktop arrangement's cells at any width: the stacked column is
    *  derived from them and never written back. */
   panels: DashboardPanel[]
+  /** The document's, where a series can be given a color for every page. */
+  colors: DashboardColors | undefined
   refused: RefusedRequest | null
   removed: RemovedPanel | null
   /** The history as the session found it, which is what the page shows until
@@ -74,7 +82,10 @@ interface GridPageEditorProps {
   alarmSlot?: Element | null
   /** What the edit bar says in place of the alarms once the connection is lost. */
   connection?: ReactNode
-  onSave: (panels: DashboardPanel[]) => Promise<SaveOutcome['status']>
+  onSave: (
+    panels: DashboardPanel[],
+    colors: DashboardColors | undefined,
+  ) => Promise<SaveOutcome['status']>
   /**
    * The page's Page config control. Its writes are immediate and not part of
    * the edit session, so it is handed in whole and only placed here.
@@ -118,6 +129,9 @@ export function GridPageEditor({
   const [session, setSession] = useState<EditSession | null>(null)
   const [saving, setSaving] = useState(false)
   const lost = useConnectionLost()
+  const pageColors = useColors()
+  // Not the preview of a draft there may be: that is no part of a session.
+  const { stored: colors } = pageColors
   const gridRef = useRef<HTMLDivElement>(null)
   // On a phone the page is one column, which is derived from the desktop
   // arrangement: nobody authored it, and it must never be saved as one. The
@@ -138,22 +152,14 @@ export function GridPageEditor({
   }, [editing, onEditingChange])
 
   const dirty = useMemo(
-    () => session !== null && sessionIsDirty(page.panels, session.panels),
-    [page.panels, session],
+    () =>
+      session !== null &&
+      (sessionIsDirty(page.panels, session.panels) || !sameColors(colors, session.colors)),
+    [page.panels, colors, session],
   )
-  // A reload or a closed tab would drop a changed session without a word, so
-  // the browser asks for us. The back button still drops it: the router does
-  // not hold navigation for anyone.
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      // Older browsers only prompt when this is set as well.
-      event.returnValue = true
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  // The back button still drops a changed session: the router does not hold
+  // navigation for anyone.
+  useUnloadWarning(dirty)
 
   const onLayoutChange = useCallback<GridEditing['onLayoutChange']>((changes) => {
     setSession((current) =>
@@ -184,12 +190,13 @@ export function GridPageEditor({
       setSession({
         paletteOpen,
         panels: page.panels,
+        colors,
         refused: null,
         removed: null,
         held: store.held(),
         arrived: null,
       }),
-    [page.panels, store],
+    [page.panels, colors, store],
   )
 
   const add = useCallback((type: PanelType) => {
@@ -258,6 +265,12 @@ export function GridPageEditor({
       onRename: (title) => editPanels((panels) => renamePanel(panels, panelId, title)),
       onFormChange: (form) => editPanels((panels) => setPanelForm(panels, panelId, form)),
       onSeriesChange: (series) => editPanels((panels) => setPanelSeries(panels, panelId, series)),
+      onColorChange: (seriesId, color) =>
+        editPanels((panels) => setPanelColor(panels, panelId, seriesId, color)),
+      onColorSpread: (seriesId) =>
+        setSession((current) => current && spreadPanelColor(current, panelId, seriesId)),
+      onColorReset: (seriesId) =>
+        setSession((current) => current && resetSeriesColor(current, panelId, seriesId)),
       onWindowChange: (window) => editPanels((panels) => setPanelWindow(panels, panelId, window)),
       onRepoint: (binding) => editPanels((panels) => repointPanel(panels, panelId, binding)),
       onRemove: () => remove(panelId),
@@ -270,10 +283,16 @@ export function GridPageEditor({
     [page, session],
   )
 
+  // A series' color is no token on `<html>`, so the session's hold in here alone.
+  const shownColors = useMemo(
+    () => (session ? { ...pageColors, colors: session.colors } : pageColors),
+    [pageColors, session],
+  )
+
   const save = useCallback(async () => {
     if (!session || saving) return
     setSaving(true)
-    const status = await onSave(session.panels)
+    const status = await onSave(session.panels, session.colors)
     setSaving(false)
     // A save the server did not take leaves the session open: the work is still
     // in the browser, and closing edit mode here would throw it away on the one
@@ -361,6 +380,7 @@ export function GridPageEditor({
         />
         {alarmSlot && createPortal(status, alarmSlot)}
 
+        <ColorsContext.Provider value={shownColors}>
         <div ref={gridRef} style={{ height: '100%', position: 'relative' }}>
           <GridPage
             page={shown}
@@ -372,6 +392,7 @@ export function GridPageEditor({
             <EmptyPageHint editing={editing} readOnly={readOnly} onAddPanels={() => begin(true)} />
           )}
         </div>
+        </ColorsContext.Provider>
       </LiveMotionContext.Provider>
       </MetricsStoreContext.Provider>
     </PageSelectionProvider>

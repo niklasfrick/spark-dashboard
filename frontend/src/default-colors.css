@@ -1,0 +1,38 @@
+/* Written by scripts/write-default-colors.mjs. */
+:root {
+  --page: #DEC8B1;
+  --panel: #F6E9DB;
+  --plot: #ECD9C5;
+  --band: #FDF4EB;
+  --hover: #EEDAC7;
+  --press: #DDC6AE;
+  --rule: #D0B9A1;
+  --edge: #877766;
+  --ink: #201912;
+  --ink-2: #51453A;
+  --select: #006191;
+  --on-select: #FDF4EB;
+  --warn: #EFA000;
+  --on-warn: #171C1F;
+  --crit: #C0142C;
+  --on-crit: #FFFFFF;
+}
+
+[data-theme='night'] {
+  --page: #180E08;
+  --panel: #2C1E16;
+  --plot: #33271F;
+  --band: #47372C;
+  --hover: #3C2D22;
+  --press: #49392F;
+  --rule: #504035;
+  --edge: #897E76;
+  --ink: #E0D9D5;
+  --ink-2: #B5ACA6;
+  --select: #74C2EE;
+  --on-select: #33271F;
+  --warn: #CE910E;
+  --on-warn: #15191C;
+  --crit: #D42C3C;
+  --on-crit: #FFFFFF;
+}

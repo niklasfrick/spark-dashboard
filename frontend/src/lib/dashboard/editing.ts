@@ -16,6 +16,14 @@
 
 import type { PanelBinding } from './bindings'
 import { FOLLOW } from './bindings'
+import {
+  chosenColor,
+  colorLevel,
+  setSeriesColor,
+  withPanelColor,
+  type ColorChoice,
+  type DashboardColors,
+} from './colors'
 import { readSeriesSelection, type PanelForm } from './forms'
 import { firstFreeSlot, readGeometry, GRID_COLUMNS, type PanelGeometry } from './grid'
 import { defaultPanelSize, type PanelType } from './panels'
@@ -378,6 +386,69 @@ export function setPanelSeries(
     delete next.series
     return chosen === undefined ? next : { ...next, series: chosen }
   })
+}
+
+/** What an edit session can color: the panels of its page, and through the
+ *  document's colors every panel there is. */
+export interface ColoredPage {
+  panels: DashboardPanel[]
+  colors?: DashboardColors
+}
+
+/** The page with one series of one panel in a color of its own. Undefined takes
+ *  that away again. */
+export function setPanelColor(
+  panels: readonly DashboardPanel[],
+  panelId: string,
+  seriesId: string,
+  color: ColorChoice | undefined,
+): DashboardPanel[] {
+  return mapPanel(panels, panelId, (panel) => {
+    const next = { ...panel }
+    delete next.colors
+    const colors = withPanelColor(panel, seriesId, color)
+    return colors ? { ...next, colors } : next
+  })
+}
+
+/** The panel's own color for a series made the color of that series everywhere.
+ *  Another panel with its own keeps it. */
+export function spreadPanelColor<T extends ColoredPage>(
+  page: T,
+  panelId: string,
+  seriesId: string,
+): T {
+  const panel = page.panels.find(({ id }) => id === panelId)
+  if (!panel || colorLevel(page.colors, panel, seriesId) !== 'panel') return page
+  return {
+    ...page,
+    panels: setPanelColor(page.panels, panelId, seriesId, undefined),
+    colors: setSeriesColor(
+      page.colors,
+      panel.type,
+      seriesId,
+      chosenColor(page.colors, panel, seriesId),
+    ),
+  }
+}
+
+/** One level back: from the panel's own color to that of everywhere, and from
+ *  there to the preset's. */
+export function resetSeriesColor<T extends ColoredPage>(
+  page: T,
+  panelId: string,
+  seriesId: string,
+): T {
+  const panel = page.panels.find(({ id }) => id === panelId)
+  if (!panel) return page
+  switch (colorLevel(page.colors, panel, seriesId)) {
+    case 'panel':
+      return { ...page, panels: setPanelColor(page.panels, panelId, seriesId, undefined) }
+    case 'everywhere':
+      return { ...page, colors: setSeriesColor(page.colors, panel.type, seriesId, undefined) }
+    case 'preset':
+      return page
+  }
 }
 
 /**

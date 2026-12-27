@@ -15,6 +15,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "colors": "node scripts/write-default-colors.mjs",
     "test": "vitest run --project=unit",
     "test:watch": "vitest --project=unit",
     "test:browser": "vitest run --project=browser"

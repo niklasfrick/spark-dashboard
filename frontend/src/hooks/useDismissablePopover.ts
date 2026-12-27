@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 /** Everything a popover needs to open, close, and be dismissed. */
 export interface DismissablePopover<T extends HTMLElement, P extends HTMLElement = HTMLDivElement> {
@@ -43,13 +43,33 @@ export function useDismissablePopover<
   const [open, setOpen] = useState(initiallyOpen)
   const containerRef = useRef<T | null>(null)
   const popoverRef = useRef<P | null>(null)
+  useDismissal(open, containerRef, popoverRef, () => setOpen(false))
+
+  return {
+    open,
+    setOpen,
+    toggle: () => setOpen((current) => !current),
+    containerRef,
+    popoverRef,
+  }
+}
+
+/** The same for a popover whose owner decides what an attempt to dismiss it
+ *  does: Escape, or a pointer going down outside both elements. */
+export function useDismissal(
+  open: boolean,
+  containerRef: RefObject<HTMLElement | null>,
+  popoverRef: RefObject<HTMLElement | null>,
+  onDismiss: (how: 'escape' | 'outside') => void,
+): void {
+  const dismiss = useEffectEvent(onDismiss)
 
   // A portal is the last thing in the document, so without this the keyboard
   // reaches it only after everything else on the page.
   useLayoutEffect(() => {
     const popover = popoverRef.current
     if (open && !popover?.contains(document.activeElement)) popover?.focus({ preventScroll: true })
-  }, [open])
+  }, [open, popoverRef])
 
   useEffect(() => {
     if (!open) return
@@ -63,11 +83,11 @@ export function useDismissablePopover<
         .slice(openPopovers.indexOf(elements))
         .some((popover) => popover().some((element) => element?.contains(target)))
       if (containerRef.current && !inside) {
-        setOpen(false)
+        dismiss('outside')
       }
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape' && openPopovers.at(-1) === elements) setOpen(false)
+      if (event.key === 'Escape' && openPopovers.at(-1) === elements) dismiss('escape')
     }
 
     document.addEventListener('mousedown', onPointerDown)
@@ -79,13 +99,5 @@ export function useDismissablePopover<
       document.removeEventListener('touchstart', onPointerDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open])
-
-  return {
-    open,
-    setOpen,
-    toggle: () => setOpen((current) => !current),
-    containerRef,
-    popoverRef,
-  }
+  }, [open, containerRef, popoverRef])
 }

@@ -104,6 +104,45 @@ const MIGRATION_FIXTURES: MigrationFixture[] = [
       ])
     },
   },
+  {
+    name: 'a v3 document, from before the colors',
+    stored: {
+      version: 3,
+      pages: [
+        {
+          id: 'overview',
+          name: 'Overview',
+          panels: [
+            {
+              id: 'latency',
+              type: 'engine-latency',
+              geometry: { x: 0, y: 0, w: 6, h: 3 },
+              binding: { kind: 'follow' },
+              window: '5m',
+              form: 'area',
+              series: ['ttft', 'queue'],
+            },
+          ],
+        },
+      ],
+    },
+    from: 3,
+    expect: (document) => {
+      // Neither key: the default preset, and nothing else about it changes.
+      expect(document).not.toHaveProperty('colors')
+      expect(document.pages[0].panels).toEqual([
+        {
+          id: 'latency',
+          type: 'engine-latency',
+          geometry: { x: 0, y: 0, w: 6, h: 3 },
+          binding: { kind: 'follow' },
+          window: '5m',
+          form: 'area',
+          series: ['ttft', 'queue'],
+        },
+      ])
+    },
+  },
 ]
 
 /** A stand-in migration, so the runner's chaining is covered before there is a real one. */

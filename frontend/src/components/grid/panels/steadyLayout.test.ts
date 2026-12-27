@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PANEL_DESCRIPTIONS, type DescribedPanelType } from '@/lib/dashboard/descriptions'
-import { isTrendForm, offeredForms, shownSeries, type PanelForm } from '@/lib/dashboard/forms'
+import { isTrendForm, offeredForms, type PanelForm } from '@/lib/dashboard/forms'
 import { defaultPanelTitle } from '@/lib/dashboard/panels'
 import { readingsFor, resolveReadings, type Described, type Reading, type SeriesReading } from '@/lib/dashboard/readings'
 import { DEFAULT_SLO } from '@/lib/slo'
@@ -119,7 +119,7 @@ describe('the layout of a panel', () => {
 
   it.each(types)('of %s is one per form and size, whatever it reads', (type) => {
     for (const form of [undefined, ...offeredForms(type)]) {
-      const readings = resolveReadings(described(type), shownSeries({ type, form }))
+      const readings = resolveReadings(described(type), { type, form })
       // Hardware has a value or does not report one. It keeps nobody waiting.
       const waits = PANEL_DESCRIPTIONS[type].source === 'engine'
       const read = [...moments(readings.length)].filter(

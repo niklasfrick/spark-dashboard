@@ -142,8 +142,10 @@ page is whatever set of panels you choose to put on it.
   (5, 10 or 15 min), retitle it, or pin it to a specific GPU or engine instead of
   following the page
 - **Alarms in the header** — every panel of the page with a value above its limit
-  now, worst first. Click one to go to its panel. Colour on a panel means the same
-  thing, so a healthy page is grey
+  now, worst first. Click one to go to its panel
+- **Colors of your own** — a preset for the whole dashboard, your own background,
+  accent and series colors, or one color for one series. See
+  [Choosing colors](#choosing-colors)
 - **Day and Night themes** — the dashboard follows your system until you pick one
   in the header, and your browser keeps the choice
 - **Fits the viewport** on desktop with no scrolling; stacks into one column on
@@ -887,6 +889,27 @@ the Latency panel.
 A value that stays at or above a limit for two seconds colours its panel and
 appears in the header, until it is below the limit again. The dashboard sends no
 notifications.
+
+### Choosing colors
+
+**Colors**, the palette button in the header or the phone's menu, sets the colors of
+the whole dashboard. Pick a preset, or pick colors of your own for the background,
+the accent and each of the eight series colors, as hex or in your browser's color
+picker. Everything shows on the page at once, and you can go to another page to see it
+there. Nothing is stored until **Save colors**, and then it is stored for everyone.
+**Discard** or Escape puts back what was there.
+
+**One series** can have a color of its own. Choose *Edit layout*, open the settings of
+its panel and press the color beside its name. The color holds in this panel only,
+until you press **Use everywhere**. **Reset** goes back one step: from this panel's
+color to the one used everywhere, and from there to the preset's. *Save layout* stores
+it. A series keeps its own color when you pick another preset.
+
+A color that would be hard to read is drawn darker by Day or lighter by Night, and the
+settings say so. The amber and red of a crossed limit cannot be changed.
+
+As with every save, the last one wins, for the whole dashboard. If two browsers have it
+open, reload before you save in the second one, or it puts back what it loaded.
 
 ### Rotating between engines
 

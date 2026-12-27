@@ -6,6 +6,7 @@ import { PageConfig } from '@/components/grid/PageConfig'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import type { EngineRotation } from '@/hooks/useEngineRotation'
 import type { DashboardPage } from '@/lib/dashboard/schema'
+import { resolveTheme } from '@/lib/color/resolve'
 import '@/index.css'
 import '@/focus.css'
 
@@ -153,7 +154,8 @@ describe('keyboard focus in the edit bar', () => {
     return style.outlineStyle === 'none' ? null : `${style.outlineStyle} ${style.outlineColor}`
   }
 
-  const INK_RING = 'solid rgb(23, 28, 31)'
+  const { ink } = resolveTheme(undefined, 'day').tokens
+  const INK_RING = `solid rgb(${ink.match(/\w\w/g)!.map((pair) => parseInt(pair, 16)).join(', ')})`
 
   it('rings every control reached with Tab, in the one shared ink', async () => {
     render(<Bar editing dirty narrow={false} removed="GPU utilisation" />)

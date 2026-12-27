@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FOLLOW, UNREADABLE } from './bindings'
+import { chosenColor, colorLevel, presetSlot, sameColors } from './colors'
 import {
   addPanel,
   applyLayoutChanges,
@@ -9,12 +10,16 @@ import {
   renamePanel,
   repointPanel,
   requestedCells,
+  resetSeriesColor,
   restorePanel,
   sessionIsDirty,
+  setPanelColor,
   setPanelForm,
   setPanelSeries,
   setPanelWindow,
+  spreadPanelColor,
   withPagePanels,
+  type ColoredPage,
 } from './editing'
 import { offeredForms, selectableSeries, shownSeries } from './forms'
 import { defaultPanelSize, PANEL_TYPE_IDS } from './panels'
@@ -457,6 +462,69 @@ describe('a panel’s chart type and series', () => {
     const every = ['used', 'gpu', 'cpu', 'cache', 'free']
     expect(setPanelSeries(panels, 'a', every)[0]).not.toHaveProperty('series')
     expect(setPanelSeries(setPanelSeries(panels, 'a', ['gpu']), 'a', every)[0]).toEqual(panels[0])
+  })
+})
+
+describe('the color of a series', () => {
+  const page: ColoredPage = {
+    panels: [
+      { ...panel('a', at(0, 0, 6, 4)), type: 'engine-latency' },
+      { ...panel('b', at(6, 0, 6, 4)), type: 'engine-latency' },
+    ],
+  }
+  const queue = ({ panels, colors }: ColoredPage) =>
+    panels.map((own) => [chosenColor(colors, own, 'queue'), colorLevel(colors, own, 'queue')])
+  const preset = [presetSlot('engine-latency', 'queue'), 'preset']
+  const picked = { ...page, panels: setPanelColor(page.panels, 'a', 'queue', '#0A8F6C') }
+
+  it('changes in one panel alone', () => {
+    expect(queue(picked)).toEqual([['#0A8F6C', 'panel'], preset])
+    expect(picked.panels[1]).toBe(page.panels[1])
+    expect(sessionIsDirty(page.panels, picked.panels)).toBe(true)
+  })
+
+  it('can be used everywhere, and then is no longer the panel’s own', () => {
+    const spread = spreadPanelColor(picked, 'a', 'queue')
+    expect(queue(spread)).toEqual([
+      ['#0A8F6C', 'everywhere'],
+      ['#0A8F6C', 'everywhere'],
+    ])
+    expect(sessionIsDirty(page.panels, spread.panels)).toBe(false)
+    expect(sameColors(page.colors, spread.colors)).toBe(false)
+    // There is nothing of its own to spread.
+    expect(spreadPanelColor(page, 'a', 'queue')).toBe(page)
+  })
+
+  it('leaves another panel its own when one is used everywhere', () => {
+    const both = { ...picked, panels: setPanelColor(picked.panels, 'b', 'queue', 7) }
+    expect(queue(spreadPanelColor(both, 'a', 'queue'))).toEqual([
+      ['#0A8F6C', 'everywhere'],
+      [7, 'panel'],
+    ])
+  })
+
+  it('goes back one level at a time', () => {
+    const spread = spreadPanelColor(picked, 'a', 'queue')
+    const again = { ...spread, panels: setPanelColor(spread.panels, 'a', 'queue', 7) }
+    const once = resetSeriesColor(again, 'a', 'queue')
+    expect(queue(once)[0]).toEqual(['#0A8F6C', 'everywhere'])
+    const twice = resetSeriesColor(once, 'a', 'queue')
+    expect(queue(twice)).toEqual([preset, preset])
+    expect(sessionIsDirty(page.panels, twice.panels)).toBe(false)
+    expect(sameColors(page.colors, twice.colors)).toBe(true)
+    expect(resetSeriesColor(twice, 'a', 'queue')).toBe(twice)
+  })
+
+  it('stays through another form, other series, another target and an Undo', () => {
+    const { panels } = picked
+    const moved = repointPanel(
+      setPanelSeries(setPanelForm(panels, 'a', 'area'), 'a', ['ttft']),
+      'a',
+      { kind: 'engine', endpoint: 'http://localhost:8000' },
+    )
+    expect(moved[0].colors).toEqual({ queue: '#0A8F6C' })
+    const undone = restorePanel(removePanel(moved, 'a'), { panel: moved[0], index: 0 })
+    expect(undone.status === 'restored' && undone.panels[0].colors).toEqual({ queue: '#0A8F6C' })
   })
 })
 

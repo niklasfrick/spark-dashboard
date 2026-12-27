@@ -5,9 +5,10 @@
  * One instance-scoped document holds N pages; each page holds panels; each panel
  * carries a type, an optional operator-authored title, its grid geometry, a
  * binding, a time window and, where the operator chose them, the form it is
- * drawn in and the series it shows. The server stores it as opaque bytes and knows none
- * of this — all schema knowledge lives here, deliberately, so the project has
- * one cross-language contract (the metrics wire format) rather than two.
+ * drawn in, the series it shows and their colors. The server stores it as opaque
+ * bytes and knows none of this — all schema knowledge lives here, deliberately,
+ * so the project has one cross-language contract (the metrics wire format)
+ * rather than two.
  *
  * **The version ships from day one.** Migration functions are written lazily,
  * because an additive change needs none, but the version field cannot be
@@ -22,6 +23,13 @@
  */
 
 import { readBinding, type PanelBinding } from './bindings'
+import {
+  readColors,
+  readSeriesColors,
+  writeColors,
+  type DashboardColors,
+  type SeriesColors,
+} from './colors'
 import { readForm, readSeriesSelection, type PanelForm } from './forms'
 import { readGeometry, type PanelGeometry } from './grid'
 import { isRecord } from './json'
@@ -33,7 +41,7 @@ import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
  * The schema version this build reads and writes.
  *
  * Bump it for **every** change to what the document can hold, additive ones
- * included: a field, a form name, a series id. Add the migration that goes with
+ * included: a field, a form name, a series id, a color preset. Add the migration that goes with
  * it — an additive migration is a no-op, but the bump is what keeps an older
  * build from parsing the document, dropping what it has never heard of, and
  * saving the loss. A new panel type alone needs none, because a type a build
@@ -43,15 +51,20 @@ import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
  *
  * - v2 added the optional per-page `source` (`lib/dashboard/pageSource`).
  * - v3 added the optional per-panel `form` and `series` (`lib/dashboard/forms`).
+ * - v4 added the optional `colors`, of the document and of a panel
+ *   (`lib/dashboard/colors`).
  */
-export const DASHBOARD_SCHEMA_VERSION = 3
+export const DASHBOARD_SCHEMA_VERSION = 4
 
 /** Time window a panel's chart covers when the operator has not chosen one. */
 export const DEFAULT_TIME_WINDOW: TimeWindow = '5m'
 
-/** The whole configuration: a versioned list of pages. */
+/** The whole configuration: a versioned list of pages, and the colors they are
+ *  drawn in. */
 export interface DashboardDocument {
   version: number
+  /** Absent means the default preset as it is. */
+  colors?: DashboardColors
   pages: DashboardPage[]
 }
 
@@ -92,6 +105,9 @@ export interface DashboardPanel {
    *  the chart type shows by itself (`defaultSeries`). An edit session can hold
    *  those as the operator's choice too, and a document never does. */
   series?: string[]
+  /** The colors chosen for this panel alone. A series without one here has the
+   *  color it has everywhere. */
+  colors?: SeriesColors
 }
 
 /**
@@ -112,7 +128,12 @@ export function parseDashboardDocument(raw: unknown): DashboardDocument | null {
   // operator who had simply deleted their last one.
   if (pages.length === 0 && raw.pages.length > 0) return null
 
-  return { version: DASHBOARD_SCHEMA_VERSION, pages: withUniqueIds(pages, 'page') }
+  const colors = readColors(raw.colors)
+  return {
+    version: DASHBOARD_SCHEMA_VERSION,
+    ...(colors && { colors }),
+    pages: withUniqueIds(pages, 'page'),
+  }
 }
 
 /**
@@ -126,6 +147,8 @@ export function parseDashboardDocument(raw: unknown): DashboardDocument | null {
 export function serializeDashboardDocument(document: DashboardDocument): string {
   return JSON.stringify({
     version: DASHBOARD_SCHEMA_VERSION,
+    // Left out of the text while undefined.
+    colors: writeColors(document.colors),
     pages: document.pages.map((page) => ({
       id: page.id,
       name: page.name,
@@ -166,6 +189,7 @@ export function writePanel(panel: DashboardPanel): Record<string, unknown> {
     window: panel.window,
     ...(panel.form === undefined ? {} : { form: panel.form }),
     ...(series === undefined ? {} : { series }),
+    ...(panel.colors === undefined ? {} : { colors: panel.colors }),
   }
 }
 
@@ -191,6 +215,7 @@ function readPanel(raw: Record<string, unknown>): DashboardPanel {
   const type = readText(raw.type) ?? ''
   const form = readForm(raw.form, type)
   const series = readSeriesSelection(raw.series, type, form)
+  const colors = readSeriesColors(raw.colors)
 
   return {
     id: readId(raw.id),
@@ -201,6 +226,7 @@ function readPanel(raw: Record<string, unknown>): DashboardPanel {
     window: readWindow(raw.window),
     ...(form === undefined ? {} : { form }),
     ...(series === undefined ? {} : { series }),
+    ...(colors === undefined ? {} : { colors }),
   }
 }
 

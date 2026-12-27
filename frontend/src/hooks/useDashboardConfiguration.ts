@@ -13,6 +13,7 @@
  * - **Nothing is kept in browser-local storage.** Not as a cache, not as a
  *   fallback. A per-browser copy of a shared document is an invisible second
  *   source of truth, which is worse than the visible failure it would hide.
+ *   What `useColors` keeps for the first paint is no copy of it (ADR-0007).
  *
  * Failures are states, not exceptions: there is always a renderable document,
  * and the notices say why it might not be the stored one.

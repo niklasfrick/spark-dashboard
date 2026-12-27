@@ -42,7 +42,7 @@ function readings(type: DescribedPanelType, only?: string[]): SeriesReading[] {
     quiet: false,
     headline: false,
     part: false,
-    slot: 0,
+    color: 1,
     ...over,
   })
   if (type === 'cpu-cores') {

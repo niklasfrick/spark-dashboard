@@ -198,9 +198,9 @@ _Avoid_: threshold (the operator's SLO thresholds are objectives for goodput)
 Whether a series is outside its limits now: warning, critical, or neither. It
 starts after two seconds at or above a limit, and ends with the first sample
 below it or at a gap in the data. A series without a history takes its state at
-once. A state is the only thing with a saturated colour, apart from a lost
-connection. Only a **live figure** takes one: a retained figure tells of weeks
-and not of now.
+once. A state and a lost connection are the only things that fill a plate or a
+header, with an icon and words, and amber and red are kept for them. Only a
+**live figure** takes a state: a retained figure tells of weeks and not of now.
 _Avoid_: status (an engine's: running, loading, stopped, error), health, severity
 
 **Alarm**:
@@ -211,10 +211,38 @@ a notification, it is not kept, and nobody acknowledges it.
 _Avoid_: alert, notification, incident
 
 **Theme**:
-Day or Night, the two sets of colours. A browser follows its system until the
+Day or Night. Every **color preset** has both. A browser follows its system until the
 operator picks one in the header, and then keeps the choice in browser storage,
 like **engine rotation**. It is never in the **dashboard configuration**.
-_Avoid_: dark mode, light mode, colour scheme
+_Avoid_: dark mode, light mode, color scheme, preset (a preset has both themes)
+
+**Color preset**:
+A named set of colors for the whole dashboard: a **ground**, an **accent** and eight
+**series colors**, each for Day and for Night. The operator picks one, and may put a
+color of their own in place of any part. It is part of the dashboard configuration,
+so every screen shows the same. The values are in
+`frontend/src/lib/color/presets.json`. Not the **preset**, which is a page.
+_Avoid_: theme, palette (the list of panel types), skin
+
+**Series color**:
+The color a **series** is drawn in: one of the eight **slots** of the color preset by
+number, or any color the operator picked. The most specific of three levels wins: the
+panel's own, then that of the series everywhere, then the slot its description
+names. It is stored as picked, and darkened by day or lightened by night when it is
+drawn, as far as it takes to be readable. See
+[ADR-0007](./docs/adr/0007-color-belongs-to-the-series.md).
+_Avoid_: panel color, GPU color, engine color, rank
+
+**Ground**:
+What everything else is drawn on: the page, the panels, their plots and the bands in
+them, one hue in steps of lightness. The operator's own ground gives the hue. The
+lightness stays, so that text reads as well on any. The operator reads "Background".
+_Avoid_: background (of what?), surface
+
+**Accent**:
+The color of what the operator can press or has chosen: the primary button, the
+chosen option, the selected text. Never of a value.
+_Avoid_: primary color, brand color, highlight
 
 **Page**:
 One named arrangement of panels, with its own stable id and URL. Pages are how
@@ -336,7 +364,8 @@ _Avoid_: full, overflow, no space
 **Preset**:
 The one-page arrangement rendered when nothing is stored — a static document, not
 one generated from the host it lands on. "Fresh install" and "reset" are the same
-state: the document does not exist.
+state: the document does not exist. The colors have presets of their own, the
+**color presets**.
 _Avoid_: default layout, template, seed, factory settings
 
 **Starting layout**:
@@ -362,8 +391,8 @@ _Avoid_: settings, preferences, layout file, per-user config
 **Schema version**:
 The integer at the head of the configuration, present since the first release.
 It goes up with every change to what the document can hold, additive ones
-included: a field, the name of a chart type, a series id. An older build then
-leaves the document alone rather than dropping what it does not know and saving
+included: a field, the name of a chart type, a series id, a color preset. An
+older build then leaves the document alone rather than dropping what it does not know and saving
 the loss. Only a new panel type needs no new version: a build holds a type it
 does not know as it was.
 Migrations run in memory on load; there is no down-migration
