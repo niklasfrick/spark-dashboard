@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { NOTE_HEIGHT, placeNames, placeNote } from './labels'
+import { fromTheTop, NOTE_HEIGHT, placeNames, placeNote } from './labels'
 
 describe('names at the ends of lines', () => {
   it('stand at their own line’s end where they are clear of each other', () => {
-    expect(placeNames([100, 20, 60], 200)).toEqual([100, 20, 60])
+    expect(placeNames([100, 20, 60], 200, [1, 2, 0])).toEqual([100, 20, 60])
   })
 
   it('move apart when they would touch, in the order of their lines', () => {
-    const placed = placeNames([50, 52, 48], 200)
+    const placed = placeNames([50, 52, 48], 200, [2, 0, 1])
     expect(placed[2]).toBeLessThan(placed[0])
     expect(placed[0]).toBeLessThan(placed[1])
     expect(placed[0] - placed[2]).toBeGreaterThanOrEqual(14)
@@ -15,9 +15,23 @@ describe('names at the ends of lines', () => {
   })
 
   it('stay on the plot when the lines end at its bottom', () => {
-    const placed = placeNames([199, 200, 198], 200)
+    const placed = placeNames([199, 200, 198], 200, [2, 0, 1])
     expect(Math.max(...placed)).toBeLessThanOrEqual(196)
     expect(new Set(placed).size).toBe(3)
+  })
+})
+
+describe('the order of names', () => {
+  it('is that of their lines', () => {
+    expect(fromTheTop([100, 20, 60], [0, 1, 2])).toEqual([1, 2, 0])
+    expect(fromTheTop([100, 60, 20], [0, 1, 2])).toEqual([2, 1, 0])
+  })
+
+  it('stays as it was while two lines are level', () => {
+    expect(fromTheTop([200, 199], [0, 1])).toEqual([0, 1])
+    expect(fromTheTop([200, 199], [1, 0])).toEqual([1, 0])
+    expect(fromTheTop([199, 200], [1, 0])).toEqual([1, 0])
+    expect(fromTheTop([200, 190], [0, 1])).toEqual([1, 0])
   })
 })
 

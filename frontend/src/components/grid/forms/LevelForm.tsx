@@ -1,5 +1,8 @@
+import { useId } from 'react'
+import { useTravelTime } from '@/hooks/useMetricsStore'
 import { usePaint } from '@/hooks/usePaint'
 import { paintStyle } from '@/lib/color/resolve'
+import { Glide } from '@/components/charts/Glide'
 import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { LEVELS_GUTTER_PX, LEVEL_GAP_PX, NARROW_PX, levelsLayout, panelDensity } from '../panels/mode'
@@ -133,6 +136,8 @@ const NUMBERS_FROM_PX = 44
 /** From here the limits are named. */
 const NAMES_FROM_PX = 380
 
+const right = (x: number) => `translate(${x}px,0px)`
+
 function Scale({
   reading,
   level,
@@ -149,6 +154,8 @@ function Scale({
 }) {
   const { now } = reading
   const painted = usePaint()(reading.color)
+  const ms = useTravelTime()
+  const clip = useId()
   const numbers = !bare && height >= NUMBERS_FROM_PX
   const thick = Math.max(10, Math.min(bare ? 20 : 72, height - (numbers ? 32 : 12)))
   const fill = Math.round(thick * 0.44)
@@ -176,18 +183,34 @@ function Scale({
         />
       )}
       {value !== null && (
-        <rect
-          y={ABOVE_PX + (thick - fill) / 2}
-          width={value}
-          height={fill}
+        // As long as the scale, and cut off where that starts.
+        <g clipPath={`url(#${clip})`}>
+          <clipPath id={clip}>
+            <rect width={width + 1} height={ABOVE_PX + thick} />
+          </clipPath>
+          <Glide key={width} to={[value]} ms={ms} place={right}>
+            <rect
+              x={-width}
+              y={ABOVE_PX + (thick - fill) / 2}
+              width={width}
+              height={fill}
+              strokeWidth={1.25}
+              className={
+                level === 'warning'
+                  ? 'fill-warn stroke-ink'
+                  : level === 'critical'
+                    ? 'fill-crit stroke-ink'
+                    : 'fill-(--c)'
+              }
+            />
+          </Glide>
+        </g>
+      )}
+      {value !== null && level && (
+        <path
+          d={`M0 ${ABOVE_PX + (thick - fill) / 2}v${fill}`}
+          className="stroke-ink"
           strokeWidth={1.25}
-          className={
-            level === 'warning'
-              ? 'fill-warn stroke-ink'
-              : level === 'critical'
-                ? 'fill-crit stroke-ink'
-                : 'fill-(--c)'
-          }
         />
       )}
       {limitMarks(reading).map((limit) => (
@@ -198,7 +221,11 @@ function Scale({
           strokeWidth={1.5}
         />
       ))}
-      {value !== null && <Pointer x={value} y={ABOVE_PX} turn={-90} level={level} />}
+      {value !== null && (
+        <Glide key={`pointer ${width}`} to={[value]} ms={ms} place={right}>
+          <Pointer x={0} y={ABOVE_PX} turn={-90} level={level} />
+        </Glide>
+      )}
       {numbers && <ScaleNumbers reading={reading} width={width} y={ABOVE_PX + thick + 18} />}
     </svg>
   )

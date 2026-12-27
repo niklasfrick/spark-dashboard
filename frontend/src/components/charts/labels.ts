@@ -1,5 +1,7 @@
 /** Where the words on a plot go, so none lies on a line or on another. */
 
+import { valueAt, type Track } from './track'
+
 /** The face of all text, as a canvas and `document.fonts` name it. The same as
  *  `--font-sans` in index.css. */
 export const FONT_FAMILY = "'Nunito Sans', sans-serif"
@@ -23,10 +25,32 @@ const NAME_GAP_PX = 14
 const NAME_TOP_PX = 6
 const NAME_BOTTOM_PX = 4
 
+/** Lines that end closer than this are level. */
+const LEVEL_PX = 4
+
+/** The lines by where they end, the highest first. Those that are level stay as
+ *  they were `before`, or the names of two that are idle would change places
+ *  with every sample. */
+export function fromTheTop(ends: readonly number[], before: readonly number[]): number[] {
+  const order = [...before]
+  for (let last = order.length - 1; last > 0; last--) {
+    for (let i = 0; i < last; i++) {
+      if (ends[order[i]] - ends[order[i + 1]] > LEVEL_PX) {
+        order.splice(i, 2, order[i + 1], order[i])
+      }
+    }
+  }
+  return order
+}
+
 /** Where the name of each line goes, given where the lines end: beside its own
- *  end, or as near to it as the other names leave room. */
-export function placeNames(ends: readonly number[], height: number): number[] {
-  const order = ends.map((_, i) => i).sort((a, b) => ends[a] - ends[b])
+ *  end, or as near to it as the other names leave room. In `order` from the
+ *  top. */
+export function placeNames(
+  ends: readonly number[],
+  height: number,
+  order: readonly number[],
+): number[] {
   const placed = [...ends]
   let floor = NAME_TOP_PX
   for (const i of order) {
@@ -34,11 +58,24 @@ export function placeNames(ends: readonly number[], height: number): number[] {
     floor = placed[i] + NAME_GAP_PX
   }
   let ceiling = height - NAME_BOTTOM_PX
-  for (const i of order.reverse()) {
+  for (const i of [...order].reverse()) {
     placed[i] = Math.min(ceiling, placed[i])
     ceiling = placed[i] - NAME_GAP_PX
   }
   return placed
+}
+
+/** How far below the end of each line its name stands, whichever point of the
+ *  lines they end at. */
+export function namesBeside(lines: readonly Track[], height: number): Track[] {
+  const asides = lines.map((): { t: number; value: number }[] => [])
+  let order = lines.map((_, i) => i)
+  for (const { t } of lines[0] ?? []) {
+    const ends = lines.map((line) => valueAt(line, t))
+    order = fromTheTop(ends, order)
+    placeNames(ends, height, order).forEach((at, i) => asides[i].push({ t, value: at - ends[i] }))
+  }
+  return asides
 }
 
 export interface Point {

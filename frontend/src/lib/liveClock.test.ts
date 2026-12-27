@@ -105,6 +105,15 @@ describe('LiveClock', () => {
     expect(lag).toBeLessThan(2500)
   })
 
+  it('says when the next sample is due: as the axis gets to this one', () => {
+    const clock = new LiveClock()
+    feed(clock, 0, 70, (i) => (i * 7) % 21)
+    const landed = 69_000 + ((69 * 7) % 21)
+    expect(clock.dueIn()).toBeGreaterThan(1000 + 20)
+    expect(clock.dueIn()).toBeLessThan(1000 + 60)
+    expect(Math.abs(clock.axisEnd(landed + clock.dueIn())! - (T0 + 69_000))).toBeLessThan(30)
+  })
+
   it('starts over when the backend clock jumps back', () => {
     const clock = new LiveClock()
     for (let i = 0; i < 5; i++) clock.observe(T0 + i * 1000, i * 1000)

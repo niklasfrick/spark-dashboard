@@ -8,21 +8,23 @@ import { readSeries } from './readout'
 import { labelsWidth, scaleOf } from './scale'
 import { SeriesPlot, type Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
+import { settledSpan } from './useTimeAxis'
 
 /** One series in the whole box: a line, an area or columns. */
 export function SinglePlot({
   form,
   plotted,
   size,
-  span,
+  span: asked,
   label,
 }: PlotProps & { form: TrendForm; plotted: Plotted }) {
   const clip = useId()
   const { reading, data } = plotted
-  const { domain } = span
-  const scale = scaleOf(highest(data, domain[0])?.value ?? 0, reading)
+  const scale = scaleOf(highest(data, asked.domain[0])?.value ?? 0, reading)
   const named = namesLimits(size)
   const { plot, numbers, clock } = plotLayout(size, labelsWidth(reading, { named }))
+  const span = form === 'columns' ? asked : settledSpan(asked, plot, data)
+  const { domain } = span
   const across = acrossOf(domain, plot.right - plot.left)
   return (
     <TimePlot
@@ -30,7 +32,6 @@ export function SinglePlot({
       size={size}
       span={span}
       plot={plot}
-      crisp={form === 'columns'}
       readers={[
         { top: 0, height: plot.height, data, read: readSeries([plotted], scale.top, plot.height) },
       ]}

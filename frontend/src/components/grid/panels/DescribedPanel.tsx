@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { DrawnSource } from '@/components/charts/frame'
 import { TrendPlot } from '@/components/charts/TrendPlot'
 import { LatencyModeControl } from '@/components/engines/LatencyModeControl'
 import { RetentionControl } from '@/components/engines/RetentionControl'
@@ -418,25 +419,27 @@ function DrawnReadings({
   return (
     <div className="flex h-full flex-col">
       <div style={{ height: size.height }}>
-        {Form ? (
-          <Form
-            readings={drawn}
-            size={size}
-            panel={panelBox}
-            window={panel.window}
-            outside={outside}
-          />
-        ) : (
-          <TrendPlot
-            form={form as TrendForm}
-            readings={readings}
-            window={panel.window}
-            size={size}
-            whole={partsWhole(described)}
-            bands={description.source === 'host' ? description.family?.bands : undefined}
-            label={chartLabel(panel, headed)}
-          />
-        )}
+        <DrawnSource value={target}>
+          {Form ? (
+            <Form
+              readings={drawn}
+              size={size}
+              panel={panelBox}
+              window={panel.window}
+              outside={outside}
+            />
+          ) : (
+            <TrendPlot
+              form={form as TrendForm}
+              readings={readings}
+              window={panel.window}
+              size={size}
+              whole={partsWhole(described)}
+              bands={description.source === 'host' ? description.family?.bands : undefined}
+              label={chartLabel(panel, headed)}
+            />
+          )}
+        </DrawnSource>
       </div>
       {counts.length > 0 && <CountsLine readings={counts} outside={outside} />}
       {sentence && (

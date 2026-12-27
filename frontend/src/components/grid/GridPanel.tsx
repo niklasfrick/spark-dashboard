@@ -5,6 +5,7 @@ import { ANCHORED_POPOVER, useAnchoredPosition } from '@/hooks/useAnchoredPositi
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
 import { POPOVER } from '@/components/ui/Popover'
 import { useElementSize } from '@/hooks/useElementSize'
+import { useFaces } from '@/hooks/useFaces'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { isKnownPanelType } from '@/lib/dashboard/panels'
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
@@ -62,12 +63,13 @@ export function GridPanel({
   // binding resolved to, and read against the size reported down: `panelFrame`.
   const [header, report] = useState<Header | null>(null)
   const channel = useMemo(() => ({ size, report }), [size])
+  const faces = useFaces()
   // Kept, because a new header renders this frame and the content is what
   // reported it: rendering that again would report again, without end.
-  const content = useMemo(
-    () => renderPanelContent(panel) ?? <PanelPlaceholder type={panel.type} />,
-    [panel],
-  )
+  const content = useMemo(() => {
+    void faces // a file of the face came; all text has another width
+    return renderPanelContent(panel) ?? <PanelPlaceholder type={panel.type} />
+  }, [panel, faces])
 
   const {
     open: configuring,

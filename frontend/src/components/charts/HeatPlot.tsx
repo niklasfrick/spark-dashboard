@@ -40,8 +40,10 @@ export function HeatPlot({
   )
   const sliceOf = (t: number) => Math.floor(t / length) * length
   const oldest = Math.min(...rows.flatMap(({ data }) => data[0]?.timestamp ?? []))
+  // Past the end of the axis, or a slice would come into view with a jump.
+  const newest = Math.max(...rows.flatMap(({ data }) => data.at(-1)?.timestamp ?? []))
   const slices: number[] = []
-  for (let start = sliceOf(oldest); start <= domain[1]; start += length) slices.push(start)
+  for (let start = sliceOf(oldest); start <= newest; start += length) slices.push(start)
   const drawn = rows.map(({ reading }) => reading.history).join()
 
   const keyHeight = Math.min(20, plot.height / STEP.length)
@@ -53,7 +55,6 @@ export function HeatPlot({
       size={size}
       span={span}
       plot={plot}
-      crisp
       style={heatStyle(theme, color)}
       readers={[
         {
@@ -72,22 +73,20 @@ export function HeatPlot({
       ]}
     >
       <OnTime clip={clip} plot={plot}>
-        <g shapeRendering="crispEdges">
-          {slices.map((start) => (
-            <Slice
-              key={start}
-              start={start}
-              length={length}
-              closed={start + length <= domain[1]}
-              rows={rows}
-              drawn={drawn}
-              rowHeight={rowHeight}
-              bands={bands}
-              origin={across.origin}
-              pxPerMs={roughly(across.pxPerMs)}
-            />
-          ))}
-        </g>
+        {slices.map((start) => (
+          <Slice
+            key={start}
+            start={start}
+            length={length}
+            closed={start + length <= domain[1]}
+            rows={rows}
+            drawn={drawn}
+            rowHeight={rowHeight}
+            bands={bands}
+            origin={across.origin}
+            pxPerMs={roughly(across.pxPerMs)}
+          />
+        ))}
       </OnTime>
       {numbered > 0 &&
         rows.map(

@@ -21,7 +21,14 @@ const reading = (value: number, over: Partial<SeriesReading> = {}) =>
 
 beforeEach(() => {
   vi.useFakeTimers({
-    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'],
+    toFake: [
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'setTimeout',
+      'clearTimeout',
+      'performance',
+      'Date',
+    ],
   })
 })
 
@@ -191,13 +198,16 @@ describe('a trend in motion', () => {
     expect(cells(container)).toEqual(cells(render(heat(store)).container))
   })
 
-  it('moves slices by whole pixels, so their gaps do not shimmer', () => {
+  it.each(['line', 'columns', 'heatmap'] as const)('moves %s by less than a pixel at a time', (form) => {
     const { store } = utilization(330)
-    const { container } = render(plot(store, { form: 'columns' }))
-    for (let i = 0; i < 20; i++) {
-      frames(FRAME_MS * 5)
-      expect(Number.isInteger(offset(container))).toBe(true)
+    const { container } = render(plot(store, { form }))
+    const from = offset(container)
+    for (let at = from, i = 0; i < 60; i++) {
+      frames(FRAME_MS)
+      expect(at - offset(container)).toBeLessThanOrEqual(1 / 8)
+      at = offset(container)
     }
+    expect(from - offset(container)).toBeGreaterThan(1)
   })
 
   it('holds still while the page is edited', () => {

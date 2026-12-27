@@ -11,6 +11,7 @@ import { labelsWidth, scaleOf } from './scale'
 import { SeriesPlot, type Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
 import { useExcursion } from './useExcursion'
+import { settledSpan } from './useTimeAxis'
 
 /** Small multiples: a row for each series, with its name, its value and a scale
  *  of its own, all on one clock. */
@@ -18,15 +19,16 @@ export function RowsPlot({
   form,
   rows,
   size,
-  span,
+  span: asked,
   label,
 }: PlotProps & { form: TrendForm; rows: readonly Plotted[] }) {
   const clip = useId()
-  const { domain } = span
   const scales = rows.map(({ reading, data }) => {
-    const { top, ticks } = scaleOf(highest(data, domain[0])?.value ?? 0, reading)
+    const scale = scaleOf(highest(data, asked.domain[0])?.value ?? 0, reading)
     // A row has room for the two ends of its scale, or for its limits.
-    return { top, ticks: reading.limits ? ticks : ticks.filter(({ value }) => value !== top / 2) }
+    return reading.limits
+      ? scale
+      : { ...scale, ticks: scale.ticks.filter(({ value }) => value !== scale.top / 2) }
   })
   const needs = rowNeeds(rows.map(({ reading }) => reading))
   const layout = rowsLayout(
@@ -42,6 +44,9 @@ export function RowsPlot({
   // The clock stands under the last plot, unless words of the row below are there.
   const last = under ? rows.findLastIndex(isDrawn) : -1
   const clockAt = (last < 0 ? rows.length : last + 1) * rowHeight
+  const read = rows.find(({ data }) => data.length > 0)?.data ?? []
+  const span = form === 'columns' ? asked : settledSpan(asked, plot, read)
+  const { domain } = span
   const across = acrossOf(domain, plot.right - plot.left)
   const minutes = clockTicks(domain, plot.right - plot.left)
 
@@ -76,7 +81,6 @@ export function RowsPlot({
         size={size}
         span={span}
         plot={whole}
-        crisp={form === 'columns'}
         readers={rows.map((row, i) => ({
           name: row.reading.label,
           top: i * rowHeight + plot.top,
@@ -97,9 +101,11 @@ export function RowsPlot({
                 clip={`${clip}${i}`}
                 numbers={numbers}
               >
-                {minutes.map((t) => (
-                  <path key={t} data-t={t} d={`M0.5 0V${plot.height}`} className="stroke-rule" />
-                ))}
+                <g data-drift="">
+                  {minutes.map((t) => (
+                    <path key={t} data-t={t} d={`M0.5 0V${plot.height}`} className="stroke-rule" />
+                  ))}
+                </g>
               </SeriesPlot>
             </g>
           ),

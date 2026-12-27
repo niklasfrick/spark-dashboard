@@ -4,6 +4,7 @@ import { formatReading } from '@/lib/format'
 import type { Unit } from '@/lib/dashboard/descriptions'
 import type { Limits } from '@/lib/dashboard/limits'
 import { textWidth } from './labels'
+import type { Track } from './track'
 
 const NICE_STEPS = [1, 1.5, 2, 3, 4, 5, 6, 8, 10]
 /** Keeps a line at its peak off the plot's top edge. */
@@ -25,6 +26,8 @@ export interface Scale {
   top: number
   /** Lowest first. */
   ticks: Tick[]
+  /** A reading above zero stands on it. */
+  used: boolean
 }
 
 /**
@@ -99,8 +102,9 @@ export function scaleOf(
 ): Scale {
   // Nothing above zero gives a scale no end to name.
   if (!(peak > 0) && max === null && !limits) {
-    return { top: niceTop(0), ticks: [{ value: 0, label: '0' }] }
+    return { top: niceTop(0), ticks: [{ value: 0, label: '0' }], used: false }
   }
+  const used = peak > 0
   const reach = Math.max(peak, limits?.warning ?? 0, limits?.critical ?? 0)
   const { worth, name } = writtenIn(unit, max ?? (unit === 'ms' ? reach : reach * ROUNDS_ON))
   const top = max ?? niceTop(reach / worth, unit === 'count') * worth
@@ -112,11 +116,12 @@ export function scaleOf(
       { value: limits.warning, label: label(limits.warning), limit: 'warning' as const },
       { value: limits.critical, label: label(limits.critical), limit: 'critical' as const },
     ]
-    return { top, ticks: [{ value: 0, label: '0' }, ...marked] }
+    return { top, used, ticks: [{ value: 0, label: '0' }, ...marked] }
   }
   const names = name !== '' && (apart || (max === null && !SMALLEST.includes(name)))
   return {
     top,
+    used,
     ticks: [
       { value: 0, label: '0' },
       { value: top / 2, label: label(top / 2) },
@@ -147,6 +152,9 @@ export type YOf = (value: number) => number
 export function yOf(top: number, height: number): YOf {
   return (value) => height - (Math.min(top, Math.max(0, value)) / top) * height
 }
+
+/** How far down a plot a track of values is. */
+export const on = (y: YOf, track: Track): Track => track.map(({ t, value }) => ({ t, value: y(value) }))
 
 /** The baseline of each label that has room, the lower of two that meet
  *  staying. Two limits that meet move apart instead, where all have room then: a

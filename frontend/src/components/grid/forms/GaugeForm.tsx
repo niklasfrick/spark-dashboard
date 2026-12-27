@@ -1,5 +1,8 @@
+import { useId } from 'react'
+import { useTravelTime } from '@/hooks/useMetricsStore'
 import { usePaint } from '@/hooks/usePaint'
 import { paintStyle } from '@/lib/color/resolve'
+import { Glide } from '@/components/charts/Glide'
 import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { gaugeGrid } from '../panels/mode'
@@ -110,6 +113,8 @@ function Gauge({
 }) {
   const { now, max } = reading
   const painted = usePaint()(reading.color)
+  const ms = useTravelTime()
+  const clip = useId()
   const limits = limitMarks(reading)
   const half = height < HALF_BELOW_PX
   const sweep = half ? 90 : 120
@@ -150,6 +155,9 @@ function Gauge({
   }
 
   const value = now.state === 'value' ? angle(now.value) : null
+  /** Turned from the top of the arc. */
+  const turned = (degrees: number) =>
+    `translate(${x}px,${y}px) rotate(${degrees}deg) translate(${-x}px,${-y}px)`
   const band = inRange(reading)
   const pointer = 13 * (half ? 0.75 : Math.max(1, radius / 80))
   const inner = radius - thickness - pointer
@@ -179,23 +187,38 @@ function Gauge({
             strokeWidth={thickness}
           />
         )}
-        {value !== null && value > -sweep && (
-          <>
-            {level && (
-              <path
-                d={arc(-sweep, value)}
-                className="stroke-ink"
-                strokeWidth={thickness * 0.44 + 2.5}
-              />
-            )}
+        {value !== null && (
+          // Two halves of an arc. One ends at the value, and the other as far
+          // up as the top, so together they reach back to zero. What of them
+          // is turned out of the scale is cut off or covered.
+          <g clipPath={`url(#${clip})`}>
+            <clipPath id={clip}>
+              <rect width={width} height={Math.ceil(y - radius * Math.cos(radians(sweep)))} />
+            </clipPath>
+            {[Math.min(0, value), value].map((degrees, i) => (
+              <Glide key={`${i} ${width} ${height}`} to={[degrees]} ms={ms} place={turned}>
+                {level && (
+                  <path
+                    d={arc(-sweep, 0)}
+                    className="stroke-ink"
+                    strokeWidth={thickness * 0.44 + 2.5}
+                  />
+                )}
+                <path
+                  d={arc(-sweep, 0)}
+                  className={
+                    level === 'critical' ? 'stroke-crit' : level ? 'stroke-warn' : 'stroke-(--c)'
+                  }
+                  strokeWidth={thickness * 0.44}
+                />
+              </Glide>
+            ))}
             <path
-              d={arc(-sweep, value)}
-              className={
-                level === 'critical' ? 'stroke-crit' : level ? 'stroke-warn' : 'stroke-(--c)'
-              }
-              strokeWidth={thickness * 0.44}
+              d={arc(sweep, 360 - sweep)}
+              className="stroke-panel"
+              strokeWidth={thickness * 0.44 + 4}
             />
-          </>
+          </g>
         )}
         {limits.map((limit) => (
           <path
@@ -206,22 +229,16 @@ function Gauge({
           />
         ))}
         {value !== null && (
-          <>
+          <Glide key={`pointer ${width} ${height}`} to={[value]} ms={ms} place={turned}>
             {/* It crosses the scale where the pointer touches it, so the
                 reading never ends in empty space. */}
             <path
-              d={`M${at(radius - thickness, value).join(' ')}L${at(radius + 1, value).join(' ')}`}
+              d={`M${x} ${y - radius + thickness}V${y - radius - 1}`}
               className="stroke-ink"
               strokeWidth={2.5}
             />
-            <Pointer
-              x={Number(at(radius - thickness, value)[0])}
-              y={Number(at(radius - thickness, value)[1])}
-              turn={value + 90}
-              level={level}
-              length={pointer}
-            />
-          </>
+            <Pointer x={x} y={y - radius + thickness} turn={90} level={level} length={pointer} />
+          </Glide>
         )}
         {numbers && (
           <ArcNumbers reading={reading} radius={radius} thickness={thickness} at={at} half={lists} />

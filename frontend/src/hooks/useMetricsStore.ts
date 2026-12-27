@@ -183,5 +183,16 @@ export function useChartClock(scrolling: boolean): {
   return { clock: store?.clock ?? null, axisEnd }
 }
 
+/** The longest a mark may take to its value. With samples further apart it
+ *  rests: the figure beside it would have said something else for too long. */
+const TRAVEL_MAX_MS = 2000
+
+/** What a mark takes to a new value to get there as the next sample is due, so
+ *  that it never rests while the value changes. As of this render. */
+export function useTravelTime(): number {
+  const store = useContext(MetricsStoreContext)
+  return store ? Math.min(TRAVEL_MAX_MS, store.clock.dueIn()) : 0
+}
+
 /** Unsubscribing from a store that is not being listened to. */
 function noop(): void {}
