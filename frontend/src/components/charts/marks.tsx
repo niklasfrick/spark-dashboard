@@ -1,5 +1,6 @@
-/** The marks every plot is made of. All are neutral; what is out of its limits
- *  now is the one thing with a colour. */
+/** The marks every plot is made of. What stands for a series is drawn in `--c`,
+ *  which `paintStyle` sets around it; scales, limits and the pointer are ink. Only
+ *  what is out of its limits now is amber or red. */
 
 import type { ReactNode } from 'react'
 import type { LimitState, Limits } from '@/lib/dashboard/limits'
@@ -142,24 +143,18 @@ export function OnTime({
   )
 }
 
-/** The first line, and those beside it. */
-const LINE = [
-  { className: 'stroke-ink', strokeWidth: 2.25 },
-  { className: 'stroke-series-2', strokeWidth: 1.75 },
-  { className: 'stroke-series-3', strokeWidth: 1.75 },
-]
-
 /** The line, and behind it the lowest and highest reading of each of its
- *  points, so that no spike is lost. `rank` is its place among several. */
+ *  points, so that no spike is lost. */
 export function Line({
   runs,
   across,
   y,
-  rank = 0,
+  first = true,
   children,
 }: {
   runs: readonly Run[]
-  rank?: number
+  /** Those beside the first of several are thinner. */
+  first?: boolean
   /** What lies over the envelope and under the line. */
   children?: ReactNode
 } & Omit<Drawing, 'plot'>) {
@@ -167,7 +162,7 @@ export function Line({
     <>
       <path
         d={betweenPath(runs, across, ({ hi }) => y(hi), ({ lo }) => y(lo))}
-        className="fill-mark opacity-35"
+        className="fill-(--c) opacity-35"
       />
       {children}
       <path
@@ -177,7 +172,8 @@ export function Line({
         strokeLinecap="round"
         // The group stretches time across; the stroke keeps its width.
         vectorEffect="non-scaling-stroke"
-        {...LINE[rank]}
+        className="stroke-(--c)"
+        strokeWidth={first ? 2.25 : 1.75}
       />
     </>
   )
@@ -185,13 +181,11 @@ export function Line({
 
 /** A line's name at its end, joined to it where it had to move. */
 export function LineName({
-  rank,
   name,
   x,
   end,
   y,
 }: {
-  rank: number
   name: string
   /** The plot's right side. */
   x: number
@@ -201,11 +195,26 @@ export function LineName({
 }) {
   return (
     <>
-      <path d={`M${x} ${end}L${x + 7} ${y}`} className={LINE[rank].className} strokeWidth={1.25} />
+      <path d={`M${x} ${end}L${x + 7} ${y}`} className="stroke-(--c)" strokeWidth={1.25} />
       <text x={x + 10} y={y + 4} className="fill-ink text-xs font-bold">
         {name}
       </text>
     </>
+  )
+}
+
+/** What is over a limit now has an edge outside its fill, as a pointer has: on a
+ *  series that is amber or red the fill alone would look like one that ended. */
+export function RunningExcess({ d }: { d: string }) {
+  return (
+    <path
+      d={d}
+      className="fill-warn stroke-ink"
+      strokeWidth={2.5}
+      strokeLinejoin="round"
+      paintOrder="stroke"
+      vectorEffect="non-scaling-stroke"
+    />
   )
 }
 
@@ -228,9 +237,9 @@ export function Excess({
     <>
       <path
         d={excessPath(beyondWarning.before, across, y, limits.warning)}
-        className="fill-mark opacity-75"
+        className="fill-(--c) opacity-75"
       />
-      <path d={excessPath(beyondWarning.after, across, y, limits.warning)} className="fill-warn" />
+      <RunningExcess d={excessPath(beyondWarning.after, across, y, limits.warning)} />
       <path d={excessPath(beyondCritical.after, across, y, limits.critical)} className="fill-crit" />
     </>
   )
@@ -253,13 +262,14 @@ export function Pointer({
     <path
       d={`M${right + 1} ${at}l10 -6v12z`}
       strokeWidth={2.5}
-      // Outside the fill: amber by day needs the ink's edge.
+      // Outside the fill. A state has an edge, or on a plot whose series is red
+      // its red would say nothing.
       paintOrder="stroke"
       className={
         state?.level === 'critical'
-          ? 'fill-crit'
+          ? 'fill-crit stroke-ink'
           : state
-            ? 'fill-warn stroke-on-warn'
+            ? 'fill-warn stroke-ink'
             : 'fill-ink'
       }
     />

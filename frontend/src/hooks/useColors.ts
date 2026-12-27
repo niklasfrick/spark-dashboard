@@ -52,10 +52,10 @@ export function usePageColors(document: DashboardDocument | null): PageColors {
   return useMemo(() => ({ colors, stored, theme, preview }), [colors, stored, theme])
 }
 
-function wear({ tokens }: ResolvedTheme): void {
-  for (const [token, color] of Object.entries(tokens)) {
-    window.document.documentElement.style.setProperty(`--${token}`, color)
-  }
+function wear({ tokens, accentAsEdge }: ResolvedTheme): void {
+  const root = window.document.documentElement
+  for (const [token, color] of Object.entries(tokens)) root.style.setProperty(`--${token}`, color)
+  root.toggleAttribute('data-accent-edge', accentAsEdge)
   window.document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', tokens.page)

@@ -1,5 +1,15 @@
 import { Check, Palette } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from 'react'
 import { createPortal } from 'react-dom'
 import {
   ColorEditor,
@@ -9,6 +19,7 @@ import {
   SwatchButton,
   SwatchEditing,
 } from '@/components/ui/ColorField'
+import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Button, FIELD_LABEL, IconOrRow } from '@/components/ui/controls'
 import { POPOVER } from '@/components/ui/Popover'
 import { useColors } from '@/hooks/useColors'
@@ -63,18 +74,21 @@ const hasOwn = (colors: Draft | undefined) =>
  * meanwhile, and another one gone to. That is why a press outside closes it only
  * while there is nothing to lose, and never on a phone, where the page is scrolled
  * by pressing it and the button this opened from is gone. Closing it puts back
- * what is stored.
+ * what is stored, and asks first where colors the operator made would go with it.
  *
  * An edit session shows the stored colors, because it is about to write them. A
  * draft waits until the session is over.
  */
 export function ColorsDialog({
+  ref,
   trigger,
   paused,
   readOnly,
   onSave,
   onClose,
 }: {
+  /** For the button it opened from, which closes it too. */
+  ref: Ref<{ leave: () => void }>
   trigger: RefObject<HTMLButtonElement | null>
   /** A layout is being edited. */
   paused: boolean
@@ -88,6 +102,8 @@ export function ColorsDialog({
   // The last colors of the operator's own. A preset clears them, and this is
   // the way back.
   const [custom, setCustom] = useState<Draft | null>(hasOwn(stored) ? (stored ?? null) : null)
+  // How often leaving was asked for since the last change, so that each asks anew.
+  const [asked, setAsked] = useState(0)
   const [writing, setWriting] = useState<'saving' | 'failed' | null>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
 
@@ -96,6 +112,13 @@ export function ColorsDialog({
     [draft, stored],
   )
   const dirty = !sameColors(colors, stored)
+  const unsavedOwn =
+    dirty && custom !== null && !sameColors(custom, stored && { ...stored, series: undefined })
+  const leave = () => {
+    if (unsavedOwn) setAsked(asked + 1)
+    else onClose()
+  }
+  useImperativeHandle(ref, () => ({ leave }))
 
   useLayoutEffect(() => {
     if (!dirty || paused || !colors) return
@@ -109,7 +132,7 @@ export function ColorsDialog({
 
   useUnloadWarning(dirty)
   useDismissal(!paused, trigger, dialogRef, (how) => {
-    if (how === 'escape' || !dirty) onClose()
+    if (how === 'escape' || !dirty) leave()
   })
 
   if (paused) return null
@@ -117,6 +140,7 @@ export function ColorsDialog({
   const change = (next: Draft) => {
     setDraft(next)
     if (hasOwn(next)) setCustom(next)
+    setAsked(0)
     setWriting(null)
   }
 
@@ -161,7 +185,8 @@ export function ColorsDialog({
             </p>
           )
         )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        {/* The question takes the row: there is no room for it beside the rest. */}
+        <div className="flex flex-wrap items-center justify-end gap-2 has-[>[role=group]]:*:[button]:hidden">
           <Button
             kind="quiet"
             aria-disabled={isDefault}
@@ -170,9 +195,23 @@ export function ColorsDialog({
             }}
             className="mr-auto -ml-3"
           >
-            Reset all
+            Reset to {PRESETS[DEFAULT_PRESET].name}
           </Button>
-          <Button onClick={onClose}>{dirty ? 'Discard' : 'Close'}</Button>
+          {unsavedOwn ? (
+            <ConfirmAction
+              key={asked}
+              initiallyAsking={asked > 0}
+              variant="bar"
+              action="Discard"
+              confirm="Discard colors"
+              cancel="Keep editing"
+              question="Discard your colors?"
+              label="Confirm discard"
+              onConfirm={onClose}
+            />
+          ) : (
+            <Button onClick={onClose}>{dirty ? 'Discard' : 'Close'}</Button>
+          )}
           <Button
             kind="primary"
             disabled={readOnly}

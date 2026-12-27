@@ -1,3 +1,6 @@
+import { useColors } from '@/hooks/useColors'
+import { usePaint } from '@/hooks/usePaint'
+import { heatStyle } from '@/lib/color/resolve'
 import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { cellGrid } from '../panels/mode'
@@ -12,6 +15,8 @@ const NAME_AIR_PX = 4
 /** Many alike things now: one cell each, darker by day and lighter by night the
  *  higher it reads. */
 export function CellsForm({ readings, size }: ValueFormProps) {
+  const { theme } = useColors()
+  const { color } = usePaint()(readings[0].color)
   const { columns, rows } = cellGrid(readings.length, size, { width: 3, height: 2 }) ?? {
     columns: Math.ceil(Math.sqrt(readings.length)),
     rows: Math.ceil(Math.sqrt(readings.length)),
@@ -27,6 +32,7 @@ export function CellsForm({ readings, size }: ValueFormProps) {
     <ul
       className="grid h-full gap-px"
       style={{
+        ...heatStyle(theme, color),
         gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
         gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
       }}

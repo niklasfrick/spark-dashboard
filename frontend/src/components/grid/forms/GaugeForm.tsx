@@ -1,3 +1,5 @@
+import { usePaint } from '@/hooks/usePaint'
+import { paintStyle } from '@/lib/color/resolve'
 import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { gaugeGrid } from '../panels/mode'
@@ -107,6 +109,7 @@ function Gauge({
   lists?: boolean
 }) {
   const { now, max } = reading
+  const painted = usePaint()(reading.color)
   const limits = limitMarks(reading)
   const half = height < HALF_BELOW_PX
   const sweep = half ? 90 : 120
@@ -165,6 +168,7 @@ function Gauge({
         role="img"
         aria-label={scaleLabel(reading)}
         className="absolute inset-0 overflow-visible"
+        style={paintStyle(painted)}
         fill="none"
       >
         <path d={arc(-sweep, sweep)} className="stroke-plot" strokeWidth={thickness} />
@@ -177,17 +181,17 @@ function Gauge({
         )}
         {value !== null && value > -sweep && (
           <>
-            {level === 'warning' && (
+            {level && (
               <path
                 d={arc(-sweep, value)}
-                className="stroke-on-warn [[data-theme=night]_&]:stroke-none"
+                className="stroke-ink"
                 strokeWidth={thickness * 0.44 + 2.5}
               />
             )}
             <path
               d={arc(-sweep, value)}
               className={
-                level === 'critical' ? 'stroke-crit' : level ? 'stroke-warn' : 'stroke-mark'
+                level === 'critical' ? 'stroke-crit' : level ? 'stroke-warn' : 'stroke-(--c)'
               }
               strokeWidth={thickness * 0.44}
             />

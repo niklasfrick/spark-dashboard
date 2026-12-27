@@ -141,13 +141,13 @@ export function tintGround(ground: Hex, color: Hex, chroma: number, theme: Theme
 /** A dark ground from pink over red to orange is dark red, and looks like
  *  trouble. It goes to the nearer end instead: plum or orange-brown. */
 function clearOfRed(hue: number): number {
-  const [plum, brown] = [335, 60]
+  const [plum, brown] = [320, 60]
   if (hue >= brown && hue <= plum) return hue
-  return hue > 17 && hue < brown ? brown : plum
+  return hue > 10 && hue < brown ? brown : plum
 }
 
-/** For words on a fill: whichever of the two reads better. */
-export function onColor(fill: Hex, dark: Hex): Hex {
-  const light: Hex = '#FFFFFF'
-  return contrast(dark, fill) >= contrast(light, fill) ? dark : light
+/** For words on a fill: black or white, whichever reads better. On any color one
+ *  of the two has 4.5:1. */
+export function onColor(fill: Hex): Hex {
+  return contrast('#000000', fill) >= contrast('#FFFFFF', fill) ? '#000000' : '#FFFFFF'
 }

@@ -61,7 +61,9 @@ describe('tintGround', () => {
   it.each([
     ['#FC6645', 'orange-brown', 60],
     ['#FF0000', 'orange-brown', 60],
-    ['#F462A4', 'plum', 335],
+    ['#F462A4', 'plum', 320],
+    ['#DC7C93', 'plum', 320],
+    ['#CE7CC7', 'plum', 320],
   ] as const)('is no dark red by night: %s gives %s', (color, _name, hue) => {
     const tinted = toLch(tintGround('#33271F', color, 0.05, 'night'))
     expect(Math.abs(tinted.hue - hue)).toBeLessThan(3)
@@ -73,7 +75,7 @@ describe('tintGround', () => {
 
 describe('onColor', () => {
   it('writes in whichever reads better', () => {
-    expect(onColor('#FFD60A', '#101010')).toBe('#101010')
-    expect(onColor('#1C1C8C', '#101010')).toBe('#FFFFFF')
+    expect(onColor('#FFD60A')).toBe('#000000')
+    expect(onColor('#1C1C8C')).toBe('#FFFFFF')
   })
 })

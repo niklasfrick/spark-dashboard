@@ -4,6 +4,8 @@ import { textWidth } from '@/components/charts/labels'
 import { StateIcon } from '@/components/ui/StateIcon'
 import { useConnectionLost } from '@/hooks/useConnectionLost'
 import type { ElementSize } from '@/hooks/useElementSize'
+import { usePaint } from '@/hooks/usePaint'
+import type { Hex } from '@/lib/color/oklch'
 import { excursionSentence, formatHeld, type Excursion } from '@/lib/dashboard/limits'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { cn } from '@/lib/utils'
@@ -17,6 +19,7 @@ import {
   FRAME,
   HEADER_GAP_PX,
   PLATE_PX,
+  SERIES_KEY_PX,
   SMALL_FIGURES_PX,
   besideFigure,
   controlsWidth,
@@ -343,6 +346,7 @@ function HeaderValues({
   titles: number
 }) {
   const lost = useConnectionLost()
+  const paintOf = usePaint()
   const small = density === 'small'
   const step = eachFigurePx(density)
   const widths = (px: number) => eachWidths(readings, px, small)
@@ -380,7 +384,7 @@ function HeaderValues({
                 small && 'relative top-px shrink-0',
               )}
             >
-              <SeriesKey index={i} kind={keys} />
+              <SeriesKey color={paintOf(reading.color).color} kind={keys} />
               {reading.label}
             </dt>
             <dd
@@ -411,21 +415,34 @@ function HeaderValues({
   )
 }
 
-/** The mark a series is drawn with. */
-export function SeriesKey({ index, kind }: { index: number; kind: 'line' | 'part' }) {
-  const step = Math.min(index, 2)
+/** The mark a series is drawn with. On the red of a critical header it has an
+ *  edge, or a series near that red would have none. */
+export function SeriesKey({
+  color,
+  kind,
+  className,
+}: {
+  color: Hex
+  kind: 'line' | 'part'
+  className?: string
+}) {
+  const height = kind === 'part' ? 8 : 3
   return (
-    <svg width="14" height="8" aria-hidden="true" className="shrink-0">
-      {kind === 'part' ? (
-        <rect width="14" height="8" style={{ fill: `var(--part-${step + 1})` }} />
-      ) : (
-        <path
-          d="M1 4h12"
-          strokeLinecap="round"
-          strokeWidth={step === 0 ? 2.25 : 1.75}
-          style={{ stroke: step === 0 ? 'var(--ink)' : `var(--series-${step + 1})` }}
-        />
-      )}
+    <svg
+      width={SERIES_KEY_PX}
+      height="8"
+      aria-hidden="true"
+      className={cn('shrink-0 overflow-visible', className)}
+    >
+      <rect
+        y={(8 - height) / 2}
+        width={SERIES_KEY_PX}
+        height={height}
+        fill={color}
+        className="[[data-critical]_&]:stroke-on-crit"
+        strokeWidth={2}
+        paintOrder="stroke"
+      />
     </svg>
   )
 }

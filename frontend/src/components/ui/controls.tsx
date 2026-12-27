@@ -13,7 +13,7 @@ const OFF =
 const BUTTON = {
   plain: 'border-edge bg-panel hovered:bg-hover pressed:bg-press',
   primary:
-    'border-select bg-select text-on-select hovered:border-ink-2 hovered:bg-ink-2 pressed:border-mark pressed:bg-mark',
+    'chosen border-0 hovered:bg-chosen-hover pressed:bg-chosen-press',
   quiet: 'border-transparent hovered:bg-hover pressed:bg-press',
 }
 
@@ -119,7 +119,7 @@ export function Segmented<T extends string>({
         {options.map((option) => (
           <label
             key={option.value}
-            className="relative flex h-[30px] flex-1 cursor-pointer items-center justify-center px-1.5 whitespace-nowrap transition-colors not-has-checked:hover:bg-hover not-has-checked:active:bg-press has-checked:bg-select has-checked:text-on-select has-disabled:cursor-not-allowed phone:h-[42px]"
+            className="relative flex h-[30px] flex-1 cursor-pointer items-center justify-center px-1.5 whitespace-nowrap transition-colors not-has-checked:hover:bg-hover not-has-checked:active:bg-press has-checked:chosen has-disabled:cursor-not-allowed phone:h-[42px]"
           >
             <input
               type="radio"

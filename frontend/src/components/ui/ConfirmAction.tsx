@@ -17,6 +17,8 @@ export interface ConfirmActionProps {
   disabled?: boolean
   /** Focus the button when it first appears, as the first stop of a dialog. */
   autoFocus?: boolean
+  /** Ask at once, where something other than this button asked for the action. */
+  initiallyAsking?: boolean
   /**
    * Where it sits. In a menu it is a quiet row that removes something, and the
    * question stands over its buttons. In a bar it is a button like its
@@ -46,10 +48,11 @@ export function ConfirmAction({
   label,
   disabled = false,
   autoFocus = false,
+  initiallyAsking = false,
   variant = 'menu',
   onConfirm,
 }: ConfirmActionProps) {
-  const [step, setStep] = useState<Step>('idle')
+  const [step, setStep] = useState<Step>(initiallyAsking ? 'asking' : 'idle')
 
   const bar = variant === 'bar'
 

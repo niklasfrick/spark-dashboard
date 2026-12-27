@@ -297,7 +297,7 @@ function region(name: string): HTMLElement {
 function row(panel: HTMLElement, name: string): HTMLElement {
   return within(panel)
     .getAllByRole('rowheader')
-    .find((header) => header.firstElementChild?.textContent === name)!
+    .find((header) => header.querySelector('span')?.textContent === name)!
     .closest('tr')!
 }
 

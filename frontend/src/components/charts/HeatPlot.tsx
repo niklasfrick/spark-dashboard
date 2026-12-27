@@ -1,4 +1,7 @@
 import { memo, useId } from 'react'
+import { useColors } from '@/hooks/useColors'
+import { usePaint } from '@/hooks/usePaint'
+import { heatStyle } from '@/lib/color/resolve'
 import { sampleInterval } from '@/lib/samples'
 import { bandOf, cellLength, meanWithin } from './bins'
 import { HEAT_KEY_PX, heatLayout } from './layout'
@@ -24,6 +27,8 @@ export function HeatPlot({
   label,
 }: PlotProps & { rows: readonly Plotted[]; bands: readonly number[] }) {
   const clip = useId()
+  const { theme } = useColors()
+  const { color } = usePaint()(rows[0].reading.color)
   const { domain } = span
   const { plot, rowHeight, numbered, key, clock } = heatLayout(size, rows.length)
   const across = acrossOf(domain, plot.right - plot.left)
@@ -49,6 +54,7 @@ export function HeatPlot({
       span={span}
       plot={plot}
       crisp
+      style={heatStyle(theme, color)}
       readers={[
         {
           top: 0,

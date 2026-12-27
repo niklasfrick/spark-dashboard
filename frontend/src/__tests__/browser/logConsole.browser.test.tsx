@@ -44,4 +44,14 @@ describe('the log console', () => {
     expect(screen.getByText('60 of 60')).toBeInTheDocument()
     expect(filter.getBoundingClientRect().width).toBe(width)
   })
+
+  it('stays inside its panel in a browser without the CSS round()', () => {
+    render(<Console upTo={60} />)
+    const box = screen.getByRole('group', { name: 'Log lines' })
+    // Such a browser drops the declaration it cannot read.
+    box.style.maxHeight = ''
+    const ground = box.parentElement!.getBoundingClientRect()
+    expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(ground.bottom)
+    expect(box.scrollHeight).toBeGreaterThan(box.clientHeight)
+  })
 })

@@ -1,4 +1,6 @@
 import { useId } from 'react'
+import { usePaint } from '@/hooks/usePaint'
+import { paintStyle } from '@/lib/color/resolve'
 import type { TrendForm } from '@/lib/dashboard/forms'
 import { placeNames, textWidth } from './labels'
 import { overlayLayout } from './layout'
@@ -20,6 +22,7 @@ export function OverlayPlot({
   label,
 }: PlotProps & { form: TrendForm; lines: readonly Plotted[] }) {
   const clip = useId()
+  const paintOf = usePaint()
   const { domain } = span
   const [{ unit, max }] = lines.map(({ reading }) => reading)
   const traits = {
@@ -39,8 +42,10 @@ export function OverlayPlot({
   const across = acrossOf(domain, plot.right - plot.left)
   const y = yOf(scale.top, plot.height)
   const drawn = lines
-    .map(({ reading, data }, rank) => ({
-      rank,
+    .map(({ reading, data }, i) => ({
+      id: reading.id,
+      first: i === 0,
+      style: paintStyle(paintOf(reading.color)),
       label: reading.label,
       end: data.at(-1)?.value,
       runs: honestLine(data, roundingStep(unit, data), sliceLength(across.pxPerMs)),
@@ -55,6 +60,7 @@ export function OverlayPlot({
       size={size}
       span={span}
       plot={plot}
+      style={paintStyle(paintOf(lines[0].reading.color))}
       readers={[
         {
           top: 0,
@@ -66,22 +72,26 @@ export function OverlayPlot({
     >
       <Ground plot={plot} y={y} scale={scale} limits={null} half={numbers} />
       <OnTime clip={clip} plot={plot}>
-        {form === 'area' && drawn[0]?.rank === 0 && (
+        {form === 'area' && drawn[0]?.first && (
           // Under the first alone: washes over each other would read as a stack.
           <path
             d={betweenPath(drawn[0].runs, across, (v) => y(v.value), () => plot.height)}
-            className="fill-mark opacity-30"
+            className="fill-(--c) opacity-30"
           />
         )}
-        {drawn.map(({ rank, runs }) => (
-          <Line key={rank} runs={runs} across={across} y={y} rank={rank} />
+        {drawn.map(({ id, first, style, runs }) => (
+          <g key={id} style={style}>
+            <Line runs={runs} across={across} y={y} first={first} />
+          </g>
         )).reverse()}
       </OnTime>
       {numbers && (
         <>
           <ScaleNumbers plot={plot} y={y} ticks={scale.ticks} side="left" />
-          {drawn.map(({ rank, label }, i) => (
-            <LineName key={rank} rank={rank} name={label} x={plot.right} end={ends[i]} y={names[i]} />
+          {drawn.map(({ id, style, label }, i) => (
+            <g key={id} style={style}>
+              <LineName name={label} x={plot.right} end={ends[i]} y={names[i]} />
+            </g>
           ))}
         </>
       )}
