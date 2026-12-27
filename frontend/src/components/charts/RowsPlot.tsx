@@ -2,13 +2,12 @@ import { useId } from 'react'
 import { Value } from '@/components/grid/forms/Value'
 import type { TrendForm } from '@/lib/dashboard/forms'
 import { clockTicks } from './clock'
-import { textWidth } from './labels'
 import { PLATE_LEAD_PX, VALUE_UNIT_SHARE, rowNeeds, rowsLayout } from './layout'
 import { highest } from './line'
 import { ClockMarks } from './marks'
 import { acrossOf } from './paths'
 import { readSeries } from './readout'
-import { scaleOf } from './scale'
+import { labelsWidth, scaleOf } from './scale'
 import { SeriesPlot, type Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
 import { useExcursion } from './useExcursion'
@@ -25,7 +24,7 @@ export function RowsPlot({
   const clip = useId()
   const { domain } = span
   const scales = rows.map(({ reading, data }) => {
-    const { top, ticks } = scaleOf(highest(data, domain[0])?.value ?? 0, reading, [reading.now])
+    const { top, ticks } = scaleOf(highest(data, domain[0])?.value ?? 0, reading)
     // A row has room for the two ends of its scale, or for its limits.
     return { top, ticks: reading.limits ? ticks : ticks.filter(({ value }) => value !== top / 2) }
   })
@@ -33,10 +32,16 @@ export function RowsPlot({
   const layout = rowsLayout(
     size,
     needs,
-    Math.max(...scales.flatMap(({ ticks }) => ticks.map((tick) => textWidth(tick.label)))),
+    Math.max(...rows.map(({ reading }) => labelsWidth(reading))),
   )
   const { rowHeight, plot, names, numbers, under, figure } = layout
   const whole = { left: plot.left, right: plot.right, height: rowHeight * rows.length }
+  /** A row that never has anything to draw has no plot and no scale, and says
+   *  so. One that waits for a reading keeps both, for the line to come. */
+  const isDrawn = ({ reading }: Plotted) => reading.now.state !== 'not-reported'
+  // The clock stands under the last plot, unless words of the row below are there.
+  const last = under ? rows.findLastIndex(isDrawn) : -1
+  const clockAt = (last < 0 ? rows.length : last + 1) * rowHeight
   const across = acrossOf(domain, plot.right - plot.left)
   const minutes = clockTicks(domain, plot.right - plot.left)
 
@@ -52,11 +57,18 @@ export function RowsPlot({
             className={under ? '' : 'flex items-baseline justify-between gap-2'}
             style={{ width: names }}
           >
-            <p className="truncate text-xs/[15px] text-ink-2">{reading.label}</p>
-            <div style={{ marginTop: under && needs.plated ? PLATE_LEAD_PX : 0 }}>
-              <RowValue plotted={{ reading, data }} size={figure} />
-            </div>
+            <p className="shrink-0 truncate text-xs/[15px] text-ink-2">{reading.label}</p>
+            {(under || isDrawn({ reading, data })) && (
+              <div style={{ marginTop: under && needs.plated ? PLATE_LEAD_PX : 0 }}>
+                <RowValue plotted={{ reading, data }} size={figure} />
+              </div>
+            )}
           </div>
+          {!under && !isDrawn({ reading, data }) && (
+            <div style={{ marginLeft: plot.left - names }}>
+              <Value reading={reading} size={figure} />
+            </div>
+          )}
         </div>
       ))}
       <TimePlot
@@ -69,12 +81,12 @@ export function RowsPlot({
           name: row.reading.label,
           top: i * rowHeight + plot.top,
           height: plot.height,
-          data: row.data,
+          data: isDrawn(row) ? row.data : [],
           read: readSeries([row], scales[i].top, plot.height),
         }))}
       >
         {rows.map((row, i) =>
-          row.reading.history === null ? null : (
+          isDrawn(row) && (
             <g key={row.reading.id} transform={`translate(0,${i * rowHeight + plot.top})`}>
               <SeriesPlot
                 form={form}
@@ -92,7 +104,7 @@ export function RowsPlot({
             </g>
           ),
         )}
-        <ClockMarks domain={domain} plot={whole} y={whole.height} />
+        {rows.some(isDrawn) && <ClockMarks domain={domain} plot={whole} y={clockAt} />}
       </TimePlot>
     </>
   )

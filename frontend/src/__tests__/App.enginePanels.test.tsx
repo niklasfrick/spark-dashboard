@@ -114,6 +114,7 @@ function engineMetrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
     queued_requests: 1,
     kv_cache_percent: 42,
     kv_cache_is_estimated: false,
+    warming_up: false,
     total_requests: 900,
     e2e_latency_ms: 4200,
     prompt_tokens_per_sec: 3000,
@@ -205,7 +206,7 @@ function declaring(
 ): EngineSnapshot {
   const metrics = engineMetrics(overrides)
   for (const key of Object.keys(metrics) as Array<keyof EngineMetrics>) {
-    if (groups.includes(metricGroupOf(key))) continue
+    if (key === 'warming_up' || groups.includes(metricGroupOf(key))) continue
     Object.assign(metrics, { [key]: key === 'kv_cache_is_estimated' ? false : null })
   }
   for (const [dimension, statistics] of Object.entries(LATENCY_GROUPS)) {
@@ -529,6 +530,25 @@ describe('the engine panels on a grid page', () => {
     expect(within(status).getByText(AUTH_WARNING)).toBeInTheDocument()
     // The engine itself is fine — metrics flow, so it still reads as serving.
     expect(within(status).getByText('Serving')).toBeInTheDocument()
+    expect(within(status).getByText(', name not confirmed')).toBeInTheDocument()
+  })
+
+  it('says what an engine that does not answer failed on', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'status', type: 'engine-status', geometry: { x: 0, y: 0, w: 4, h: 3 } },
+      ]),
+    })
+
+    render(<App />)
+    await configurationSettles(fetchMock)
+    const message = 'error sending request: tcp connect error: Connection refused (os error 111)'
+    receive(makeSnapshot(1000, [makeEngine(ALPHA, { status: { type: 'Error', message } })]))
+
+    const status = region('Engine')
+    expect(within(status).getByText('Health check failed')).toBeInTheDocument()
+    expect(within(status).getByRole('alert')).toHaveTextContent('Connection refused (os error 111)')
+    expect(within(status).getByRole('alert')).toHaveAttribute('title', message)
   })
 
   it('lets the auth warning stand alone when no name resolved at all', async () => {
@@ -645,6 +665,51 @@ describe('the engine panels on a grid page', () => {
     const rows = overviewRows(region('All engines'))
     expect(rows[2]).toEqual(['Qwen3-8BvLLM localhost:8001', 'Not reported'])
     expect(rows[0][1]).toBe('120.0')
+  })
+
+  it('tells an engine that has not answered yet from one that reports nothing', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'all', type: 'engines-overview', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(
+      makeSnapshot(1000, [
+        declaring(ALPHA, INFERNIX_GROUPS, IDLE),
+        makeEngine(BETA, { metric_groups: [] }, IDLE),
+      ]),
+    )
+
+    const all = region('All engines')
+    const rows = overviewRows(all)
+    expect(rows[0].slice(0, 4)).toEqual(['All engines', 'no reading yet', '0', '0'])
+    expect(rows[1].slice(1, 4)).toEqual(['no reading yet', '0', '0'])
+    expect(rows[2][1]).toBe('Not reported')
+    // The chart has its place before the first reading, and is empty until then.
+    expect(within(all).getByText('Decode throughput, all engines')).toBeInTheDocument()
+    expect(within(all).getByTestId('chart-series-Decode')).toHaveAttribute('data-values', '')
+  })
+
+  it('has no place for a chart on a host where nothing reports throughput', async () => {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'all', type: 'engines-overview', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(
+      makeSnapshot(1000, [
+        makeEngine(ALPHA, { metric_groups: ['KvCache'] }),
+        makeEngine(BETA, { metrics_off: '--metrics', metrics: null }),
+      ]),
+    )
+
+    expect(within(region('All engines')).queryByTestId('chart')).not.toBeInTheDocument()
   })
 
   it('charts the total from the engines that report, never a silent one', async () => {
@@ -1723,7 +1788,7 @@ describe('a tile whose metric group is not reported', () => {
     expect(within(now(region('Requests'), 'Swapped')).getByText('not reported')).toBeInTheDocument()
   })
 
-  it('still dashes a figure of a reported group that has no value yet', async () => {
+  it('says in words that a figure of a reported group has no value yet', async () => {
     // "Not yet" and "not reported" side by side: the ITL percentiles are
     // reported and have no sample, TPOT is not reported at all.
     window.localStorage.setItem('spark-dashboard:latency-mode', 'p95')
@@ -1731,7 +1796,7 @@ describe('a tile whose metric group is not reported', () => {
 
     const latency = region('Latency')
     const itl = now(latency, 'ITL p95')
-    expect(within(itl).getByText('--')).toBeInTheDocument()
+    expect(within(itl).getByText('no reading now')).toBeInTheDocument()
     expect(within(itl).queryByText('not reported')).not.toBeInTheDocument()
     expect(within(now(latency, 'TPOT p95')).getByText('not reported')).toBeInTheDocument()
   })
@@ -1775,6 +1840,99 @@ describe('a tile whose metric group is not reported', () => {
     const combined = now(goodput, 'Combined')
     expect(within(combined).getByText('not reported')).toBeInTheDocument()
     expect(combined).not.toHaveTextContent('--')
+  })
+})
+
+/** An infernix server that has answered nothing, as it reports itself. */
+const IDLE: Partial<EngineMetrics> = {
+  ...Object.fromEntries(Object.keys(engineMetrics()).map((key) => [key, null])),
+  active_requests: 0,
+  queued_requests: 0,
+  kv_cache_percent: 0.9,
+  total_requests: 0,
+  total_prompt_tokens: 0,
+  total_generation_tokens: 0,
+  prefix_cache_queries_total: 0,
+  warming_up: true,
+}
+
+describe('an engine that has counted nothing yet', () => {
+  const WAITING = [
+    'engine-prefill-throughput',
+    'engine-decode-throughput',
+    'engine-latency',
+    'engine-slo-goodput',
+  ] as const
+  const FORMS = ['figure', 'gauge', 'level', 'line', 'area', 'columns', 'table'] as const
+
+  const AFTER_WARMUP = 'The dashboard leaves out warmup requests. Figures appear after them.'
+  const AFTER_NEXT = 'Figures appear with the next request.'
+
+  /** Every panel that waits for a request, in one chart type. */
+  async function showWaiting(form: string, ...engines: Partial<EngineMetrics>[]) {
+    const fetchMock = serveConfiguration({
+      document: storedDocument(
+        WAITING.map((type, i) => ({
+          id: type,
+          type,
+          form,
+          geometry: { x: i * 3, y: 0, w: 3, h: 4 },
+        })),
+        engines.length > 1 ? { source: { kind: 'all' } } : {},
+      ),
+    })
+    visit('/pages/engines')
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(
+      makeSnapshot(
+        1000,
+        engines.map((overrides, i) => declaring([ALPHA, BETA][i], INFERNIX_GROUPS, overrides)),
+      ),
+    )
+  }
+
+  it.each(FORMS)('says so in a sentence, and draws nothing, as %s', async (form) => {
+    await showWaiting(form, IDLE)
+    for (const type of WAITING) {
+      const panel = within(region(defaultPanelTitle(type)))
+      expect(panel.getByText('No reading yet'), type).toBeInTheDocument()
+      expect(panel.getByText(AFTER_WARMUP), type).toBeInTheDocument()
+      expect(panel.queryByTestId('chart'), type).not.toBeInTheDocument()
+      expect(panel.queryByRole('img'), type).not.toBeInTheDocument()
+      expect(panel.queryByText('0'), type).not.toBeInTheDocument()
+    }
+  })
+
+  it.each([
+    // The request that ended the warmup is not counted: no total says it was there.
+    ['one engine past its warmup', [{ ...IDLE, warming_up: false }], AFTER_NEXT],
+    ['all engines past it', [{ ...IDLE, warming_up: false }, { ...IDLE, warming_up: false }], AFTER_NEXT],
+    ['all engines, one still in it', [{ ...IDLE, warming_up: false }, IDLE], AFTER_WARMUP],
+  ])('never says that there were no requests, and what brings figures: %s', async (_, engines, what) => {
+    await showWaiting('line', ...engines)
+    for (const type of WAITING) {
+      const panel = within(region(defaultPanelTitle(type)))
+      expect(panel.getByText('No reading yet'), type).toBeInTheDocument()
+      expect(panel.getByText(what), type).toBeInTheDocument()
+    }
+  })
+
+  it('says "now" of an engine that answered one before', async () => {
+    await showWaiting('table', { ...IDLE, warming_up: false, total_generation_tokens: 312 })
+    const latency = within(region('Latency'))
+    expect(latency.getByText('No reading now')).toBeInTheDocument()
+    expect(latency.getByText(AFTER_NEXT)).toBeInTheDocument()
+    // What it has counted stays.
+    const generated = within(region('Decode throughput')).getByText('Generated')
+    expect(generated.nextSibling).toHaveTextContent('312')
+  })
+
+  it('keeps what an engine counted for its model before it restarted', async () => {
+    await showWaiting('table', { tokens_per_sec: null, prompt_tokens_per_sec: null })
+    const decode = region('Decode throughput')
+    expect(within(now(decode, 'Live')).getByText('no reading now')).toBeInTheDocument()
+    expect(within(now(decode, 'Avg')).getByText('100.0')).toBeInTheDocument()
   })
 })
 
@@ -2027,7 +2185,10 @@ describe('all models on engines that report different groups', () => {
       within(region('Latency')).getByTitle(`All models. 2 of 2 serving. ${latency}`),
     ).toBeInTheDocument()
     expect(
-      within(region('SLO goodput')).getByTitle(`All models. 2 of 2 serving. ${goodput}`),
+      within(region('SLO goodput')).getByTitle(`All models. 2 of 2 serving. ${goodput}`, {
+        // After the target it misses.
+        exact: false,
+      }),
     ).toBeInTheDocument()
   })
 
@@ -2051,7 +2212,9 @@ describe('all models on engines that report different groups', () => {
     ).toBeInTheDocument()
     // Every goodput figure is vLLM's alone.
     expect(
-      within(region('SLO goodput')).getByTitle('All models. 2 of 2 serving. 1 of 2 reporting'),
+      within(region('SLO goodput')).getByTitle('All models. 2 of 2 serving. 1 of 2 reporting', {
+        exact: false,
+      }),
     ).toBeInTheDocument()
   })
 
@@ -2221,9 +2384,9 @@ describe('the inference-request timeline', () => {
     receive(makeSnapshot(600_000, [makeEngine(ALPHA)]))
 
     const timeline = region('Inference requests')
-    expect(within(timeline).getByText('No requests')).toBeInTheDocument()
+    expect(within(timeline).getByText('No requests listed')).toBeInTheDocument()
     expect(
-      within(timeline).getByText('No requests finished in the last 5 minutes.'),
+      within(timeline).getByText('No request was reported on its own in the last 5 minutes.'),
     ).toBeInTheDocument()
   })
 
@@ -2580,8 +2743,8 @@ describe('speculative decoding on an engine that reports gauges instead of count
 
   // Rounds drafted but no acceptance figure logged yet (SGLang logs its
   // gauges every few dozen decode steps): the drafter has drafted, so the
-  // panel shows its section, with dashes where a figure has yet to arrive.
-  it('shows the section once an SGLang drafter has drafted, before its gauges log', async () => {
+  // panel says that its figures are still to come, and not that there are none.
+  it('waits for the gauges of an SGLang drafter that has drafted', async () => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
         { id: 'spec', type: 'engine-spec-decode', geometry: { x: 0, y: 0, w: 6, h: 4 } },
@@ -2601,7 +2764,7 @@ describe('speculative decoding on an engine that reports gauges instead of count
 
     const panel = region('Speculative decoding')
     expect(within(panel).queryByText(/drafted no tokens yet/)).not.toBeInTheDocument()
-    expect(within(panel).getByText('Accept length')).toBeInTheDocument()
+    expect(within(panel).getByText('No reading now')).toBeInTheDocument()
   })
 })
 

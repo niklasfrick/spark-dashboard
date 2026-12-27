@@ -33,4 +33,15 @@ describe('the log console', () => {
     await waitFor(() => expect(left()).toBeLessThan(1))
     expect(newest).not.toBeInTheDocument()
   })
+
+  it('has its filter as wide as it was however many lines match', () => {
+    const { rerender } = render(<Console upTo={9} />)
+    const filter = screen.getByRole('searchbox', { name: 'Filter lines' })
+    fireEvent.change(filter, { target: { value: 'INFO' } })
+    const { width } = filter.getBoundingClientRect()
+
+    rerender(<Console upTo={60} />)
+    expect(screen.getByText('60 of 60')).toBeInTheDocument()
+    expect(filter.getBoundingClientRect().width).toBe(width)
+  })
 })

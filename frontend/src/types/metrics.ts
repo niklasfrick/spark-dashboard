@@ -322,6 +322,11 @@ export interface EngineMetrics {
    *  from the GPU cache, also where GPU and host share one memory pool
    *  (GB10): the two are never summed. */
   expert_host_ram_mib: number | null
+  /** Engine state, not a metric, so it is in no metric group. The backend is
+   *  still leaving out the first requests since it began to watch the engine or
+   *  saw it restart: they count in no figure. It does not say whether the engine
+   *  answered any before that. */
+  warming_up: boolean
 }
 
 export interface EngineSnapshot {

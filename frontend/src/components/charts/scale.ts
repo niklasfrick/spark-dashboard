@@ -3,7 +3,7 @@
 import { formatReading } from '@/lib/format'
 import type { Unit } from '@/lib/dashboard/descriptions'
 import type { Limits } from '@/lib/dashboard/limits'
-import type { Reading } from '@/lib/dashboard/readings'
+import { textWidth } from './labels'
 
 const NICE_STEPS = [1, 1.5, 2, 3, 4, 5, 6, 8, 10]
 /** Keeps a line at its peak off the plot's top edge. */
@@ -51,6 +51,9 @@ const WORTH: Record<string, number> = {
 /** Written without a unit on the scale: the smallest of its kind. */
 const SMALLEST = ['KB', 'KB/s', 'ms']
 
+/** A peak of 784 MB or more would round up to 1,000 MB, which is 1 GB. */
+const ROUNDS_ON = 1024 / 784
+
 /** The unit a scale reaching `peak` is labelled in, the one the peak itself is
  *  written in, so a figure beside the plot and the scale agree. */
 function writtenIn(unit: Unit, peak: number): { worth: number; name: string } {
@@ -67,40 +70,51 @@ export function scalesItsUnit(unit: Unit): boolean {
 }
 
 const TICK_NUMBER = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 })
+const SHORT_NUMBER = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3, notation: 'compact' })
+
+/** The longest label of a scale that ends at a round number, whatever its peak.
+ *  The plot beside it keeps this much room from the first reading on, or its
+ *  edge would move whenever the peak gained a digit. */
+const LONGEST_LABEL: Partial<Record<Unit, string>> = {
+  bytes: '800 MB',
+  'bytes-per-sec': '800 MB/s',
+  ms: '1.5 min',
+}
 
 /**
  * The scale of a plot whose highest reading is `peak`: from zero to its full
  * scale, or to a round number above the peak. It is labelled at its limits, or
- * without any at its half and its top.
+ * without any at its half and its top. Readings that are all zero have a zero
+ * and no more: any end would be made up.
  *
  * A scale without a full scale can change its unit as the peak moves, so its
  * top label carries the unit whenever that is not the smallest one. One whose
- * full scale fixes the unit leaves it to the values shown beside it, `beside`,
- * and carries it while one of those is written in another.
+ * full scale fixes the unit leaves it to the values shown beside it, unless
+ * they are `apart`: written in units of their own.
  */
 export function scaleOf(
   peak: number,
   { unit, max, limits }: { unit: Unit; max: number | null; limits: Limits | null },
-  beside: readonly Reading[] = [],
+  apart = false,
 ): Scale {
+  // Nothing above zero gives a scale no end to name.
+  if (!(peak > 0) && max === null && !limits) {
+    return { top: niceTop(0), ticks: [{ value: 0, label: '0' }] }
+  }
   const reach = Math.max(peak, limits?.warning ?? 0, limits?.critical ?? 0)
-  const { worth, name } = writtenIn(unit, max ?? reach)
+  const { worth, name } = writtenIn(unit, max ?? (unit === 'ms' ? reach : reach * ROUNDS_ON))
   const top = max ?? niceTop(reach / worth, unit === 'count') * worth
-  const label = (value: number) => TICK_NUMBER.format(value / worth)
-  const apart = beside.some(
-    (now) => name !== '' && now.state === 'value' && formatReading(now.value, unit).unit !== name,
-  )
+  const label = (value: number) =>
+    (value / worth < 10_000 ? TICK_NUMBER : SHORT_NUMBER).format(value / worth)
 
   if (limits) {
-    // Either can be the only one with room for its label.
-    const named = (value: number) => label(value) + (apart ? ` ${name}` : '')
     const marked = [
-      { value: limits.warning, label: named(limits.warning), limit: 'warning' as const },
-      { value: limits.critical, label: named(limits.critical), limit: 'critical' as const },
+      { value: limits.warning, label: label(limits.warning), limit: 'warning' as const },
+      { value: limits.critical, label: label(limits.critical), limit: 'critical' as const },
     ]
     return { top, ticks: [{ value: 0, label: '0' }, ...marked] }
   }
-  const names = apart || (max === null && name !== '' && !SMALLEST.includes(name))
+  const names = name !== '' && (apart || (max === null && !SMALLEST.includes(name)))
   return {
     top,
     ticks: [
@@ -109,6 +123,18 @@ export function scaleOf(
       { value: top, label: label(top) + (names ? ` ${name}` : '') },
     ],
   }
+}
+
+/** The width in px of the widest label a series' scale can have. */
+export function labelsWidth(
+  traits: { unit: Unit; max: number | null; limits: Limits | null },
+  { named = false, apart = false } = {},
+): number {
+  const labels =
+    traits.max === null && !traits.limits
+      ? [LONGEST_LABEL[traits.unit] ?? '8,000']
+      : scaleOf(0, traits, apart).ticks.map((tick) => tickLabel(tick, named))
+  return Math.max(...labels.map((label) => textWidth(label)))
 }
 
 /** A tick as it is written, its limit named where there is room for it. */
@@ -123,11 +149,19 @@ export function yOf(top: number, height: number): YOf {
 }
 
 /** The baseline of each label that has room, the lower of two that meet
- *  staying. */
+ *  staying. Two limits that meet move apart instead, where all have room then: a
+ *  value beyond the upper one is read against that. */
 export function placeTicks(ticks: readonly Tick[], y: YOf, height: number): (Tick & { y: number })[] {
+  const own = ({ value }: Tick) =>
+    Math.min(height, Math.max(FIRST_BASELINE_PX, y(value) + BASELINE_PX))
+  const [warning, critical] = ticks.filter(({ limit }) => limit).map(own)
+  const upper = Math.max(FIRST_BASELINE_PX, (warning + critical - LABEL_GAP_PX) / 2)
+  const moved = { warning: upper + LABEL_GAP_PX, critical: upper }
+  const apart = warning - critical < LABEL_GAP_PX && moved.warning + LABEL_GAP_PX <= height
+
   let below = Infinity
   return ticks.flatMap((tick) => {
-    const at = Math.min(height, Math.max(FIRST_BASELINE_PX, y(tick.value) + BASELINE_PX))
+    const at = apart && tick.limit ? moved[tick.limit] : own(tick)
     if (below - at < LABEL_GAP_PX) return []
     below = at
     return [{ ...tick, y: at }]

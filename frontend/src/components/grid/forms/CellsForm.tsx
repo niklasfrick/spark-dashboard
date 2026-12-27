@@ -1,11 +1,13 @@
+import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { cellGrid } from '../panels/mode'
 import { readingText, shareOfScale, type ValueFormProps } from './figure'
 
 /** From this cell on, its value fits inside. */
 const VALUE_FROM = { width: 30, height: 20 }
-/** And above it the name. */
-const NAME_FROM = { width: 44, height: 36 }
+/** And above it the name, with a little air at its sides. */
+const NAME_FROM_PX = 36
+const NAME_AIR_PX = 4
 
 /** Many alike things now: one cell each, darker by day and lighter by night the
  *  higher it reads. */
@@ -16,7 +18,10 @@ export function CellsForm({ readings, size }: ValueFormProps) {
   }
   const width = size.width / columns
   const height = size.height / rows
-  const holds = (least: typeof VALUE_FROM) => width >= least.width && height >= least.height
+  const valued = width >= VALUE_FROM.width && height >= VALUE_FROM.height
+  const named =
+    height >= NAME_FROM_PX &&
+    readings.every(({ label }) => textWidth(label) + NAME_AIR_PX <= width)
 
   return (
     <ul
@@ -30,8 +35,8 @@ export function CellsForm({ readings, size }: ValueFormProps) {
         <Cell
           key={reading.id}
           reading={reading}
-          valued={holds(VALUE_FROM)}
-          named={holds(NAME_FROM)}
+          valued={valued}
+          named={named}
         />
       ))}
     </ul>
@@ -56,7 +61,7 @@ function Cell({
       className="flex min-w-0 flex-col items-center justify-center overflow-hidden text-xs tabular-nums"
       style={{ background: `var(--heat-${step})`, color: `var(--on-heat-${step})` }}
     >
-      <span className={named ? 'truncate' : 'sr-only'}>{reading.label}</span>
+      <span className={named ? 'whitespace-nowrap' : 'sr-only'}>{reading.label}</span>
       {valued ? <b>{value}</b> : <span className="sr-only">{`${value} ${unit}`}</span>}
     </li>
   )

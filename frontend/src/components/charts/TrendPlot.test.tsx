@@ -167,6 +167,28 @@ describe('a trend in motion', () => {
     }
   })
 
+  it('has every reading in a slice of a heatmap that closed between two renders', () => {
+    const heat = (store: MetricsHistoryStore) => plot(store, { form: 'heatmap', window: '15m' })
+    const cells = (container: HTMLElement) =>
+      [...marks(container).querySelectorAll('path')].map((path) => [
+        path.getAttribute('class'),
+        path.getAttribute('d'),
+      ])
+    // Low until now and high from here on, so the slice that was open goes up a
+    // step or more with what it still gets.
+    const { store } = utilization(1100, () => 5)
+    const { container } = render(heat(store))
+    const before = cells(container)
+
+    // A tab in the background draws once for all that came in meanwhile.
+    act(() => {
+      for (let i = 1100; i < 1130; i++) store.ingest(snapshotAt(T0 + i * 1000, 95))
+    })
+
+    expect(cells(container)).not.toEqual(before)
+    expect(cells(container)).toEqual(cells(render(heat(store)).container))
+  })
+
   it('moves slices by whole pixels, so their gaps do not shimmer', () => {
     const { store } = utilization(330)
     const { container } = render(plot(store, { form: 'columns' }))
@@ -256,6 +278,13 @@ describe('a value beyond its limits', () => {
     expect(bottom).toBeCloseTo(53.6)
   })
 
+  it('leaves a mark for a slice that read zero', () => {
+    const { container } = render(plot(utilization(100, () => 0).store, { form: 'columns' }))
+    const columns = marks(container).querySelector('.fill-mark')!.getAttribute('d')!
+    const [, top, bottom] = columns.match(/^M\S+ ([\d.]+)H\S+V([\d.]+)H/)!
+    expect(Number(top)).toBeLessThan(Number(bottom))
+  })
+
   it('has no colour once the connection is lost', () => {
     const { store } = utilization(300, () => 95.5)
     const { container } = render(
@@ -321,6 +350,34 @@ describe('several series', () => {
     expect(container.querySelectorAll('[data-marks]')).toHaveLength(2)
     expect(screen.getByText('Temperature').parentElement!.textContent).toContain('40')
     expect(screen.getByText('Fan').parentElement!.textContent).toMatch(/not reported/i)
+  })
+
+  it('keep the plot of one with no reading yet, and the clock under the last', () => {
+    const { store } = storeOf(100, both)
+    const { container } = render(
+      plot(store, {
+        readings: [
+          reading(50, { id: 'util', label: 'Utilization' }),
+          reading(0, { id: 'tps', label: 'Rate', unit: 'ms', max: null, history: 'x:tps', now: { state: 'pending' } }),
+        ],
+        size: { width: 400, height: 260 },
+      }),
+    )
+    expect(container.querySelectorAll('rect.fill-plot')).toHaveLength(2)
+    expect(screen.getByText('Rate').parentElement!.textContent).toMatch(/no reading yet/i)
+    const clock = Number(container.querySelector('[data-whole]')!.getAttribute('y'))
+    expect(clock).toBeGreaterThan(200)
+  })
+
+  it('have no clock where no row has a plot', () => {
+    const { store } = storeOf(100, both)
+    const silent = (id: string, unit: 'ms' | 'celsius') =>
+      reading(0, { id, label: id, unit, max: null, history: null, now: { state: 'not-reported' } })
+    const { container } = render(
+      plot(store, { readings: [silent('TTFT', 'ms'), silent('TPOT', 'celsius')], size: { width: 288, height: 80 } }),
+    )
+    expect(screen.getByText('TTFT')).toBeInTheDocument()
+    expect(container.querySelector('[data-whole]')).toBeNull()
   })
 
   it('pile up as parts of a whole', () => {

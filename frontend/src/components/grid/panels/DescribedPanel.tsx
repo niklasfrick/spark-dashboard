@@ -1,8 +1,13 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { TrendPlot } from '@/components/charts/TrendPlot'
 import { LatencyModeControl } from '@/components/engines/LatencyModeControl'
 import { RetentionControl } from '@/components/engines/RetentionControl'
 import { SloSettingsControl } from '@/components/engines/SloSettingsControl'
+import {
+  ICON_CONTROL_PX,
+  latencyModeControlWidth,
+  retentionControlWidth,
+} from '@/components/engines/controlWidths'
 import { useConnectionLost } from '@/hooks/useConnectionLost'
 import type { ElementSize } from '@/hooks/useElementSize'
 import { useLatencyMode } from '@/hooks/useLatencyMode'
@@ -11,12 +16,15 @@ import { useSloSettings } from '@/hooks/useSloSettings'
 import {
   panelDescription,
   type EngineDescription,
+  type EngineSubject,
   type GpuDescription,
   type HostDescription,
 } from '@/lib/dashboard/descriptions'
 import { isTrendForm, shownSeries, type TrendForm, type ValueForm } from '@/lib/dashboard/forms'
 import { excursions, missedTarget } from '@/lib/dashboard/limits'
 import {
+  hasServed,
+  isUnread,
   partsWhole,
   readingsFor,
   resolveReadings,
@@ -69,7 +77,7 @@ export function DescribedPanel({ panel }: PanelContentProps) {
 }
 
 /** The part of the header that names what is read. */
-type Source = Pick<PanelHeader, 'source' | 'sourceTitle' | 'logo' | 'warning' | 'actions'>
+type Source = Pick<PanelHeader, 'source' | 'sourceTitle' | 'logo' | 'warning' | 'actions' | 'actionsWidth'>
 
 const NO_SOURCE: Source = { source: null }
 
@@ -144,7 +152,8 @@ function EngineReadings({
   const slo = useSloSettings(engine && engineKey(engine), engine?.model?.name ?? null)
   const { thresholds } = slo
   const { width } = usePanelSize()
-  const multiEngine = (useLatestSnapshot()?.engines.length ?? 0) > 1
+  const snapshot = useLatestSnapshot()
+  const multiEngine = (snapshot?.engines.length ?? 0) > 1
   const adornment = ADORNMENTS[panel.type]
   const described = useMemo(() => {
     const subject = engineSubject(resolution, statistic, thresholds)
@@ -171,6 +180,7 @@ function EngineReadings({
       source={{
         ...source,
         actions: adornment?.actions?.({ engine, slo, statistic, setStatistic, compact }),
+        actionsWidth: adornment?.width?.({ engine, compact, now: snapshot?.timestamp_ms ?? 0 }),
       }}
       note={adornment?.note}
     />
@@ -193,6 +203,8 @@ interface ActionProps {
 interface Adornment {
   /** Its controls, in the header. */
   actions?: (props: ActionProps) => ReactNode
+  /** The width of those in px. */
+  width?: (props: Pick<ActionProps, 'engine' | 'compact'> & { now: number }) => number
   /** A sentence under its form, given what that draws. Null while there is
    *  nothing to explain. */
   note?: (snapshot: MetricsSnapshot, drawn: readonly SeriesReading[]) => string | null
@@ -206,6 +218,7 @@ const ADORNMENTS: Partial<Record<string, Adornment>> = {
     actions: ({ statistic, setStatistic }) => (
       <LatencyModeControl mode={statistic} onModeChange={setStatistic} />
     ),
+    width: latencyModeControlWidth,
   },
   'engine-slo-goodput': {
     timed: true,
@@ -218,6 +231,7 @@ const ADORNMENTS: Partial<Record<string, Adornment>> = {
         onReset={slo.reset}
       />
     ),
+    width: () => ICON_CONTROL_PX,
   },
   'engine-requests': {
     actions: ({ engine, compact }) =>
@@ -225,6 +239,10 @@ const ADORNMENTS: Partial<Record<string, Adornment>> = {
       engine.retained_since !== null && (
         <RetentionControl engine={engine} since={engine.retained_since} compact={compact} />
       ),
+    width: ({ engine, compact, now }) =>
+      engine?.retained_since == null
+        ? 0
+        : retentionControlWidth(engine.retained_since, now, compact),
   },
   'engine-experts': {
     note: ({ memory }, drawn) =>
@@ -334,22 +352,32 @@ function DrawnReadings({
     [lost, readings, store],
   )
 
-  const { form, figures, headed, figure, insteadOf, lacks, crowd, counts } = drawnForm(
+  const { form, density, figures, headed, figure, insteadOf, lacks, crowd, counts } = drawnForm(
     panelTitle(panel),
     panel.form,
     description,
     readings,
     box,
+    source.actionsWidth,
   )
   const drawn = readingsFor(form, readings)
+  // Once it has read anything it keeps its form, or an engine going quiet would
+  // turn its panel into a sentence. Not every series has a history to tell.
+  const target = 'historyKey' in described.subject ? described.subject.historyKey : ''
+  const [read, setRead] = useState<string | null>(null)
+  if (read !== target && !isUnread(readings)) setRead(target)
+  const unread =
+    isUnread(readings) &&
+    read !== target &&
+    !readings.some(({ history }) => history && store.seriesVersion(history) > 0)
 
   usePanelHeader({
     ...source,
     ...(form === 'heatmap' || form === 'cells'
-      ? { source: `Busiest of ${drawn.length}`, detail: source.source }
+      ? { source: [`Busiest of ${drawn.length}`, source.source].filter(Boolean).join(', ') }
       : { detail: headed.length === 1 ? headed[0].detail : null }),
     verdict: missedTarget(drawn),
-    figures,
+    figures: unread ? 'none' : figures,
     readings: headed,
     keys: form === 'stacked' ? 'part' : 'line',
     several: figures !== 'one' && readings.length > 1,
@@ -360,6 +388,19 @@ function DrawnReadings({
     lacks,
     crowd,
   })
+
+  // Only an engine's reading can be one to come.
+  if (unread) {
+    const totals = readings.filter(({ now }) => now.state === 'value' && now.value > 0)
+    return (
+      <div className="flex h-full flex-col">
+        <div className="min-h-0 flex-1">{unreadNotice(described.subject as EngineSubject)}</div>
+        {totals.length > 0 && density !== 'small' && (
+          <CountsLine readings={totals} outside={outside} />
+        )}
+      </div>
+    )
+  }
 
   const panelBox = box.width > 0 && box.height > 0 ? box : UNMEASURED_PANEL
   const body = bodyBox(panelBox, figures, figure)
@@ -428,6 +469,18 @@ function unreported(readings: readonly SeriesReading[], source: string | null): 
   const names = readings.map(({ label }) => label).join(', ')
   return (
     <PanelNotice state="Not reported">{`${source ?? 'This source'} does not report ${names}.`}</PanelNotice>
+  )
+}
+
+/** What an engine panel waits for. Never that there were no requests: the totals
+ *  leave out those of the warmup, and those before the dashboard began to watch. */
+function unreadNotice({ metric }: EngineSubject): ReactNode {
+  return (
+    <PanelNotice state={hasServed(metric) ? 'No reading now' : 'No reading yet'}>
+      {metric('warming_up')
+        ? 'The dashboard leaves out warmup requests. Figures appear after them.'
+        : 'Figures appear with the next request.'}
+    </PanelNotice>
   )
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { engineMetricReader } from '@/lib/engineMetrics'
 import { ALL_ENGINES_KEY } from '@/lib/metricsHistoryStore'
 import { DEFAULT_SLO } from '@/lib/slo'
+import { makeReading } from '@/test/readings'
 import type { EngineMetrics, GpuMetrics, MetricGroup, MetricsSnapshot } from '@/types/metrics'
 import {
   PANEL_DESCRIPTIONS,
@@ -10,7 +11,7 @@ import {
   type GpuSubject,
 } from './descriptions'
 import { defaultSeries } from './forms'
-import { overlaid, partsWhole, resolveReadings, type Described, type SeriesReading } from './readings'
+import { isUnread, overlaid, partsWhole, resolveReadings, type Described, type SeriesReading } from './readings'
 
 const GPU: GpuMetrics = {
   index: 1,
@@ -147,7 +148,7 @@ describe('reading the host', () => {
       unit: 'bytes',
       now: value(64),
       max: 128,
-      limits: { warning: 102.4, critical: 121.6 },
+      limits: { warning: 115.2, critical: 121.6 },
       part: false,
     })
     expect(byId(readings, 'gpu')).toMatchObject({
@@ -173,6 +174,26 @@ describe('reading the host', () => {
       { id: 'core:4', label: 'Core 4', now: value(5), history: 'cpuCore:4' },
     ])
     expect(new Set(cores.map(({ max, unit, slot }) => `${max} ${unit} ${slot}`)).size).toBe(1)
+  })
+})
+
+describe('a panel with nothing to read yet', () => {
+  const unread = (values: Partial<EngineMetrics>, type: DescribedPanelType, without?: MetricGroup[]) =>
+    isUnread(read(type, engine(values, { without })))
+
+  it('is one whose every reported series still waits for its first value', () => {
+    expect(unread({}, 'engine-latency')).toBe(true)
+    expect(unread({}, 'engine-latency', ['ItlMean', 'BatchSize'])).toBe(true)
+    expect(unread({ ttft_ms: 200 }, 'engine-latency')).toBe(false)
+  })
+
+  it('may have totals: they start at zero', () => {
+    expect(unread({ total_prompt_tokens: 0 }, 'engine-prefill-throughput')).toBe(true)
+  })
+
+  it('is not one that shows a count of zero, or that nothing is reported for', () => {
+    expect(unread({ active_requests: 0, queued_requests: 0 }, 'engine-requests')).toBe(false)
+    expect(isUnread([makeReading({ now: { state: 'not-reported' } })])).toBe(false)
   })
 })
 
@@ -359,12 +380,14 @@ describe('the series a panel shows', () => {
     ])
   })
 
-  it('leaves out a memory-pressure count until it is above zero', () => {
+  it('marks a memory-pressure count as quiet until it is above zero', () => {
     const calm = { swapped_requests: 0, preemptions_total: null }
-    expect(ids(read('engine-requests', engine(calm)))).toEqual(['active', 'queued', 'total'])
-    expect(ids(read('engine-requests', engine({ ...calm, swapped_requests: 2 })))).toContain(
-      'swapped',
-    )
+    const quiet = (metrics: Parameters<typeof engine>[0]) =>
+      ids(read('engine-requests', engine(metrics)).filter((reading) => reading.quiet))
+    expect(quiet(calm)).toEqual(['swapped', 'preempted'])
+    expect(quiet({ ...calm, swapped_requests: 2 })).toEqual(['preempted'])
+    // Above one that is not quiet it is written as its zero, not left as a hole.
+    expect(quiet({ swapped_requests: 0, preemptions_total: 4 })).toEqual([])
   })
 
   it('says so when an engine keeps no such count', () => {
@@ -420,7 +443,7 @@ describe('a panel’s notice and device', () => {
     const GIB = 1024 ** 3
     // A DGX Spark, whose firmware keeps a part of the pool to itself.
     const spark = { total_bytes: 121.7 * GIB, display_total_bytes: 128 * GIB, is_unified: true }
-    expect(device(spark)).toBe('121.7 GB usable of 128 GB, unified')
+    expect(device(spark)).toBe('121.7 of 128 GB usable')
     expect(device({ ...spark, total_bytes: 128 * GIB })).toBe('128 GB unified')
     // Beside a graphics card the other size is the card's own memory.
     expect(device({ ...spark, total_bytes: 15.5 * GIB, is_unified: false })).toBe('15.5 GB')

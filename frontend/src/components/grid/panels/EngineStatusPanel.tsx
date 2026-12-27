@@ -1,4 +1,5 @@
 import { Info } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { engineProviderLogo, modelAvatar } from '@/lib/providerLogo'
 import {
   NO_MODEL_LOADED,
@@ -20,7 +21,7 @@ import { PanelFacts } from './PanelFacts'
 import { EnginePanelNotice, PanelNotice } from './PanelNotice'
 import { PanelTable, type Column } from './PanelTable'
 import { usePanelHeader, usePanelSize } from '../panelFrame'
-import { panelDensity } from './mode'
+import { NARROW_PX, isShort, panelDensity } from './mode'
 import { useEngineTarget } from './useEnginePanel'
 import { useWholeRows } from './useWholeRows'
 import type { PanelContentProps } from '../panelRegistry'
@@ -67,15 +68,23 @@ export function EngineStatusPanel({ panel }: PanelContentProps) {
 function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
   const { model, loaded_models: loaded } = engine
   const size = usePanelSize()
-  const bodyRef = useWholeRows<HTMLDivElement>('dl > div')
+  const bodyRef = useWholeRows<HTMLDivElement>(
+    ':scope > :first-child p, dl > div, [role=alert]',
+  )
   const small = panelDensity(size) === 'small'
   const listed = small ? [] : (loaded ?? [])
-  // What does not fit beside the headline goes below it, unless that would
-  // leave a list of models no room.
-  const roomy =
-    size.width >= FACTS_FROM_PX || (!small && (listed.length === 0 || !isShort(size.height)))
+  // What does not fit beside the headline goes below it, unless a list of
+  // models would have no room there. Loaded ones or none, or the facts would
+  // come and go with them.
+  const beside = size.width >= FACTS_FROM_PX
+  const roomy = beside || (!small && (!loaded || !isShort(size.height)))
   const logo = engineProviderLogo(engine)
   const warning = modelMetadataWarning(engine.model_metadata_error)
+  const failure = engine.status.type === 'Error' ? engine.status.message : null
+  // The backend joins an error to its causes, and what it came from is last.
+  const cause = failure?.split(': ').at(-1)
+  const compact = size.width > 0 && size.width < COMPACT_PX
+  const narrow = compact && size.width < NARROW_PX
   // The model is the headline; the endpoint is already on the frame's title
   // row, so repeating it here would spend the panel's widest line on it twice.
   // With no model to name, the absence is the headline — it is the thing an
@@ -86,21 +95,36 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
   const headline =
     engineModelLabel(engine) ?? (warning ? 'Model name unavailable' : NO_MODEL_LOADED)
   // The names in full, organization and all, for the headline's tooltip.
-  const fullName = loaded ? loaded.map(({ name }) => name).join(', ') || null : model?.name
+  const fullName = loaded
+    ? [headline, ...loaded.map(({ name }) => name)].join(', ')
+    : (model?.name ?? headline)
 
   return (
     <div ref={bodyRef} className="flex h-full min-h-0 flex-col gap-2.5 overflow-y-auto">
       {/* One wrapping row rather than a column: in a panel as wide as the page
           and one row tall, the Standard layout's header, the facts sit beside
-          the headline instead of below the panel's edge. */}
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-2.5">
-        <div className="flex max-w-full min-w-0 items-center gap-2.5">
+          the headline instead of below the panel's edge. The headline has all
+          the width they leave, so they stay where they are with another one. */}
+      <div className={cn('flex gap-x-8 gap-y-2.5', beside ? 'flex-wrap items-center' : 'flex-col')}>
+        <div className={cn('flex min-w-0 items-center gap-2.5', beside && 'flex-1 basis-60')}>
           {logo && <ProviderMark logo={logo} large />}
           <div className="min-w-0">
-            <p className="truncate text-lg font-bold" title={fullName ?? engine.endpoint}>
+            {/* Two lines in the narrowest, whatever the name. */}
+            <p
+              className={cn(
+                'font-bold',
+                narrow ? 'line-clamp-2 h-8 text-xs' : 'truncate',
+                !narrow && (compact ? 'text-sm' : 'text-lg'),
+              )}
+              title={fullName}
+            >
               {headline}
             </p>
-            <p className="truncate text-xs text-ink-2">{engineStatusLabel(engine)}</p>
+            <p className="text-xs text-ink-2" title={failure ?? undefined}>
+              {STATUS_LABELS[engine.status.type]}
+              {/* A short panel has no room for the warning that says why. */}
+              {warning && model && !compact && <span>, name not confirmed</span>}
+            </p>
           </div>
         </div>
         {roomy && <PanelFacts facts={engineFacts(engine)} />}
@@ -110,21 +134,29 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
           it: the fallback from the launch command line is still the best
           guess there is, but an operator has to know it is only a guess, and
           how to make it not one. */}
-      {warning && (
-        <div role="alert" className="flex max-w-[64ch] gap-1.5">
-          <Info aria-hidden className="mt-px" />
-          <p>{warning}</p>
-        </div>
+      {[cause, warning].map(
+        (note) =>
+          note && (
+            <div
+              key={note}
+              role="alert"
+              title={note === cause ? failure! : undefined}
+              className="flex max-w-[64ch] shrink-0 gap-1.5 text-xs"
+            >
+              <Info aria-hidden />
+              <p className="min-w-0 wrap-anywhere">{note}</p>
+            </div>
+          ),
       )}
 
       {/* An engine holding a list of models (Ollama) itemizes it. With none
           loaded there is nothing to list: the headline already says so, and
           the engine is still running. A small panel has the headline alone. */}
       {listed.length > 0 && (
-        <div className="min-h-20 flex-1">
+        <div className="min-h-12 flex-1">
           <PanelTable
             label="Loaded models"
-            columns={LOADED_MODEL}
+            columns={compact ? COMPACT_LOADED_MODEL : LOADED_MODEL}
             rows={listed}
             rowKey={({ name }) => name}
             // Hovering a row says when the engine will unload it.
@@ -139,8 +171,9 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
 /** From this width the facts stand beside the headline. */
 const FACTS_FROM_PX = 560
 
-/** A panel two rows of the grid high, at 1280 x 800 or on a phone. */
-const isShort = (height: number) => height > 0 && height < 240
+/** Under this width the headline is smaller, and a model that is loaded has
+ *  its size below its name. */
+const COMPACT_PX = 240
 
 /** Everything the backend could tell about the deployment and the weights. Each
  *  is left out when unknown rather than shown as a dash. */
@@ -183,21 +216,7 @@ function engineFacts({ engine_type, deployment_mode, gpu_indexes, model }: Engin
  * the headline above wears a mark only for exactly one.
  */
 const LOADED_MODEL: Column<LoadedModel>[] = [
-  {
-    head: 'Model',
-    fill: true,
-    cell: (model) => {
-      const logo = modelAvatar(model)
-      return (
-        <span className="flex min-w-0 items-center gap-1.5">
-          {logo && <ProviderMark logo={logo} />}
-          <span className="truncate" title={model.name}>
-            {shortModelName(model.name)}
-          </span>
-        </span>
-      )
-    },
-  },
+  { head: 'Model', fill: true, cell: (model) => <LoadedName model={model} /> },
   { head: 'Parameters', cell: (model) => model.parameter_size, numeric: true, from: 420 },
   { head: 'Quantization', cell: (model) => model.quantization, from: 500 },
   {
@@ -209,20 +228,41 @@ const LOADED_MODEL: Column<LoadedModel>[] = [
   { head: 'Memory', cell: (model) => formatLoadedModelSize(model), numeric: true },
 ]
 
+/** One column in a panel too narrow for a name beside its size. */
+const COMPACT_LOADED_MODEL: Column<LoadedModel>[] = [
+  {
+    head: 'Model and memory',
+    fill: true,
+    cell: (model) => (
+      <div className="py-1 whitespace-normal">
+        <LoadedName model={model} />
+        <p className="text-xs text-ink-2">{formatLoadedModelSize(model)}</p>
+      </div>
+    ),
+  },
+]
+
+function LoadedName({ model }: { model: LoadedModel }) {
+  const logo = modelAvatar(model)
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      {logo && <ProviderMark logo={logo} />}
+      <span className="truncate" title={model.name}>
+        {shortModelName(model.name)}
+      </span>
+    </span>
+  )
+}
+
 /**
  * What the engine is doing, in the operator's words rather than the wire's.
  * Deliberately says nothing about the model — that is the headline's job, and
- * an engine with metrics but no readable model is still serving.
+ * an engine with metrics but no readable model is still serving. What failed is
+ * a sentence of its own, since no one line holds it.
  */
-function engineStatusLabel(engine: EngineSnapshot): string {
-  switch (engine.status.type) {
-    case 'Error':
-      return engine.status.message
-    case 'Stopped':
-      return 'Stopped'
-    case 'Loading':
-      return 'Loading'
-    case 'Running':
-      return 'Serving'
-  }
+const STATUS_LABELS: Record<EngineSnapshot['status']['type'], string> = {
+  Error: 'Health check failed',
+  Stopped: 'Stopped',
+  Loading: 'Loading',
+  Running: 'Serving',
 }

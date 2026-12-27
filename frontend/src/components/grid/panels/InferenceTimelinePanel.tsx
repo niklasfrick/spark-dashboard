@@ -1,4 +1,5 @@
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
+import type { ElementSize } from '@/hooks/useElementSize'
 import { formatAge, formatReading } from '@/lib/format'
 import {
   newestFirst,
@@ -10,7 +11,7 @@ import {
 import { TIME_WINDOW_SECONDS } from '@/types/events'
 import { usePanelHeader, usePanelSize } from '../panelFrame'
 import { engineSource } from './engineLabel'
-import { panelDensity } from './mode'
+import { NARROW_PX, isShort, panelDensity } from './mode'
 import { NotReported } from '../forms/Value'
 import { PanelFacts } from './PanelFacts'
 import { EnginePanelNotice, PanelNotice } from './PanelNotice'
@@ -36,13 +37,14 @@ import type { PanelContentProps } from '../panelRegistry'
  * the field and the wire format is settled, but both construction sites in
  * `src/engines/mod.rs` pass an empty vector — per-request metrics wait on the
  * engine adapters. Until one lands, this panel is correct and empty on a real
- * host, which is why the no-requests state is worded as a quiet window rather
- * than as a fault.
+ * host, which is why the empty state says that none was reported, and not that
+ * the engine had none.
  */
 export function InferenceTimelinePanel({ panel }: PanelContentProps) {
   const { target, requests } = useEngineRequests(panel)
   const snapshot = useLatestSnapshot()
-  const small = panelDensity(usePanelSize()) === 'small'
+  const size = usePanelSize()
+  const small = panelDensity(size) === 'small'
   // The aggregate renders here too: requests compose by interleaving, so the
   // combined timeline is every engine's requests on one axis, and the header
   // says so, exactly as it does on the metric panels.
@@ -55,8 +57,9 @@ export function InferenceTimelinePanel({ panel }: PanelContentProps) {
   const { count, medianTps, medianTtftMs } = requestSummary(requests)
   if (count === 0) {
     return (
-      <PanelNotice state="No requests">
-        No requests finished in the last {TIME_WINDOW_SECONDS[panel.window] / 60} minutes.
+      <PanelNotice state="No requests listed">
+        No request was reported on its own in the last {TIME_WINDOW_SECONDS[panel.window] / 60}{' '}
+        minutes.
       </PanelNotice>
     )
   }
@@ -70,18 +73,27 @@ export function InferenceTimelinePanel({ panel }: PanelContentProps) {
       head: 'tok/s',
       cell: (request) => formatReading(request.tokens_per_sec, 'tokens-per-sec').value,
       numeric: true,
+      longest: '999,999',
     },
-    { head: 'First token', cell: (request) => inMs(request.ttft_ms), numeric: true, from: 320 },
+    {
+      head: 'First token',
+      cell: (request) => inMs(request.ttft_ms),
+      numeric: true,
+      longest: LONGEST_MS,
+      from: 320,
+    },
     {
       head: 'Took',
       cell: (request) => inMs(Math.max(0, request.end_ms - request.start_ms)),
       numeric: true,
+      longest: LONGEST_MS,
       from: 420,
     },
     {
       head: 'Ago',
       cell: (request) => formatAge(request.end_ms, axis.to),
       numeric: true,
+      longest: '59m',
       from: 500,
     },
   ]
@@ -96,7 +108,7 @@ export function InferenceTimelinePanel({ panel }: PanelContentProps) {
             { name: 'Requests', value: <b>{count}</b> },
             { name: 'Median tok/s', value: <Median value={medianTps} unit="tokens-per-sec" /> },
             { name: 'Median first token', value: <Median value={medianTtftMs} unit="ms" /> },
-          ]}
+          ].slice(0, factsShown(size))}
         />
       )}
       <div className="min-h-0 flex-1">
@@ -111,11 +123,19 @@ export function InferenceTimelinePanel({ panel }: PanelContentProps) {
   )
 }
 
+/** One line of them in a short panel, or no request would have room below. */
+function factsShown({ width, height }: ElementSize): number {
+  if (!isShort(height) || width >= 300) return 3
+  return width < NARROW_PX ? 1 : 2
+}
+
 function Median({ value, unit }: { value: number | null; unit: 'tokens-per-sec' | 'ms' }) {
   if (value === null) return <NotReported />
   if (unit === 'ms') return <b>{inMs(value)}</b>
   return <b>{formatReading(value, unit).value}</b>
 }
+
+const LONGEST_MS = '59.99 min'
 
 /** "350 ms", or "2.40 s". */
 function inMs(value: number): string {

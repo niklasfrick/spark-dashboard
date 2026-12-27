@@ -128,7 +128,9 @@ function Columns({
 
   const boxes = (some: Bin[], top: (bin: Bin) => number, bottom: (bin: Bin) => number) =>
     boxesPath(some, length, COLUMN_GAP_PX, across, top, bottom)
-  const height = ({ mean }: Bin) => y(mean)
+  // A slice that read zero was read, so it is not left as empty as one that was
+  // not.
+  const height = ({ mean }: Bin) => Math.min(y(mean), plot.height - 1)
   const beyond = (limit: number) => closed.filter(({ mean }) => beyondLimit(mean, limit))
   const running = ({ start }: Bin) => since !== null && start + length > since
   /** What stands above the limit. */
@@ -143,7 +145,7 @@ function Columns({
           <path
             d={boxes(
               closed,
-              ({ mean }) => y(limits ? Math.min(mean, limits.warning) : mean),
+              (bin) => (limits ? Math.max(height(bin), y(limits.warning)) : height(bin)),
               () => plot.height,
             )}
             className="fill-mark"

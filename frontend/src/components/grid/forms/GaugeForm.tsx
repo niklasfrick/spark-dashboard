@@ -1,12 +1,12 @@
 import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
-import { CELL_MIN, cellGrid } from '../panels/mode'
+import { gaugeGrid } from '../panels/mode'
 import { Value } from './Value'
 import {
   inRange,
   levelOf,
   limitMarks,
-  reservedDigits,
+  longestText,
   scaleLabel,
   scaleNumber,
   shareOfScale,
@@ -26,16 +26,18 @@ export function GaugeForm({ readings, size, outside }: ValueFormProps) {
         reading={readings[0]}
         {...size}
         level={levelOf(outside, readings[0])}
-        digits={reservedDigits(readings[0])}
+        longest={numberWidth(readings[0])}
         lists
       />
     )
   }
 
-  const grid = cellGrid(readings.length, size, CELL_MIN.gauge) ?? { columns: 1, rows: 1 }
+  const grid = gaugeGrid(readings, size) ?? { columns: 1, rows: 1 }
   const width = Math.floor(size.width / grid.columns)
   const height = Math.floor(size.height / grid.rows)
-  const digits = Math.max(...readings.map(reservedDigits))
+  const longest = Math.max(
+    ...readings.filter(({ now }) => now.state !== 'not-reported').map(numberWidth),
+  )
   return (
     <ul
       className="grid"
@@ -49,25 +51,36 @@ export function GaugeForm({ readings, size, outside }: ValueFormProps) {
           >
             {reading.label}
           </p>
-          <Gauge
-            reading={reading}
-            width={width - 8}
-            height={height - NAME_PX - 4}
-            level={levelOf(outside, reading)}
-            digits={digits}
-          />
+          {reading.now.state !== 'not-reported' ? (
+            <Gauge
+              reading={reading}
+              width={width - 8}
+              height={height - NAME_PX - 4}
+              level={levelOf(outside, reading)}
+              longest={longest}
+            />
+          ) : (
+            <div className="flex items-center justify-center" style={{ height: height - NAME_PX - 4 }}>
+              <Value reading={reading} size={20} />
+            </div>
+          )}
         </li>
       ))}
     </ul>
   )
 }
 
+/** The width of a reading's longest number, against its size. */
+const numberWidth = (reading: SeriesReading) => textWidth(longestText(reading).value, true, 100) / 100
+
 /** Under this height an arc of 240 degrees leaves its value no room. */
 const HALF_BELOW_PX = 100
 /** From this width the scale's numbers fit beside the arc. */
 const NUMBERS_FROM_PX = 240
-/** Room for the numbers at the sides, and above and below. */
+/** From the arc to a number beside it, and the least room for one at a side. */
+const NUMBER_LEAD_PX = 8
 const NUMBERS_SIDE_PX = 30
+/** Room for the numbers above and below. */
 const NUMBERS_ENDS_PX = 34
 /** Two lines of limits under an arc too narrow for numbers. */
 const LIMIT_LINES_PX = 36
@@ -79,16 +92,16 @@ function Gauge({
   width,
   height,
   level,
-  digits,
+  longest,
   lists = false,
 }: {
   reading: SeriesReading
   width: number
   height: number
   level: Level
-  /** The digits its figure has room for: the most of any gauge beside it, so
-   *  that all of them are one size. */
-  digits: number
+  /** The number its figure has room for, as `numberWidth`: the longest of any
+   *  gauge beside it, so that all of them are one size. */
+  longest: number
   /** It has the panel to itself, so it may name its limits under the arc and
    *  the middle of its scale over it, where one of several has its name. */
   lists?: boolean
@@ -102,9 +115,12 @@ function Gauge({
 
   const drawn = height - (listed ? LIMIT_LINES_PX : 0)
   // An arc of 240 degrees is one and a half radii high.
-  // A scale in another unit than its value says so at every number.
-  const [, unit] = scaleNumber(max ?? 0, reading).split(' ')
-  const side = numbers ? NUMBERS_SIDE_PX + (unit ? textWidth(unit) + 8 : 0) : 4
+  const side = numbers
+    ? Math.max(
+        NUMBERS_SIDE_PX,
+        ...limits.map((limit) => NUMBER_LEAD_PX + textWidth(scaleNumber(limit.value, reading))),
+      )
+    : 4
   const ends = numbers ? NUMBERS_ENDS_PX : 4
   const radius = Math.max(
     20,
@@ -137,8 +153,7 @@ function Gauge({
   const figure = Math.max(
     20,
     Math.floor(
-      Math.min(half ? radius * 0.45 : inner * 0.8, (inner * 1.45) / (digits * 0.64)) /
-        4,
+      Math.min(half ? radius * 0.45 : inner * 0.8, (inner * 1.45) / longest) / 4,
     ) * 4,
   )
 
@@ -222,8 +237,13 @@ function Gauge({
       </svg>
       {max !== null && (
         <div
-          className="absolute -translate-x-1/2 -translate-y-1/2"
-          style={{ left: x, top: half ? y - figure * 0.6 : y }}
+          className="absolute flex -translate-x-1/2 -translate-y-1/2 justify-center"
+          style={{
+            left: x,
+            top: half ? y - figure * 0.6 : y,
+            // Words keep off the arc.
+            width: value === null ? (radius - thickness) * 1.7 : 'max-content',
+          }}
         >
           <Value reading={reading} size={figure} unitShare={0.3} level={level} stacked={!half} />
         </div>
@@ -264,7 +284,7 @@ function ArcNumbers({
   return shown.map((value) => {
     const degrees = turn(value)
     const end = Math.abs(degrees) >= 119
-    const [x, y] = at(end ? radius - thickness / 2 : radius + 8, degrees).map(Number)
+    const [x, y] = at(end ? radius - thickness / 2 : radius + NUMBER_LEAD_PX, degrees).map(Number)
     return (
       <text
         key={value}

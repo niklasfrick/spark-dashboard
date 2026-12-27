@@ -166,7 +166,7 @@ Two neutral ramps with the same token names. Day is a clean mid grey, not a whit
 - The header lists every panel with a value outside its limits, worst first. A panel has one entry, for the worst of its values, and a value that two panels show has one too. Each entry is a button that takes the operator to its panel.
 - An excursion that ended stays in the plot as a `mark` fill above the limit.
 - A state starts after 2 s above the limit and ends with the first reading below it, or at a gap in the data. A shorter spike shows in the plot only. A value without a history takes its state at once and shows no duration. Nothing blinks.
-- Limits come from `frontend/src/lib/theme.ts`: GPU temperature 70 and 85 °C, GPU power 80 and 95 % of its limit, CPU 80 and 95 %, memory 80 and 95 %, KV cache 70 and 90 %. Any swapped request is critical, because that count is live. Preemptions are a total since the last reset, so a past one says nothing about now and they have no limit. No other metric has limits today. One busy core is normal work, so cores stay neutral.
+- Limits come from `frontend/src/lib/theme.ts`: GPU temperature 70 and 85 °C, GPU power 80 and 95 % of its limit, CPU 80 and 95 %, memory 90 and 95 %, since a unified host with a model loaded sits at 86 % by design, KV cache 70 and 90 %. Any swapped request is critical, because that count is live. Preemptions are a total since the last reset, so a past one says nothing about now and they have no limit. No other metric has limits today. One busy core is normal work, so cores stay neutral.
 - **Only a live figure takes a state.** A retained one, such as a total or a share of all requests since a date, tells of weeks and not of now. It never has a limit, a state or an entry in the header. SLO goodput has targets instead, 90 and 99 %: plain ticks on its scale, without a band, and the worst miss in words ahead of the source, "Combined is below 90 %, Qwen3-32B". Under 300 px wide only those words are there.
 
 ## Typography
@@ -194,11 +194,13 @@ The panel's size picks the figure. Use a size container on the panel. First matc
 | Narrower than 200 or lower than 150 | 28 | 12 |
 | Everything else | 36 | 13 |
 
-**The title comes first.** A figure that would cut the title steps down the ladder, to 28 px, or to 24 and 20 in a small panel. Where that is not enough, it goes below the title. No default title is cut in a panel of 2 by 1 cells or larger on a 1280 x 800 screen.
+**The title comes first.** A figure that would cut the title steps down the ladder, to 28 px, or to 24 and 20 in a small panel. Where that is not enough, it goes below the title. The same holds for the words under the title that must stay whole: a crossed limit, and what a value is out of. The panel's own controls take their room first. A figure under a title steps down until it fits the panel, and in the narrowest one leaves its unit out. No default title is cut in a panel of 2 by 1 cells or larger on a 1280 x 800 screen.
 
-The body forms fit their own box and round down to 4 px. **Figure:** up to 44 % of the panel's height. **Level:** up to 29 %. **Gauge:** up to 80 % of the inner radius. The minimum is 28 px in a panel and 20 px inside a small half gauge. Reserve width for the longest value on the scale, not the current one, so 99 to 100 does not change the size.
+The body forms fit their own box and round down to 4 px. **Figure:** up to 44 % of the panel's height. **Level:** up to 29 %. **Gauge:** up to 80 % of the inner radius. The minimum is 28 px in a panel and 20 px inside a small half gauge.
 
-B612 sits high in its line box, so move a figure down by 6.5 % of its size to centre it. Several figures in one header are 72 % of the ladder step. Sentence case everywhere. A space before the unit: `92 %`, `75 °C`, `1,102 tok/s`. A number beside a value leaves the unit to it, unless it is written in another: a peak of `4.20 s` beside `210 ms`, a limit of `102.4 GB` beside `900 MB`.
+**Nothing moves with a value.** The form, its density, the figures in the header, their place and their size follow from the panel's box, the form, the series shown and what the engine or the device reports at all. They never follow from a current value, its unit, a pending reading or a state. So room is kept for the longest text a series can have: `999.9 MB/s`, `999,999 tok/s`, the words "No reading". A state's plate and icon stand in room the panel already has.
+
+B612 sits high in its line box, so move a figure down by 6.5 % of its size to centre it. Several figures in one header are 72 % of the ladder step. Sentence case everywhere. A space before the unit: `92 %`, `75 °C`, `1,102 tok/s`. From a thousand up every number, in a figure, on a scale, in a note or in a table, has commas and no decimals. A number beside a value leaves the unit to it, unless the unit of the series can change: a peak of `4.20 s` beside `210 ms`. Such a series says its unit with every number, also when two of them are the same. A value with a full scale keeps the unit of that: `0.9 GB` of `128 GB`. A scale without one is compact from 10,000: `15K`.
 
 ## Layout
 
@@ -212,12 +214,12 @@ B612 sits high in its line box, so move a figure down by 6.5 % of its size to ce
 
 | Panel | Header | Plot |
 |---|---|---|
-| **Small**, under 200 wide or 150 high | Title and value. No subtitle. A state icon goes before the title. Under 200 wide, the value goes below the title. | The mark and the pointer. Under 180 wide or 64 high the plot has no axis text. |
+| **Small**, under 200 wide or 150 high | Title and value. No subtitle. A state icon goes at the end of the title's line, which does not move. Under 200 wide, the value goes below the title. | The mark and the pointer. Under 180 wide or 64 high the plot has no axis text. |
 | **Medium** | Title and subtitle left, value right | Scale numbers right, clock times below, the peak note if it fits |
 | **Wide**, from 400 x 240 | The same, larger | Limits are also named: "70 warning" |
 | **Large**, from 560 x 340 | The same, larger | The same, larger |
 
-The subtitle names the source: "GPU 0", "Qwen3-32B". A combined figure says so there. Under 300 px wide, a state message drops its duration, and the name of its series where a panel has several.
+The subtitle names the source: "GPU 0", "Qwen3-32B". A combined figure says so there. Beside several figures it is shown whole: they shrink for it, down to 20 px. A name that does not fit ends in dots, with all of it on hover, and what the value is out of stands whole after it. A state message leaves out what does not fit, how long first and then above what, and has it on hover. Under 300 px wide, a state message drops its duration, and the name of its series where a panel has several.
 
 A panel's own controls stand beside the titles, never higher than those: the latency statistic, the SLO targets, the date the retained figures count from. Under 300 px wide the date becomes an icon. A small panel has no controls, and edit mode puts its own in their place.
 
@@ -237,8 +239,8 @@ One radius, 3 px, for panels, plates and controls. 2 px inside a menu. Marks hav
 
 ### What every chart shares
 
-- **Scale.** Starts at zero. Its top is the full scale if there is one. Otherwise it is the window's peak rounded up to 1, 1.5, 2, 3, 4, 5, 6, 8 or 10 times a power of ten.
-- **Ticks.** With limits: zero, warning, critical. Without: zero, half, top, and one gridline at half. Drop a label that would come within 14 px of another. The lower one stays.
+- **Scale.** Starts at zero. Its top is the full scale if there is one. Otherwise it is the window's peak rounded up to 1, 1.5, 2, 3, 4, 5, 6, 8 or 10 times a power of ten. Where all of it was zero, the scale has its zero and nothing else. Without a reading there is no scale and no plot.
+- **Ticks.** With limits: zero, warning, critical. Without: zero, half, top, and one gridline at half. Drop a label that would come within 14 px of another. The lower one stays. Two limits that close are moved 14 px apart instead, where the zero below them keeps its room: a small header says only "Critical", and the number is then beside the plot.
 - **In-range band.** `band` from zero to the warning limit, only where a limit exists.
 - **Limit line.** 1.5 px, dashed 6 on 4 off, `ink-2`, full width. Its number stands at the right end.
 - **Clock.** Whole minutes, 12 px, every minute, or every second minute if a minute is under 42 px wide. Ticks move with the data. Drop a label that would be cut off.
@@ -272,15 +274,15 @@ The panel settings offer only the forms the data supports. **Auto** is the form 
 | Cells | The same things right now, one cell each | 8 or more series of one unit |
 | Table | Exact values, mixed units | Anything |
 
-- **Figure.** The value at the left, centred in height. Below it, low, peak and average of the window. *Smaller:* average goes under 260 px wide or where the row has no room for it, then low, then the row goes under 150 high.
+- **Figure.** The value at the left, centred in height. Below it, low, peak and average of the window. *Smaller:* average goes under 260 px wide or where the row has no room for it, then low, then the row goes under 150 high. Several are a tile each, as wide as the longest name and value, or a table where that does not fit.
 - **Gauge.** A 240 degree arc, 15 % of the radius thick, `plot` ground and `band` in range. The fill is 44 % of the arc's thickness, in `mark` or the state colour. The pointer touches the inside of the arc and a 2.5 px `ink` line crosses the arc there, so the reading ends on the scale. The value and unit are in the centre. Numbers stand outside. *Smaller:* under 240 px of plot the limits move below as text. Under 100 px high it is a half arc with the value inside and no numbers.
-- **Level.** The value above a horizontal scale of 10 to 72 px. Same ground, band, fill and pointer as the gauge. Limits are ticks with numbers below, and names from 380 px. *Smaller:* in a low, wide panel the value moves to the header. Under 44 px of plot the numbers go.
+- **Level.** The value above a horizontal scale of 10 to 72 px. Same ground, band, fill and pointer as the gauge. Limits are ticks with numbers below, and names from 380 px, and without limits the half where it has room. Several are one row each: name, scale, value, or the scale below the other two where it would be under 96 px long. *Smaller:* in a low, wide panel the value moves to the header. Under 44 px of plot the numbers go.
 - **Line.** 2.25 px, `ink`, round joins. *Smaller:* the peak note goes, then the axis text, then only the line, band, limits and pointer stay.
 - **Area.** The line plus a `mark` wash at 30 % down to zero. The scale always starts at zero. *Smaller:* as line.
-- **Columns.** Each is the mean of a slice of 2, 5, 10, 15, 20, 30 or 60 s that starts on the clock, so a closed column never changes. The slot is at least 11 px, 6 when small, with 2 px between columns. The slice still filling is hollow. The part above a limit is split off and coloured like excess. *Smaller:* wider slices.
+- **Columns.** Each is the mean of a slice of 2, 5, 10, 15, 20, 30 or 60 s that starts on the clock, so a closed column never changes. The slot is at least 11 px, 6 when small, with 2 px between columns. A slice that read zero is 1 px high, so it is not taken for one without data. The slice still filling is hollow. The part above a limit is split off and coloured like excess. *Smaller:* wider slices.
 - **Stacked area.** `part-1` at the bottom, 2 px of ground between parts, names inside at the left. The part the limits judge is at the bottom, has the `ink` line on its top edge and gives the header its value. What is left is empty scale. *Smaller:* names go.
 - **Heatmap.** One row per core, one column per slice of time, 1 px between cells, five steps with a key. Higher is darker by day and lighter by night. The header shows the busiest, and the subtitle says so. *Smaller:* under 4 px a row or 180 px wide it becomes one cell per core for now.
-- **Table.** One row per series: name, now, average, peak. Numbers right-aligned and tabular, "now" bold at 20 px. Rows are 28 px, 40 when large, with 1 px rules. *Smaller:* average and peak go, then the note of what a value is out of, then the head and the rules, at 19 px a row. Where a name still does not fit, it goes over its value, in two lines if it needs them. A name is never cut. Rows that do not fit are scrolled to, and none is cut in half. Events, logs and loaded models are lists in the same style. Their entries are history, so they are neutral.
+- **Table.** One row per series: name, now, average, peak. Numbers right-aligned and tabular, "now" bold at 20 px. Rows are 28 px, 40 when large, with 1 px rules. *Smaller:* average and peak go, then the note of what a value is out of, then the head and the rules, at 19 px a row or up to 28 where there is height. Where a name still does not fit, it goes over its value, in two lines if it needs them. A name is never cut. Rows that do not fit are scrolled to, and none is cut in half. Events, logs and loaded models are lists in the same style. Their entries are history, so they are neutral. In a list only the name of a model may end in dots, with all of it on hover. Under 420 px wide an event has its detail below it, and under 240 a loaded model its size. Each column of figures has room for "Not reported" and "No reading". An engine that does not answer says "Health check failed", and below its facts what it failed on. A log shows whole lines only.
 
 ### Several series
 
@@ -288,7 +290,7 @@ The panel settings offer only the forms the data supports. **Auto** is the form 
 - **Up to 3, same unit, no limits:** overlay them. `ink` at 2.25 px, then `series-2` and `series-3` at 1.75 px. Write each name at its line's end. If names collide, move them apart and join each to its line with a thin leader. The header keeps a line key, name and value for each. The scale moves to the left.
 - **More than 3, different units, or a series with limits:** small multiples. One row each with its name, value and own scale from zero. All rows share one clock at the bottom, and its gridlines run through every row. A plate keeps 4 px from the name over it.
 - **Never two y-axes.** A row's scale loses its numbers before its name is cut. Under 200 px wide, or where a row would be under 28 px high, a plot under 60 px wide or the header cannot hold every figure at 16 px, show the names and values as a list with no plot.
-- **Totals.** A count without a history or a full scale has no place in a trend, a gauge or a level. It stands in one 28 px line under it, 12 px name and 14 px bold value. The line goes under 200 px of panel height.
+- **Totals.** A count without a history or a full scale has no place in a trend, a gauge or a level. It stands in one 28 px line under it, 12 px name and 14 px bold value. The line goes under 200 px of panel height. One that does not fit is left out, and on hover.
 
 ### Reading line
 
@@ -298,6 +300,9 @@ Moving over a time chart puts a 1 px `ink` line at that time on every time chart
 
 The panel keeps its slot, title and subtitle. A bold state name goes at the top of the body, then one sentence with the reason and the remedy. A small panel keeps the state name only.
 
+One series without a value, in a panel that has others, says so where its value would be. "Not reported" has no plot and no scale. A reading to come keeps both, empty: "No reading yet" until a request of the engine has counted, "No reading now" after, and "No reading" where that is all the room there is. A count that is only shown above zero, swapped or preempted requests, leaves its place empty until then. The name and these words are never cut in a panel of 2 by 2 cells or larger on a 1280 x 800 screen.
+
+- **No reading yet**, or **No reading now** of an engine that has counted requests: "Figures appear with the next request." During warmup: "The dashboard leaves out warmup requests. Figures appear after them." Never that there were no requests, because the dashboard does not count all of them. Totals above zero stay.
 - **Not reported:** "infernix on port 8001 does not report prefix cache."
 - **No engine:** "No inference engine is running on this host. This panel fills when one starts."
 - **Engine not found:** "No engine at 127.0.0.1:8002. Pick another source in the panel settings."

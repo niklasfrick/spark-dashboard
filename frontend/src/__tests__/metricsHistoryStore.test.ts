@@ -76,6 +76,7 @@ function makeEngine(tps: number | null): EngineSnapshot {
       queued_requests: null,
       kv_cache_percent: null,
       kv_cache_is_estimated: false,
+      warming_up: false,
       total_requests: null,
       e2e_latency_ms: null,
       prompt_tokens_per_sec: null,

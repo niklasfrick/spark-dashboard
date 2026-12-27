@@ -42,7 +42,7 @@ describe('PanelHeader', () => {
 
   it('puts a warning on a plate, in words, and for how long', () => {
     show(header('warning'))
-    expect(screen.getByText('Above 70 °C for 1 min 31 s')).toBeInTheDocument()
+    expect(screen.getByTitle('Above 70 °C for 1 min 31 s')).toBeInTheDocument()
     expect(screen.getByText('75').closest('[data-state="warning"]')).not.toBeNull()
     // Out of sight, the source still belongs to the panel.
     expect(shown('GPU 0')).toBe(false)
@@ -50,7 +50,7 @@ describe('PanelHeader', () => {
 
   it('fills itself when critical, and the value needs no plate of its own', () => {
     const { container } = show(header('critical'))
-    expect(screen.getByText('Critical, above 85 °C for 1 min 31 s')).toBeInTheDocument()
+    expect(screen.getByTitle('Critical, above 85 °C for 1 min 31 s')).toBeInTheDocument()
     expect(container.querySelector('[data-critical]')).not.toBeNull()
     expect(screen.getByText('75').closest('[data-state]')).toBeNull()
   })
@@ -69,10 +69,10 @@ describe('PanelHeader', () => {
 
   it('names the series on a panel of several', () => {
     show({ ...header('warning'), several: true })
-    expect(screen.getByText('Temperature above 70 °C for 1 min 31 s')).toBeInTheDocument()
+    expect(screen.getByTitle('Temperature above 70 °C for 1 min 31 s')).toBeInTheDocument()
   })
 
-  it('names each of several values, and writes a unit they share once', () => {
+  it('names each of several values, and writes each unit that can change', () => {
     const rate = (id: string, value: number) =>
       makeReading({ id, label: id, unit: 'bytes-per-sec', max: null, now: { state: 'value', value } })
     const pair = (write: number): Header => ({
@@ -84,9 +84,9 @@ describe('PanelHeader', () => {
     const { rerender } = show(pair(3 * 1024 ** 2))
     expect(screen.getByText('Read')).toBeInTheDocument()
     expect(screen.getByText('Write')).toBeInTheDocument()
-    expect(screen.getAllByText('MB/s')).toHaveLength(1)
+    // Once each, or the second rate would move when it scales apart.
+    expect(screen.getAllByText('MB/s')).toHaveLength(2)
 
-    // Two rates that scaled apart each say theirs.
     rerender(<PanelHeader title="Disk" header={pair(900 * 1024)} size={MEDIUM} />)
     expect(screen.getByText('MB/s')).toBeInTheDocument()
     expect(screen.getByText('KB/s')).toBeInTheDocument()

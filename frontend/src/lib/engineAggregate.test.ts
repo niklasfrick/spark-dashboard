@@ -25,6 +25,7 @@ function fullMetrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
     queued_requests: 1,
     kv_cache_percent: 40,
     kv_cache_is_estimated: false,
+    warming_up: false,
     total_requests: 10,
     e2e_latency_ms: 500,
     prompt_tokens_per_sec: 200,

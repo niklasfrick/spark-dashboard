@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
+import { textWidth } from '@/components/charts/labels'
 import { cn } from '@/lib/utils'
+import { Words } from '../forms/Value'
 import { usePanelSize } from '../panelFrame'
 import { TABLE_ROW_PX, panelDensity } from './mode'
 import { useWholeRows } from './useWholeRows'
@@ -11,9 +13,21 @@ export interface Column<Row> {
    *  enough. One column of a table does. */
   fill?: boolean
   numeric?: boolean
+  /** The longest text of a column whose values change. It is as wide as that
+   *  from the start, or the columns beside it would move with every digit. */
+  longest?: string
+  /** Words can stand in place of its values. */
+  awaited?: boolean
   /** The panel width in px this column takes to be shown. */
   from?: number
 }
+
+/** In the page's text size, which a table has. */
+const widthOf = ({ longest, awaited }: { longest?: string; awaited?: boolean }) =>
+  longest &&
+  Math.ceil(Math.max(textWidth(longest, true, 14), awaited ? textWidth(LONGEST_WORDS) : 0))
+/** Of those that stay where there is no room for more: `Words`. */
+const LONGEST_WORDS = 'Not reported'
 
 /**
  * The body of a panel that lists things rather than plots a value: the GPU's
@@ -58,7 +72,7 @@ export function PanelTable<Row>({
       <table className="w-full border-collapse text-left tabular-nums">
         <thead className={small ? 'sr-only' : 'sticky top-0 z-10 bg-panel text-xs text-ink-2'}>
           <tr>
-            {shown.map(({ head, numeric }) => (
+            {shown.map(({ head, numeric, ...column }) => (
               <th
                 key={head}
                 scope="col"
@@ -67,7 +81,7 @@ export function PanelTable<Row>({
                   numeric && 'text-right',
                 )}
               >
-                {head}
+                <div style={{ minWidth: widthOf(column) }}>{head}</div>
               </th>
             ))}
           </tr>
@@ -83,7 +97,7 @@ export function PanelTable<Row>({
                 className={small ? undefined : 'border-t border-rule'}
                 style={{ height: TABLE_ROW_PX[density] }}
               >
-                {cells.map(({ head, cell, numeric, fill }) => (
+                {cells.map(({ head, cell, numeric, fill, ...column }) => (
                   <td
                     key={head}
                     className={cn(
@@ -92,15 +106,22 @@ export function PanelTable<Row>({
                       fill && 'w-full max-w-0 truncate',
                     )}
                   >
-                    {cell(row)}
+                    {column.longest ? (
+                      <div style={{ minWidth: widthOf(column) }}>{cell(row)}</div>
+                    ) : (
+                      cell(row)
+                    )}
                   </td>
                 ))}
                 {note && (
                   <td
                     colSpan={shown.length - cells.length}
-                    className="pl-3 text-right text-xs whitespace-nowrap text-ink-2"
+                    className="pl-3 text-right"
                   >
-                    {note}
+                    {/* It takes the room of the values and asks for none. */}
+                    <div className="w-0 min-w-full">
+                      <Words>{note}</Words>
+                    </div>
                   </td>
                 )}
               </tr>

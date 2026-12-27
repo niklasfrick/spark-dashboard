@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { scaleOf } from '@/components/charts/scale'
 import {
   coverageNote,
   formatAge,
@@ -600,22 +601,33 @@ describe('formatReading', () => {
     expect(formatReading(41.6, 'percent')).toEqual({ value: '42', unit: '%' })
     expect(formatReading(61.4, 'celsius')).toEqual({ value: '61', unit: '°C' })
     expect(formatReading(219.7, 'watts')).toEqual({ value: '220', unit: 'W' })
-    expect(formatReading(2100, 'mhz')).toEqual({ value: '2100', unit: 'MHz' })
+    expect(formatReading(2100, 'mhz')).toEqual({ value: '2,100', unit: 'MHz' })
     expect(formatReading(24 * 1024 ** 3, 'bytes')).toEqual({ value: '24.0', unit: 'GB' })
     expect(formatReading(4 * 1024 ** 2, 'bytes-per-sec')).toEqual({ value: '4.0', unit: 'MB/s' })
     expect(formatReading(17_282, 'mib')).toEqual({ value: '16.9', unit: 'GB' })
     expect(formatReading(812.34, 'tokens-per-sec')).toEqual({ value: '812.3', unit: 'tok/s' })
     expect(formatReading(1_234_000, 'tokens')).toEqual({ value: '1.2M', unit: 'tok' })
     expect(formatReading(210.4, 'ms')).toEqual({ value: '210', unit: 'ms' })
+    expect(formatReading(0.4, 'ms')).toEqual({ value: '0.4', unit: 'ms' })
+    expect(formatReading(0, 'ms')).toEqual({ value: '0', unit: 'ms' })
     expect(formatReading(4_200, 'ms')).toEqual({ value: '4.20', unit: 's' })
     expect(formatReading(3, 'count')).toEqual({ value: '3', unit: '' })
     expect(formatReading(6.52, 'per-step')).toEqual({ value: '6.5', unit: '/step' })
     expect(formatReading(3.417, 'tokens-per-draft')).toEqual({ value: '3.42', unit: '/draft' })
   })
 
-  it('writes four digits and more in groups of three, without tenths', () => {
+  it('writes four digits and more in groups of three, without tenths, in every unit', () => {
     expect(formatReading(1102.4, 'tokens-per-sec').value).toBe('1,102')
+    expect(formatReading(999.96, 'tokens-per-sec').value).toBe('1,000')
     expect(formatReading(48_210, 'count').value).toBe('48,210')
+    expect(formatReading(2405, 'mhz').value).toBe('2,405')
+    expect(formatReading(1012.4 * 1024 ** 2, 'bytes')).toEqual({ value: '1,012', unit: 'MB' })
+    expect(formatReading(2048 * 1024, 'mib').value).toBe('2,048')
+  })
+
+  it('writes a number on a scale as it writes the value beside it', () => {
+    const { ticks } = scaleOf(2405, { unit: 'mhz', max: null, limits: null })
+    expect(ticks.map(({ label }) => label)).toEqual(['0', '1,500', '3,000'])
   })
 
   it('keeps the tenths of a goodput figure, short of a round hundred', () => {

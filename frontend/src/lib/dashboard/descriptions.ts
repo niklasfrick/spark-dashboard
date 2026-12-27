@@ -13,7 +13,7 @@
  * for its types only, or the modules load in a cycle.
  */
 
-import { formatGiB, formatReading } from '@/lib/format'
+import { formatGiB, formatNumber, formatReading } from '@/lib/format'
 import { gpuIndexOf } from '@/lib/identity'
 import { gpuMemoryPercent, memoryParts } from '@/lib/memorySplit'
 import { THRESHOLDS } from '@/lib/theme'
@@ -292,7 +292,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         max: ({ gpu }) => gpu.power_limit_watts ?? gpu.power_peak_watts ?? null,
         detail: ({ gpu }) =>
           gpu.power_limit_watts === null && gpu.power_peak_watts
-            ? `${Math.round(gpu.power_peak_watts)} W peak`
+            ? `${formatNumber(gpu.power_peak_watts)} W peak`
             : null,
         // Of the limit only: a share of the highest draw seen so far says
         // nothing about what is safe.
@@ -434,7 +434,7 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
       const usable = size(memory.total_bytes)
       if (!memory.is_unified) return usable
       const fitted = size(memory.display_total_bytes ?? memory.total_bytes)
-      return fitted === usable ? `${usable} unified` : `${usable} usable of ${fitted}, unified`
+      return fitted === usable ? `${usable} unified` : `${usable.split(' ')[0]} of ${fitted} usable`
     },
     parts: {
       series: ['gpu', 'cpu', 'cache'],

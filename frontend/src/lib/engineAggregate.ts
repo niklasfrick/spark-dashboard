@@ -5,7 +5,13 @@ import {
   type LatencyPercentiles,
   type MetricGroup,
 } from '@/types/metrics'
-import { contributesGroup, metricGroupOf, type NumericEngineMetric } from './engineMetrics'
+import {
+  contributesGroup,
+  metricGroupOf,
+  reportsMetrics,
+  type EngineMetric,
+  type NumericEngineMetric,
+} from './engineMetrics'
 import { LATENCY_GROUPS, type LatencyDimension } from './latencyMode'
 
 /**
@@ -199,6 +205,9 @@ export interface AggregateSnapshot {
   itl_goodput_pct: number | null
   e2e_goodput_pct: number | null
   tpot_goodput_pct: number | null
+
+  /** One of the engines leaves out its next requests. */
+  warming_up: boolean
 }
 
 function sumOrNull(values: Array<number | null | undefined>): number | null {
@@ -294,6 +303,7 @@ function emptySnapshot(totalCount: number): AggregateSnapshot {
     itl_goodput_pct: null,
     e2e_goodput_pct: null,
     tpot_goodput_pct: null,
+    warming_up: false,
   }
 }
 
@@ -346,7 +356,7 @@ export function aggregateEngines(engines: readonly EngineSnapshot[]): AggregateS
   // One value per running engine, masked to null for an engine not included in
   // the field's group — so every combination below skips it exactly as it
   // skips an engine without a sample, and never reads its value as a zero.
-  const get = <K extends keyof EngineMetrics>(key: K): Array<EngineMetrics[K] | null> =>
+  const get = <K extends EngineMetric>(key: K): Array<EngineMetrics[K] | null> =>
     running.map((e) => (includedIn(e, metricGroupOf(key)) ? (e.metrics?.[key] ?? null) : null))
 
   // A percentiles object is masked by quantile, each by its own group (ADR-0004):
@@ -373,7 +383,7 @@ export function aggregateEngines(engines: readonly EngineSnapshot[]): AggregateS
   const tokens = get('total_generation_tokens')
   // Every key weighted here is a latency or queue time, so it is in one of the
   // two weighted group sets.
-  const weightsOf = (key: keyof EngineMetrics) =>
+  const weightsOf = (key: EngineMetric) =>
     TOKEN_WEIGHTED_GROUPS.has(metricGroupOf(key)) ? tokens : requests
   const weightedBy = (key: NumericEngineMetric) => {
     const weights = weightsOf(key)
@@ -484,6 +494,8 @@ export function aggregateEngines(engines: readonly EngineSnapshot[]): AggregateS
     itl_goodput_pct: weightedBy('itl_goodput_pct'),
     e2e_goodput_pct: weightedBy('e2e_goodput_pct'),
     tpot_goodput_pct: weightedBy('tpot_goodput_pct'),
+
+    warming_up: running.some((e) => reportsMetrics(e) && e.metrics?.warming_up === true),
   }
 }
 
@@ -548,6 +560,7 @@ export function asEngineMetrics(aggregate: AggregateSnapshot): EngineMetrics | n
     experts_on_gpu: aggregate.experts_on_gpu,
     expert_gpu_cache_mib: aggregate.expert_gpu_cache_mib,
     expert_host_ram_mib: aggregate.expert_host_ram_mib,
+    warming_up: aggregate.warming_up,
   }
 }
 

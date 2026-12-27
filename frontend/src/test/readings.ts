@@ -13,6 +13,8 @@ export function makeReading(over: Partial<SeriesReading> = {}): SeriesReading {
     limits: null,
     targets: [],
     detail: null,
+    awaited: false,
+    quiet: false,
     headline: false,
     part: false,
     slot: 0,

@@ -42,6 +42,7 @@ function engineMetrics(): EngineMetrics {
     queued_requests: 1,
     kv_cache_percent: 42,
     kv_cache_is_estimated: false,
+    warming_up: false,
     total_requests: 900,
     e2e_latency_ms: 4200,
     prompt_tokens_per_sec: 3000,

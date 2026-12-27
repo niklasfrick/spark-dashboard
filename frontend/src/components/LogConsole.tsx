@@ -1,11 +1,17 @@
 import { ArrowDown, Pause, Play, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { LogStream } from '@/lib/logStreamStore'
+import { LINE_LIMIT, type LogStream } from '@/lib/logStreamStore'
 import { cn } from '@/lib/utils'
+import { textWidth } from './charts/labels'
 import { usePanelSize } from './grid/panelFrame'
-import { panelDensity } from './grid/panels/mode'
+import { isShort, panelDensity } from './grid/panels/mode'
 import { PanelNotice } from './grid/panels/PanelNotice'
 import { Button, TextInput } from './ui/controls'
+
+/** From this panel width what a filter brings up stands on its line, and from
+ *  this one it includes how many lines match. */
+const ONE_LINE_PX = 410
+const COUNT_FROM_PX = 240
 
 /**
  * The log console itself: the filter, holding the view still, and following the
@@ -28,7 +34,9 @@ export function LogConsole({ stream }: { stream: LogStream }) {
   const [excluding, setExcluding] = useState(false)
   const filterRef = useRef<HTMLInputElement>(null)
   const linesRef = useRef<HTMLDivElement>(null)
-  const small = panelDensity(usePanelSize()) === 'small'
+  const size = usePanelSize()
+  const small = panelDensity(size) === 'small'
+  const narrow = size.width > 0 && size.width < ONE_LINE_PX
 
   // It must jump rather than scroll smoothly. Animated, every appended line
   // moves toward the bottom, and the scroll events on the way read as "not at
@@ -46,6 +54,9 @@ export function LogConsole({ stream }: { stream: LogStream }) {
     return wanted ? lines.filter((line) => line.toLowerCase().includes(wanted) !== excluding) : lines
   }, [lines, filter, excluding])
 
+  // Two lines of controls in a short panel leave the log little.
+  const tight = small || (narrow && filter !== '' && isShort(size.height))
+
   if (lines.length === 0) return <EmptyStream status={status} />
 
   return (
@@ -56,10 +67,10 @@ export function LogConsole({ stream }: { stream: LogStream }) {
           filterRef.current?.focus()
         }
       }}
-      className="flex h-full min-h-0 min-w-0 flex-col gap-2"
+      className={cn('flex h-full min-h-0 min-w-0 flex-col', tight ? 'gap-1' : 'gap-2')}
     >
       {!small && (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="relative min-w-0 flex-1">
             <Search aria-hidden className="pointer-events-none absolute inset-y-0 left-2 my-auto" />
             <TextInput
@@ -68,19 +79,25 @@ export function LogConsole({ stream }: { stream: LogStream }) {
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
               aria-label="Filter lines"
-              placeholder={excluding ? 'Hide lines' : 'Filter lines'}
+              placeholder={`${excluding ? 'Hide' : 'Filter'}${size.width > 0 && size.width < COUNT_FROM_PX ? '' : ' lines'}`}
               className="pl-7"
             />
           </span>
           {filter && (
-            <>
+            <div className={cn('flex items-center gap-2', narrow && 'order-last basis-full')}>
               <Button aria-pressed={excluding} onClick={() => setExcluding(!excluding)}>
                 {excluding ? 'Show matches' : 'Hide matches'}
               </Button>
-              <span className="text-xs whitespace-nowrap text-ink-2 tabular-nums">
-                {shown.length} of {lines.length}
-              </span>
-            </>
+              {(size.width === 0 || size.width >= COUNT_FROM_PX) && (
+                <span
+                  className="text-right text-xs whitespace-nowrap text-ink-2 tabular-nums"
+                  // Of the longest from the start, or the filter shrinks as lines come in.
+                  style={{ minWidth: Math.ceil(textWidth(`${LINE_LIMIT} of ${LINE_LIMIT}`)) }}
+                >
+                  {shown.length} of {lines.length}
+                </span>
+              )}
+            </div>
           )}
           {!following && !paused && (
             <Button
@@ -113,29 +130,39 @@ export function LogConsole({ stream }: { stream: LogStream }) {
 
       {(status === 'reconnecting' || paused) && (
         <p role="status" className="shrink-0 text-xs text-ink-2">
-          {status === 'reconnecting' ? 'The log stream was lost. Reconnecting.' : 'Paused.'}
+          {status !== 'reconnecting'
+            ? 'Paused.'
+            : small
+              ? 'Reconnecting.'
+              : 'The log stream was lost. Reconnecting.'}
         </p>
       )}
 
-      <div
-        ref={linesRef}
-        role="group"
-        aria-label="Log lines"
-        tabIndex={0}
-        onScroll={({ currentTarget: at }) =>
-          setFollowing(at.scrollHeight - at.scrollTop - at.clientHeight < 50)
-        }
-        className="min-h-0 flex-1 overflow-y-auto rounded-sm bg-plot px-2 py-1.5 text-xs focus-visible:-outline-offset-2"
-      >
-        {shown.length === 0 && <p className="text-ink-2">No line has “{filter}” in it.</p>}
-        {shown.map((line, index) => (
-          <div
-            key={index}
-            className={cn('break-words whitespace-pre-wrap', /error|traceback/i.test(line) && 'font-bold')}
-          >
-            {line}
-          </div>
-        ))}
+      <div className={cn('min-h-0 flex-1 rounded-sm bg-plot px-2', tight ? 'py-[3px]' : 'py-1.5')}>
+        <div
+          ref={linesRef}
+          role="group"
+          aria-label="Log lines"
+          tabIndex={0}
+          onScroll={({ currentTarget: at }) =>
+            setFollowing(at.scrollHeight - at.scrollTop - at.clientHeight < 50)
+          }
+          className="overflow-y-auto text-xs"
+          // A line is 16 px high, and none is cut in half.
+          style={{ maxHeight: 'round(down, 100%, 16px)' }}
+        >
+          {shown.length === 0 && (
+            <p className="wrap-anywhere text-ink-2">No line has “{filter}” in it.</p>
+          )}
+          {shown.map((line, index) => (
+            <div
+              key={index}
+              className={cn('break-words whitespace-pre-wrap', /error|traceback/i.test(line) && 'font-bold')}
+            >
+              {line}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   )

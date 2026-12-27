@@ -1,8 +1,10 @@
+import { textWidth } from '@/components/charts/labels'
 import { scalesItsUnit } from '@/components/charts/scale'
 import type { ElementSize } from '@/hooks/useElementSize'
 import type { Excursion, LimitState } from '@/lib/dashboard/limits'
+import type { Unit } from '@/lib/dashboard/descriptions'
 import type { SeriesReading } from '@/lib/dashboard/readings'
-import { NOT_REPORTED, formatReading } from '@/lib/format'
+import { NOT_REPORTED, NO_READING, formatReading, noReading } from '@/lib/format'
 import type { TimeWindow } from '@/types/events'
 
 /** What every form of current values draws from. */
@@ -29,47 +31,101 @@ export function levelOf(outside: readonly Excursion[], { id }: SeriesReading): L
 export function readingText({
   now,
   unit,
-}: Pick<SeriesReading, 'now' | 'unit'>): { value: string; unit: string } {
-  if (now.state === 'value') return formatReading(now.value, unit)
-  return { value: now.state === 'pending' ? '--' : NOT_REPORTED, unit: '' }
+  max,
+}: Pick<SeriesReading, 'now' | 'unit' | 'max'>): { value: string; unit: string } {
+  if (now.state === 'value') return formatReading(now.value, unit, max)
+  return { value: now.state === 'pending' ? noReading(now.served) : NOT_REPORTED, unit: '' }
 }
 
-/** Another number of a reading's series, such as its peak: with no unit where
- *  that is the one its value shows, and with its own where it scaled apart. A
- *  peak of 4.20 s beside 210 ms would otherwise read as 4.20 ms. */
+/** Whether two values of a series can be written in different units. */
+export const changesUnit = ({ unit, max }: Pick<SeriesReading, 'unit' | 'max'>) =>
+  scalesItsUnit(unit) && max === null
+
+/** Another number of a reading's series, such as its peak: with no unit, which
+ *  its value shows, unless that can be another. A peak of 4.20 s beside 210 ms
+ *  would otherwise read as 4.20 ms. */
 export function inUnitOf(reading: SeriesReading, value: number): { value: string; unit: string } {
-  const text = formatReading(value, reading.unit)
-  return text.unit === readingText(reading).unit ? { ...text, unit: '' } : text
+  const text = formatReading(value, reading.unit, reading.max)
+  return changesUnit(reading) ? text : { ...text, unit: '' }
 }
 
 /** By day amber is the weaker ground of the two, so it gets an ink edge. */
 export const WARN_EDGE =
   'shadow-[inset_0_0_0_1.5px_var(--on-warn)] [[data-theme=night]_&]:shadow-none'
 
-/** Width of one digit, against its size: B612's figures are all as wide. */
-const DIGIT = 0.64
+/** The longest number and the longest unit `formatReading` writes for what a
+ *  machine or an engine reads. */
+const LONGEST: Record<Unit, [value: string, unit: string]> = {
+  percent: ['100', '%'],
+  'percent-tenths': ['99.9', '%'],
+  celsius: ['100', '°C'],
+  watts: ['999', 'W'],
+  mhz: ['9,999', 'MHz'],
+  bytes: ['999.9', 'MB'],
+  'bytes-per-sec': ['999.9', 'MB/s'],
+  mib: ['999.9', 'GB'],
+  'tokens-per-sec': ['999,999', 'tok/s'],
+  tokens: ['999.9M', 'tok'],
+  ms: ['59.99', 'min'],
+  count: ['9,999', ''],
+  'per-step': ['999.9', '/step'],
+  'tokens-per-draft': ['99.99', '/draft'],
+}
+/** A count since the engine started, rather than of what it holds now. */
+const LONGEST_TOTAL = '9,999,999'
 
-/** The digits a value may grow to, so that going from 99 to 100 moves nothing:
- *  the full scale's, or for a value without one, those of what it is now and
- *  four digits and a point, or "12,345" where that is a usual rate. */
-export function reservedDigits({ max, unit, now }: SeriesReading): number {
-  const digits = (value: number) => formatReading(value, unit).value.length
-  const current = now.state === 'value' ? digits(now.value) : 0
+/**
+ * What a series says at its longest. All room for a value is reserved by this,
+ * and none by the value itself: a panel laid out for the 900 KB/s it reads
+ * would be drawn anew at 1.2 MB/s.
+ */
+export function longestText({
+  unit,
+  max,
+  charted,
+}: Pick<SeriesReading, 'unit' | 'max' | 'charted'>): { value: string; unit: string } {
+  const [value, symbol] = LONGEST[unit]
+  if (max === null) return { value: unit === 'count' && !charted ? LONGEST_TOTAL : value, unit: symbol }
+  // A power draw is read against the highest one seen, where there is no limit.
+  if (unit === 'watts') return { value: max < 1000 ? value : LONGEST.mhz[0], unit: symbol }
   // 99.9 is a digit longer than 100.
-  const longest =
-    max !== null ? Math.max(digits(max), digits(max * 0.99)) : unit === 'tokens-per-sec' ? 6 : 5
-  return Math.max(current, longest)
+  const [full, under] = [max, max * 0.99].map((end) => formatReading(end, unit, max))
+  return under.value.length > full.value.length ? under : full
 }
 
-/** The width in px a value of this size needs at its longest. A unit share of
- *  0 is a value written without its unit. */
+/** A detail with every number as long as the longest in it: "24.0 GB / 48.0 GB"
+ *  keeps the room it needs when the first of them is 9.8. */
+export function longestDetail(detail: string): string {
+  const numbers = detail.match(/[\d.,]+/g) ?? []
+  const longest = numbers.reduce((most, one) => (one.length > most.length ? one : most), '')
+  return detail.replace(/[\d.,]+/g, longest)
+}
+
+/** The width in px of the words in place of a value, for a series that can have
+ *  any. They have one size. */
+export function wordsWidth({ now, awaited }: SeriesReading): number {
+  if (now.state === 'not-reported') return Math.ceil(textWidth(NOT_REPORTED))
+  return awaited ? Math.ceil(textWidth(NO_READING)) : 0
+}
+
+/** The width in px a value of this size takes at its longest, or the words in
+ *  its place. A unit share of 0 is a value written without its unit. */
 export function reservedWidth(reading: SeriesReading, size: number, unitShare = 0.36): number {
-  const unit = unitShare > 0 ? readingText(reading).unit : ''
-  const unitPx = Math.max(12, size * unitShare)
-  return Math.ceil(
-    reservedDigits(reading) * DIGIT * size + (unit ? 5 + unit.length * DIGIT * unitPx : 0),
+  const words = wordsWidth(reading)
+  if (reading.now.state === 'not-reported') return words
+  const { value, unit } = longestText(reading)
+  const unitPx = Math.max(12, Math.round(size * unitShare))
+  return Math.max(
+    words,
+    Math.ceil(
+      textWidth(value, true, size) +
+        (unit && unitShare > 0 ? UNIT_GAP_PX + textWidth(unit, false, unitPx) : 0),
+    ),
   )
 }
+
+/** From a number to its unit. */
+export const UNIT_GAP_PX = 5
 
 /** No figure that has the body to itself is smaller, where the box holds it. */
 export const FIGURE_MIN_PX = 28
@@ -81,17 +137,15 @@ export function figureThatFits(
   { width, height }: ElementSize,
   unitShare: number,
 ): number {
-  const digits = reservedDigits(reading) * DIGIT
-  const unit = readingText(reading).unit.length * DIGIT * unitShare
-  return Math.max(12, Math.floor(Math.min(height, (width - 20) / (digits + unit)) / 4) * 4)
+  let size = Math.max(12, Math.floor(height / 4) * 4)
+  while (size > 12 && reservedWidth(reading, size, unitShare) > width - 20) size -= 4
+  return size
 }
 
-/** A number on a scale: "240", "102.4", "0". It has a unit only where the value
- *  is written in another. */
-export function scaleNumber(value: number, reading: SeriesReading): string {
-  if (value === 0) return '0'
-  const { value: number, unit } = inUnitOf(reading, value)
-  return `${number.replace(/\.0$/, '')} ${scalesItsUnit(reading.unit) ? unit : ''}`.trimEnd()
+/** A number on a full scale, whose unit is that of the value beside it: "240",
+ *  "102.4", "0". */
+export function scaleNumber(value: number, { unit, max }: SeriesReading): string {
+  return value === 0 ? '0' : formatReading(value, unit, max).value.replace(/\.0$/, '')
 }
 
 /** How far along its scale a value is, from 0 to 1. */

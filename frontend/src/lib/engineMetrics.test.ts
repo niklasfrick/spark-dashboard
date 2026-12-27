@@ -7,6 +7,7 @@ import {
   metricGroupOf,
   reportedMetricGroups,
   reportsMetrics,
+  type EngineMetric,
   type EngineReadable,
 } from './engineMetrics'
 import { METRIC_GROUPS, type EngineMetrics } from '@/types/metrics'
@@ -21,6 +22,7 @@ function metrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
     queued_requests: 1,
     kv_cache_percent: 42,
     kv_cache_is_estimated: false,
+    warming_up: false,
     total_requests: 900,
     e2e_latency_ms: 4200,
     prompt_tokens_per_sec: 3000,
@@ -192,7 +194,7 @@ describe('METRIC_GROUPS', () => {
 
 describe('METRIC_FIELD_GROUP', () => {
   it('places every engine metric in one of the metric groups', () => {
-    const keys = Object.keys(metrics()) as Array<keyof EngineMetrics>
+    const keys = Object.keys(metrics()).filter((key) => key !== 'warming_up') as EngineMetric[]
 
     for (const key of keys) {
       expect(METRIC_GROUPS, key).toContain(METRIC_FIELD_GROUP[key])

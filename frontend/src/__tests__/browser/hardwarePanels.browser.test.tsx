@@ -59,7 +59,7 @@ const TYPES: Partial<Record<DashboardPanel['type'], string>> = {
   'gpu-utilization': '76',
   'gpu-temperature': '88',
   'gpu-power': '220',
-  'gpu-clock': '2100',
+  'gpu-clock': '2,100',
   'gpu-memory': '50',
   'gpu-fan': '30',
   'gpu-pcie': '4.0',

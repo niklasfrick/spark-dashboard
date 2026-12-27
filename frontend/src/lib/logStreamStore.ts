@@ -21,7 +21,7 @@
  */
 
 /** How many lines a stream keeps. Beyond this the oldest are dropped. */
-const LINE_LIMIT = 1000
+export const LINE_LIMIT = 1000
 
 /** How long to wait before retrying a live connection that dropped. */
 const RECONNECT_DELAY_MS = 2000

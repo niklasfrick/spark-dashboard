@@ -5,8 +5,12 @@ import { GridPanel } from '@/components/grid/GridPanel'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { useMetricsStore } from '@/hooks/useMetricsStore'
 import { FOLLOW } from '@/lib/dashboard/bindings'
+import { PANEL_DESCRIPTIONS } from '@/lib/dashboard/descriptions'
+import { offeredForms } from '@/lib/dashboard/forms'
 import { DEFAULT_TIME_WINDOW, type DashboardPanel } from '@/lib/dashboard/schema'
+import type { MetricsHistoryStore } from '@/lib/metricsHistoryStore'
 import type { EngineMetrics, EngineSnapshot, MetricsSnapshot } from '@/types/metrics'
+import { INFERNIX_GROUPS } from '@/test/engineGroups'
 import '@/index.css'
 
 // An engine panel in its own box (#81): which form it draws, how large its
@@ -112,11 +116,31 @@ function snapshot(ts: number): MetricsSnapshot {
   }
 }
 
-function Ingest() {
-  const store = useMetricsStore()
+/** A host of one engine that was started again: its averages are there, its live
+ *  rates and hit rate are not, and it reports no ITL and no batch size. */
+function restarted(ts: number): MetricsSnapshot {
+  const one = engine('http://127.0.0.1:8000', 'Qwen/Qwen3-32B')
+  Object.assign(one, { metric_groups: INFERNIX_GROUPS })
+  Object.assign(one.metrics!, {
+    tokens_per_sec: null,
+    prompt_tokens_per_sec: null,
+    prefix_cache_hit_rate: null,
+    inter_token_latency_ms: null,
+    avg_batch_size: null,
+    itl_goodput_pct: null,
+  })
+  return { ...snapshot(ts), engines: [one] }
+}
+
+/** What the panel on show reads. */
+let store: MetricsHistoryStore
+
+function Ingest({ host }: { host: typeof snapshot }) {
+  const own = useMetricsStore()
   useEffect(() => {
-    for (let ts = 1000; ts <= 60_000; ts += 1000) store.ingest(snapshot(ts))
-  }, [store])
+    store = own
+    for (let ts = 1000; ts <= 60_000; ts += 1000) own.ingest(host(ts))
+  }, [own, host])
   return null
 }
 
@@ -125,6 +149,7 @@ async function show(
   width: number,
   height: number,
   extra: Partial<DashboardPanel> = {},
+  host = snapshot,
 ) {
   const panel: DashboardPanel = {
     id: 'panel',
@@ -136,7 +161,7 @@ async function show(
   }
   const view = render(
     <MetricsStoreProvider>
-      <Ingest />
+      <Ingest host={host} />
       <div style={{ width, height }}>
         <GridPanel panel={panel} />
       </div>
@@ -254,6 +279,64 @@ describe('an engine panel in the product stylesheet', () => {
     }
   }, 60_000)
 
+  it('cuts no name and no word for a missing value from two by two cells up', async () => {
+    const some = TYPES.filter((type) => type !== 'engine-experts')
+    for (const type of some) {
+      for (const form of offeredForms(type)) {
+        // Two columns by two and by three rows, at 1280 x 800 and at 1920 x 1080.
+        for (const [width, height] of [
+          [206, 180],
+          [206, 273],
+          [312, 250],
+          [312, 378],
+        ]) {
+          const { container, unmount } = await show(type, width, height, { form }, restarted)
+          const labels = PANEL_DESCRIPTIONS[type].series.map(({ label }) => label)
+          const named = [...container.querySelectorAll<HTMLElement>('section *')].filter(
+            ({ childElementCount, textContent }) =>
+              childElementCount === 0 &&
+              (labels.includes(textContent!) || /^No(t reported| reading yet)$/i.test(textContent!)),
+          )
+          const where = `of ${type} as ${form} at ${width} x ${height}`
+          expect(named.length, `names ${where}`).toBeGreaterThan(0)
+          for (const word of named) {
+            const text = document.createRange()
+            text.selectNodeContents(word)
+            const { left, right } = text.getBoundingClientRect()
+            for (let at: Element | null = word; at && at !== container; at = at.parentElement) {
+              if (getComputedStyle(at).overflowX === 'visible' || at.closest('svg')) continue
+              const box = at.getBoundingClientRect()
+              const what = `${word.textContent} ${where}`
+              expect(box.width, what).toBeGreaterThan(1)
+              expect(right, what).toBeLessThanOrEqual(box.right + 1)
+              expect(left, what).toBeGreaterThanOrEqual(box.left - 1)
+            }
+          }
+          unmount()
+        }
+      }
+    }
+  }, 60_000)
+
+  it('has six-digit rates beside their names two columns wide', async () => {
+    const fast = (ts: number): MetricsSnapshot => {
+      const host = restarted(ts)
+      Object.assign(host.engines[0].metrics!, {
+        prompt_tokens_per_sec: 0,
+        avg_prompt_tokens_per_sec: 27_883,
+        per_request_prompt_tps: 145_381,
+      })
+      return host
+    }
+    const { container } = await show('engine-prefill-throughput', 206, 273, { form: 'table' }, fast)
+    const row = [...container.querySelectorAll('tbody tr')].find((tr) =>
+      tr.textContent!.includes('145,381'),
+    )!
+    const [name, value] = [row.querySelector('th')!, row.querySelector('b')!]
+    expect(value.getBoundingClientRect().left).toBeGreaterThan(name.getBoundingClientRect().left + 60)
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth + 1)
+  })
+
   it('drops a unit before a digit in the narrowest panel', async () => {
     const { container } = await show('engine-requests', 61, 272)
     for (const value of container.querySelectorAll('tbody b')) {
@@ -307,6 +390,50 @@ describe('a list with more rows than its panel has room for', () => {
     const { edge, bottoms } = rowsAndEdge(list, 'dl > div')
     expect(bottoms.length).toBeGreaterThan(0)
     for (const bottom of bottoms) expect(bottom).toBeLessThanOrEqual(edge + 1)
+  })
+})
+
+describe('a list scrolled to its end', () => {
+  const REQUESTS = Array.from({ length: 30 }, (_, i) => ({
+    start_ms: 20_000 + i * 1000,
+    end_ms: 20_500 + i * 1000,
+    tokens_per_sec: 40 + i,
+    ttft_ms: 200,
+  }))
+  /** Eight engines, the first with thirty requests and all its facts. */
+  const busy = (ts: number): MetricsSnapshot => {
+    const engines = Array.from({ length: 8 }, (_, i) =>
+      engine(`http://127.0.0.1:${8000 + i}`, `Qwen/Qwen${i}-32B`),
+    )
+    Object.assign(engines[0].model!, {
+      parameter_size: '32B',
+      precision: 'BF16',
+      quantization: 'AWQ',
+      tensor_type: 'BF16',
+      model_type: 'qwen3',
+      pipeline_tag: 'text-generation',
+    })
+    engines[0].recent_requests = ts === 60_000 ? (REQUESTS as never) : []
+    return { ...snapshot(ts), engines }
+  }
+
+  it.each([
+    ['engines-overview', 472, 190],
+    ['inference-timeline', 472, 250],
+    ['engine-status', 206, 205],
+  ] as const)('stays there when a sample lands: %s', async (type, width, height) => {
+    const { container } = await show(type, width, height, {}, busy)
+    const list = container.querySelector<HTMLElement>('.overflow-y-auto')!
+    // One that ends at a whole row, or there is nothing to put back.
+    expect(list.style.maxHeight).not.toBe('')
+    list.scrollTop = list.scrollHeight
+    const end = list.scrollTop
+    expect(end).toBeGreaterThan(0)
+
+    for (const ts of [61_000, 62_000, 63_000]) {
+      act(() => store.ingest(busy(ts)))
+      expect(list.scrollTop).toBe(end)
+    }
   })
 })
 
