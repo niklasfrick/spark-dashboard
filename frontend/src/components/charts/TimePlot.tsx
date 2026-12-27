@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { ElementSize } from '@/hooks/useElementSize'
 import { useLiveMotion } from '@/hooks/useLiveMotion'
 import type { PlotBox } from './layout'
@@ -25,11 +25,14 @@ export function TimePlot({
   plot,
   readers,
   crisp = false,
+  style,
   children,
 }: PlotProps & {
   plot: PlotBox
   readers: readonly Reader[]
   crisp?: boolean
+  /** The colors of what is drawn: `paintStyle` or `heatStyle`. */
+  style?: CSSProperties
   children: ReactNode
 }) {
   const chart = useId()
@@ -50,6 +53,7 @@ export function TimePlot({
         height={size.height}
         fill="none"
         className="absolute inset-0 overflow-visible"
+        style={style}
       >
         {children}
         <ReadingMarks {...reading} />

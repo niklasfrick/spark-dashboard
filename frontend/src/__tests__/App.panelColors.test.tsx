@@ -158,9 +158,9 @@ describe('the color of a series in a panel’s settings', () => {
   it('says when it is hard to tell from its neighbor, or not drawn as picked', async () => {
     await edit(TWO_NETWORKS)
     await press('Configure First')
-    await press(/^Color of TX/)
-    await userEvent.type(hex(), '{Control>}a{/Control}' + PRESETS[DEFAULT_PRESET].day.slots[0])
-    expect(within(editor('TX')).getByRole('status')).toHaveTextContent('Hard to tell from RX in this panel.')
+    await press(/^Color of RX/)
+    await userEvent.type(hex(), '{Control>}a{/Control}' + PRESETS[DEFAULT_PRESET].day.slots[1])
+    expect(within(editor('RX')).getByRole('status')).toHaveTextContent('Hard to tell from TX in this panel.')
 
     await userEvent.type(hex(), '{Control>}a{/Control}#FFFFFF')
     expect(hex()).toHaveAccessibleDescription(/Darkened for Day/)

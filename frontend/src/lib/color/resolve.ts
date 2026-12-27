@@ -2,7 +2,7 @@
  *  the color of one series on the ground it stands on. */
 
 import { chosenColor, type ColorChoice, type ColoredPanel, type DashboardColors } from '@/lib/dashboard/colors'
-import { fitColor, fromLch, mix, onColor, tintGround, toLch, type Hex, type Theme } from './oklch'
+import { difference, fitColor, fromLch, mix, onColor, tintGround, toLch, type Hex, type Theme } from './oklch'
 import {
   ALARM,
   DEFAULT_PRESET,
@@ -22,6 +22,9 @@ export interface ResolvedTheme {
   tokens: Record<PresetToken | AlarmToken, Hex>
   /** The accent had to be darkened or lightened for the words on it. */
   accentAdjusted: boolean
+  /** The accent looks like an alarm color, so it is worn as an edge: only an alarm
+   *  is filled in one. */
+  accentAsEdge: boolean
   /** The eight as chosen. `paint` makes one readable. */
   slots: Record<Slot, Hex>
   tint: Tint
@@ -51,6 +54,8 @@ const TEXT_CONTRAST = 4.5
 /** What a part of a stack has of its color by day. It covers a lot of ground, and
  *  a solid one by day is the heaviest thing on the page. */
 const PART_SHARE = 0.62
+/** Closer than this and two colors are hard to tell apart. */
+export const NEAR = 15
 const NO_TINT: Tint = { plot: 0, band: 0 }
 /** All around the hues: over another series a line lies on that one's tint, and
  *  that may be of any color too. */
@@ -65,10 +70,12 @@ export function resolveTheme(colors: DashboardColors | undefined, name: Theme): 
   const tint = preset.tint?.[name] ?? NO_TINT
   const closest = name === 'day' ? 'plot' : 'band'
   const accent = fitColor(colors?.accent ?? select, [grounds['on-select']], name, TEXT_CONTRAST)
+  const alarm = ALARM[name]
   return {
     name,
-    tokens: { ...grounds, select: accent.color, ...ALARM[name] },
+    tokens: { ...grounds, select: accent.color, ...alarm },
     accentAdjusted: accent.adjusted,
+    accentAsEdge: [alarm.crit, alarm.warn].some((color) => difference(accent.color, color) < NEAR),
     slots: Object.fromEntries(
       SLOTS.map((slot) => [slot, colors?.slots?.[slot] ?? slots[slot - 1]]),
     ) as Record<Slot, Hex>,
@@ -128,17 +135,13 @@ export function paint(theme: ResolvedTheme, choice: ColorChoice): Paint {
       : color
   return {
     color,
-    on: onFill(theme, color),
+    on: onColor(color),
     adjusted,
     plot,
     band,
     part,
-    onPart: name === 'day' ? tokens.ink : tokens.page,
+    onPart: name === 'day' ? tokens.ink : onColor(color),
   }
-}
-
-function onFill({ name, tokens }: ResolvedTheme, fill: Hex): Hex {
-  return onColor(fill, name === 'day' ? tokens.ink : tokens.page)
 }
 
 /** The color of a series in a panel, by the three levels. */
@@ -154,15 +157,22 @@ export function seriesColor(
 /** Five steps of one color, for a heatmap and cells. More is darker by day and
  *  lighter by night. */
 export function heatRamp(theme: ResolvedTheme, color: Hex): readonly { color: Hex; on: Hex }[] {
-  const { name, tokens } = theme
+  const { name, tokens, tint } = theme
   const { chroma, hue } = toLch(color)
+  // From the tinted ground: a bare one takes the color out of the first steps.
   const [least, most] =
     name === 'day'
-      ? [mix(tokens.band, color, 0.1), fromLch({ lightness: 0.32, chroma: chroma * 0.8, hue })]
-      : [mix(tokens.plot, color, 0.16), fromLch({ lightness: 0.86, chroma: chroma * 0.75, hue })]
+      ? [
+          mix(tintGround(tokens.band, color, tint.band, name), color, 0.2),
+          fromLch({ lightness: 0.32, chroma: chroma * 0.8, hue }),
+        ]
+      : [
+          mix(tintGround(tokens.plot, color, tint.plot, name), color, 0.28),
+          fromLch({ lightness: 0.86, chroma: chroma * 0.75, hue }),
+        ]
   return [0, 0.25, 0.5, 0.75, 1].map((share) => {
     const step = mix(least, most, share)
-    return { color: step, on: onFill(theme, step) }
+    return { color: step, on: onColor(step) }
   })
 }
 

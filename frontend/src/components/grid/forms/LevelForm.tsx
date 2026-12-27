@@ -1,3 +1,5 @@
+import { usePaint } from '@/hooks/usePaint'
+import { paintStyle } from '@/lib/color/resolve'
 import { textWidth } from '@/components/charts/labels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { LEVELS_GUTTER_PX, LEVEL_GAP_PX, NARROW_PX, levelsLayout, panelDensity } from '../panels/mode'
@@ -14,7 +16,7 @@ import {
   type Level,
   type ValueFormProps,
 } from './figure'
-import { INK_EDGE, Pointer } from './marks'
+import { Pointer } from './marks'
 
 const GAP_PX = 8
 /** How far the plate of a state reaches past its digits, above and below. */
@@ -146,6 +148,7 @@ function Scale({
   bare?: boolean
 }) {
   const { now } = reading
+  const painted = usePaint()(reading.color)
   const numbers = !bare && height >= NUMBERS_FROM_PX
   const thick = Math.max(10, Math.min(bare ? 20 : 72, height - (numbers ? 32 : 12)))
   const fill = Math.round(thick * 0.44)
@@ -160,6 +163,7 @@ function Scale({
       role="img"
       aria-label={scaleLabel(reading)}
       className="shrink-0 overflow-visible"
+      style={paintStyle(painted)}
     >
       <rect y={ABOVE_PX} width={width} height={thick} className="fill-plot" />
       {band && (
@@ -179,10 +183,10 @@ function Scale({
           strokeWidth={1.25}
           className={
             level === 'warning'
-              ? `fill-warn ${INK_EDGE}`
+              ? 'fill-warn stroke-ink'
               : level === 'critical'
-                ? 'fill-crit'
-                : 'fill-mark'
+                ? 'fill-crit stroke-ink'
+                : 'fill-(--c)'
           }
         />
       )}

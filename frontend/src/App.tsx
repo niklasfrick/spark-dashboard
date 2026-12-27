@@ -46,6 +46,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   // from one page to the next, and out of an edit session.
   const [coloring, setColoring] = useState(false)
   const colorsButton = useRef<HTMLButtonElement>(null)
+  const colorsDialog = useRef<{ leave: () => void }>(null)
   const closeColors = useCallback(() => {
     setColoring(false)
     colorsButton.current?.focus()
@@ -139,7 +140,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
                   <ColorsButton
                     ref={colorsButton}
                     open={coloring}
-                    onClick={() => (coloring ? closeColors() : setColoring(true))}
+                    onClick={() => (coloring ? colorsDialog.current?.leave() : setColoring(true))}
                   />
                   <PageConfig
                     page={page}
@@ -160,6 +161,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
 
       {coloring && (
         <ColorsDialog
+          ref={colorsDialog}
           trigger={colorsButton}
           paused={editing}
           readOnly={readOnly}

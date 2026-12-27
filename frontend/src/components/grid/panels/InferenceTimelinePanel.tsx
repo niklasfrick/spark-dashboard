@@ -1,5 +1,9 @@
+import { useColors } from '@/hooks/useColors'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import type { ElementSize } from '@/hooks/useElementSize'
+import { usePaint } from '@/hooks/usePaint'
+import { paintStyle } from '@/lib/color/resolve'
+import { chosenColor } from '@/lib/dashboard/colors'
 import { formatAge, formatReading } from '@/lib/format'
 import {
   newestFirst,
@@ -45,6 +49,9 @@ export function InferenceTimelinePanel({ panel }: PanelContentProps) {
   const snapshot = useLatestSnapshot()
   const size = usePanelSize()
   const small = panelDensity(size) === 'small'
+  const { colors } = useColors()
+  // A bar is a request being answered, and has the color of those.
+  const painted = usePaint()(chosenColor(colors, { type: 'engine-requests' }, 'active'))
   // The aggregate renders here too: requests compose by interleaving, so the
   // combined timeline is every engine's requests on one axis, and the header
   // says so, exactly as it does on the metric panels.
@@ -99,7 +106,7 @@ export function InferenceTimelinePanel({ panel }: PanelContentProps) {
   ]
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5">
+    <div className="flex h-full min-h-0 flex-col gap-2.5" style={paintStyle(painted)}>
       {/* Medians, because one cold start drags a mean far enough to misreport
           the engine, and the bars below already show it. */}
       {!small && (
@@ -149,7 +156,7 @@ function Bar({ request, axis }: { request: InferenceRequestData; axis: TimelineA
   return (
     <span className="relative block h-2 bg-plot">
       <span
-        className="absolute inset-y-0 min-w-0.5 bg-mark"
+        className="absolute inset-y-0 min-w-0.5 bg-(--c)"
         style={{ left: `${leftPercent}%`, width: `${widthPercent}%` }}
       />
     </span>

@@ -59,7 +59,7 @@ export function EngineRotationControl({ rotation }: { rotation: EngineRotation }
           key={stepKey}
           data-testid="engine-rotation-countdown"
           aria-hidden
-          className="engine-rotation-bar pointer-events-none absolute inset-x-px bottom-px h-0.5 bg-mark"
+          className="engine-rotation-bar pointer-events-none absolute inset-x-px bottom-px h-0.5 bg-select"
           style={{ '--rotation-duration': `${setting}ms` } as CSSProperties}
         />
       )}

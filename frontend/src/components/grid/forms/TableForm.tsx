@@ -1,12 +1,15 @@
 import { textWidth } from '@/components/charts/labels'
+import { usePaint } from '@/hooks/usePaint'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { cn } from '@/lib/utils'
 import type { TimeWindow } from '@/types/events'
-import { PLATE_PX as VALUE_PLATE_PX, panelDensity } from '../panels/mode'
+import { PLATE_PX as VALUE_PLATE_PX, SERIES_KEY_GAP_PX, SERIES_KEY_PX, panelDensity } from '../panels/mode'
+import { SeriesKey } from '../PanelHeader'
 import { Value } from './Value'
 import {
   UNIT_GAP_PX,
   changesUnit,
+  hasKeys,
   inUnitOf,
   levelOf,
   longestDetail,
@@ -132,6 +135,15 @@ export function TableForm(props: ValueFormProps) {
     ruled &&
     (detailed ? details : names) + 2 * (size.gap + stats) <= spare &&
     readings.some(({ history }) => history !== null)
+  // The marks take what the words leave.
+  const keyed =
+    !stacked &&
+    hasKeys(readings) &&
+    (detailed ? details : names) +
+      SERIES_KEY_PX +
+      SERIES_KEY_GAP_PX +
+      (kept ? 2 * (size.gap + stats) : 0) <=
+      spare
   // Whole rows: one cut through the middle reads as a fault.
   const above = ruled ? size.head : PLATE_PX
   const leadOf = ({ limits }: SeriesReading) => (stacked && limits ? PLATE_LEAD_PX : 0)
@@ -200,6 +212,7 @@ export function TableForm(props: ValueFormProps) {
               unitless={unitless(reading)}
               detailed={detailed}
               kept={kept}
+              keyed={keyed}
             />
           ))}
         </tbody>
@@ -221,6 +234,7 @@ function Row({
   unitless,
   detailed,
   kept,
+  keyed,
 }: {
   reading: SeriesReading
   window: TimeWindow
@@ -237,10 +251,22 @@ function Row({
   unitless: boolean
   detailed: boolean
   kept: boolean
+  /** The mark of the series stands before its name. */
+  keyed: boolean
 }) {
+  const paintOf = usePaint()
   const { label, detail, quiet } = reading
   const stacked = size.name === 'stacked'
-  if (quiet) return <tr aria-hidden style={{ height }} />
+  if (quiet) {
+    // With the room of its rule, or the row above would move by half of that.
+    return (
+      <tr
+        aria-hidden
+        className={size.head > 0 ? 'border-t border-transparent' : undefined}
+        style={{ height }}
+      />
+    )
+  }
   return (
     <tr
       className={cn(
@@ -264,6 +290,9 @@ function Row({
               : 'w-full max-w-0 truncate',
         )}
       >
+        {keyed && (
+          <SeriesKey color={paintOf(reading.color).color} kind="part" className="mr-1.5 inline-block" />
+        )}
         <span>{label}</span>
         {detail && detailed && <span className="text-xs text-ink-2"> {detail}</span>}
       </th>

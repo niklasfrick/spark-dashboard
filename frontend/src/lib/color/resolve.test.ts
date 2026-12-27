@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ColorChoice, DashboardColors } from '@/lib/dashboard/colors'
 import { contrast, toLch, type Hex } from './oklch'
-import { DEFAULT_PRESET, PRESET_IDS, SLOTS } from './presets'
+import { DEFAULT_PRESET, PRESET_IDS, PRESETS, SLOTS } from './presets'
 import { heatRamp, heatStyle, paint, paintStyle, resolveTheme, seriesColor } from './resolve'
 
 const THEMES = ['day', 'night'] as const
@@ -159,6 +159,19 @@ describe('a theme', () => {
 })
 
 describe('a heatmap', () => {
+  it.each(PRESET_IDS.filter((id) => PRESETS[id].tint))(
+    'of %s has the color of its series from the first step on, which is all an idle host shows',
+    (preset) => {
+      for (const name of THEMES) {
+        const theme = resolveTheme({ preset }, name)
+        for (const slot of SLOTS) {
+          const [first] = heatRamp(theme, paint(theme, slot).color)
+          expect(toLch(first.color).chroma, `${slot} by ${name}`).toBeGreaterThan(0.03)
+        }
+      }
+    },
+  )
+
   it('has five steps, darker by day and lighter by night, each with words that read', () => {
     for (const name of THEMES) {
       const theme = resolveTheme(undefined, name)
@@ -168,7 +181,7 @@ describe('a heatmap', () => {
         const ordered = [...lightness].sort((a, b) => (name === 'day' ? b - a : a - b))
         expect(lightness).toEqual(ordered)
         expect(new Set(lightness).size).toBe(5)
-        for (const { color, on } of steps) expect(contrast(on, color)).toBeGreaterThanOrEqual(3)
+        for (const { color, on } of steps) expect(contrast(on, color)).toBeGreaterThanOrEqual(4.5)
       }
     }
   })

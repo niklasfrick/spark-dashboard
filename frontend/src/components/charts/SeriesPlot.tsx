@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { usePaint } from '@/hooks/usePaint'
+import { paintStyle } from '@/lib/color/resolve'
 import type { TrendForm } from '@/lib/dashboard/forms'
 import { beyondLimit } from '@/lib/dashboard/limits'
 import type { SeriesReading } from '@/lib/dashboard/readings'
@@ -9,7 +11,16 @@ import { clockTime } from './clock'
 import { NOTE_HEIGHT, placeNote, textWidth } from './labels'
 import type { PlotBox } from './layout'
 import { highest, honestLine, roundingStep, sliceLength, type Run } from './line'
-import { Excess, Ground, Line, OnTime, Pointer, ScaleNumbers, type Drawing } from './marks'
+import {
+  Excess,
+  Ground,
+  Line,
+  OnTime,
+  Pointer,
+  RunningExcess,
+  ScaleNumbers,
+  type Drawing,
+} from './marks'
 import { betweenPath, boxesPath } from './paths'
 import { useReadingLine } from './readingLine'
 import { writeValue } from './readout'
@@ -54,13 +65,14 @@ export function SeriesPlot({
   const { unit, limits } = reading
   const y = yOf(scale.top, plot.height)
   const { value, state, since } = useExcursion(reading, data)
+  const painted = usePaint()(reading.color)
 
   const runs =
     form === 'columns'
       ? []
       : honestLine(data, roundingStep(unit, data), sliceLength(across.pxPerMs))
   return (
-    <>
+    <g style={paintStyle(painted)}>
       <Ground plot={plot} y={y} scale={scale} limits={limits} half={numbers && !children} />
       {children}
       {form === 'columns' ? (
@@ -80,7 +92,7 @@ export function SeriesPlot({
           {form === 'area' && (
             <path
               d={betweenPath(runs, across, (v) => y(v.value), () => plot.height)}
-              className="fill-mark opacity-30"
+              className="fill-(--c) opacity-30"
             />
           )}
           <Line runs={runs} across={across} y={y}>
@@ -93,7 +105,7 @@ export function SeriesPlot({
       {note && runs.length > 0 && (
         <PeakNote reading={reading} data={data} runs={runs} plot={plot} y={y} domain={domain} solid={form === 'area'} />
       )}
-    </>
+    </g>
   )
 }
 
@@ -148,17 +160,16 @@ function Columns({
               (bin) => (limits ? Math.max(height(bin), y(limits.warning)) : height(bin)),
               () => plot.height,
             )}
-            className="fill-mark"
+            className="fill-(--c)"
           />
           {limits && (
             <>
               <path
                 d={excess(beyondWarning.filter((bin) => !running(bin)), limits.warning, SPLIT_PX)}
-                className="fill-mark opacity-75"
+                className="fill-(--c) opacity-75"
               />
-              <path
+              <RunningExcess
                 d={excess(beyondWarning.filter(running), limits.warning, SPLIT_PX)}
-                className="fill-warn"
               />
               <path
                 d={excess(beyond(limits.critical).filter(running), limits.critical)}
@@ -174,7 +185,7 @@ function Columns({
           data-open={open.start}
           y={Math.min(y(open.mean) + 0.75, plot.height - 1)}
           height={Math.max(0, plot.height - y(open.mean) - 0.75)}
-          className="stroke-mark"
+          className="stroke-(--c)"
           strokeWidth={1.5}
         />
       )}

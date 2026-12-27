@@ -264,7 +264,7 @@ function tabClass(active: boolean): string {
   return cn(
     'block h-8 rounded-sm px-3 leading-8 whitespace-nowrap transition-colors aria-disabled:cursor-not-allowed',
     active
-      ? 'bg-panel font-bold text-ink'
+      ? 'chosen font-bold'
       : 'text-ink-2 hovered:bg-hover hovered:text-ink pressed:bg-band',
   )
 }

@@ -82,6 +82,24 @@ describe('the Colors dialog', () => {
     expectReachable(dialog(), least)
   })
 
+  it.each([
+    [1280, 800, 32],
+    [320, 568, 44],
+  ])('asks in the place of its other buttons at %i × %i', async (width, height, least) => {
+    await openColors(width, height)
+    const accent = screen.getByRole('textbox', { name: 'Accent, hex' })
+    await userEvent.clear(accent)
+    await userEvent.type(accent, '#0A8F6C')
+    await userEvent.keyboard('{Escape}')
+    const question = screen.getByRole('group', { name: 'Confirm discard' })
+    expectReachable(question, least)
+    expect(question.getBoundingClientRect().right).toBeLessThanOrEqual(width)
+    expect(screen.queryByRole('button', { name: 'Save colors' })).toBeNull()
+
+    await click('Keep editing')
+    expect(screen.getByRole('button', { name: 'Save colors' })).toBeVisible()
+  })
+
   it('lets the last panel scroll clear of it on a phone', async () => {
     await openColors(390, 844)
     const panels = [...document.querySelectorAll('main section')]

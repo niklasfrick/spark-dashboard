@@ -201,7 +201,7 @@ describe('colors of one’s own', () => {
     await press(`Reset to ${PRESETS[OTHER].slotNames[0]}`)
     expect(inDialog(`Series color 1, ${PRESETS[OTHER].slotNames[0]}`)).toBeVisible()
 
-    await press('Reset all')
+    await press(`Reset to ${PRESETS[DEFAULT_PRESET].name}`)
     expectWorn()
     expect(tile(PRESETS[DEFAULT_PRESET].name)).toBeChecked()
   })
@@ -250,6 +250,45 @@ describe('colors of one’s own', () => {
 })
 
 describe('a draft that is not saved', () => {
+  const question = () => screen.queryByRole('group', { name: 'Confirm discard' })
+
+  it.each([
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+    ['the button it opened from', () => userEvent.click(colorsButton())],
+    ['Discard', () => press('Discard')],
+  ])('with own colors in it is dropped on %s only after a question', async (_, close) => {
+    const fetchMock = await openPage()
+    await userEvent.click(colorsButton())
+    await type(hex('Accent'), GREEN)
+    await close()
+    expect(question()).toHaveTextContent('Discard your colors?')
+    expect(inDialog('Keep editing')).toHaveFocus()
+    expectWorn({ preset: DEFAULT_PRESET, accent: GREEN })
+
+    await userEvent.keyboard('{Enter}')
+    expect(question()).toBeNull()
+    expect(hex('Accent')).toHaveValue(GREEN)
+
+    // Also once a preset is tried over them: they are still in "Custom".
+    await userEvent.click(tile(PRESETS[OTHER].name))
+    await close()
+    await press('Discard colors')
+    noDialog()
+    expectWorn()
+    expect(colorsButton()).toHaveFocus()
+    expect(configurationWrites(fetchMock)).toEqual([])
+  })
+
+  it('goes without a question where the own colors are the stored ones', async () => {
+    const own = { preset: DEFAULT_PRESET, accent: GREEN } as const
+    await openPage({ document: stored(own) })
+    await userEvent.click(colorsButton())
+    await userEvent.click(tile(PRESETS[OTHER].name))
+    await userEvent.keyboard('{Escape}')
+    noDialog()
+    expectWorn(own)
+  })
+
   it('outlives a press on the page, which closes the dialog only without one', async () => {
     await openPage()
     await userEvent.click(colorsButton())

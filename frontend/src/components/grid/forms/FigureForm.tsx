@@ -1,14 +1,24 @@
 import { textWidth } from '@/components/charts/labels'
 import { useConnectionLost } from '@/hooks/useConnectionLost'
+import { usePaint } from '@/hooks/usePaint'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { cn } from '@/lib/utils'
 import type { TimeWindow } from '@/types/events'
-import { FIGURES_MIN_PX, FIGURE_CELL_GAP_PX, figureGrid, panelDensity } from '../panels/mode'
+import {
+  FIGURES_MIN_PX,
+  FIGURE_CELL_GAP_PX,
+  SERIES_KEY_GAP_PX,
+  SERIES_KEY_PX,
+  figureGrid,
+  panelDensity,
+} from '../panels/mode'
+import { SeriesKey } from '../PanelHeader'
 import { Value } from './Value'
 import {
   FIGURE_MIN_PX,
   changesUnit,
   figureThatFits,
+  hasKeys,
   inUnitOf,
   levelOf,
   longestDetail,
@@ -122,6 +132,7 @@ function Stats({
 }
 
 function Figures({ readings, size, outside }: ValueFormProps) {
+  const paintOf = usePaint()
   const grid = figureGrid(readings, size) ?? { columns: 1, rows: 1 }
   const width = size.width / grid.columns - FIGURE_CELL_GAP_PX
   const height = size.height / grid.rows
@@ -136,8 +147,13 @@ function Figures({ readings, size, outside }: ValueFormProps) {
         ),
     ),
   )
+  // The marks go before a name is cut short.
+  const key = SERIES_KEY_PX + SERIES_KEY_GAP_PX
+  const keyed =
+    hasKeys(readings) && readings.every(({ label }) => key + textWidth(label) <= width)
   const detailed = ({ label, detail }: SeriesReading) =>
-    detail !== null && textWidth(`${label}, ${longestDetail(detail)}`) <= width
+    detail !== null &&
+    (keyed ? key : 0) + textWidth(`${label}, ${longestDetail(detail)}`) <= width
   return (
     <dl
       className="grid h-full"
@@ -151,6 +167,9 @@ function Figures({ readings, size, outside }: ValueFormProps) {
           {!reading.quiet && (
             <>
               <dt className="truncate text-xs text-ink-2">
+                {keyed && (
+                  <SeriesKey color={paintOf(reading.color).color} kind="part" className="mr-1.5 inline-block" />
+                )}
                 <span>{reading.label}</span>
                 {detailed(reading) && <span>, {reading.detail}</span>}
               </dt>

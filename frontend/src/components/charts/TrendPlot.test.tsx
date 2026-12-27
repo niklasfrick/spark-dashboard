@@ -77,10 +77,12 @@ const marks = (container: HTMLElement) => container.querySelector('[data-marks]'
 const offset = (container: HTMLElement) =>
   Number(marks(container).getAttribute('transform')!.split(',')[4])
 const linePath = (container: HTMLElement) =>
-  marks(container).querySelector('path.stroke-ink')!.getAttribute('d')!
+  marks(container).querySelector('[class~="stroke-(--c)"]')!.getAttribute('d')!
 const vertices = (d: string) => d.slice(1).split('L')
 const filled = (container: HTMLElement, fill: string) =>
-  [...container.querySelectorAll(`[data-marks] .${fill}`)].some((path) => path.getAttribute('d'))
+  [...container.querySelectorAll('[data-marks] path')].some(
+    (path) => path.getAttribute('d') && fill.split(' ').every((name) => path.classList.contains(name)),
+  )
 
 describe('a trend in motion', () => {
   it('scrolls by a transform alone between two samples', () => {
@@ -250,7 +252,7 @@ describe('a value beyond its limits', () => {
     const over = utilization(300, (i) => (i < 100 ? 80.5 : 40.5))
     rerender(plot(over.store, { readings: judged(40.5) }))
     expect(filled(container, 'fill-warn')).toBe(false)
-    expect(filled(container, 'fill-mark')).toBe(true)
+    expect(filled(container, 'fill-(--c) opacity-75')).toBe(true)
   })
 
   it('adds the critical colour above the critical limit', () => {
@@ -280,7 +282,7 @@ describe('a value beyond its limits', () => {
 
   it('leaves a mark for a slice that read zero', () => {
     const { container } = render(plot(utilization(100, () => 0).store, { form: 'columns' }))
-    const columns = marks(container).querySelector('.fill-mark')!.getAttribute('d')!
+    const columns = marks(container).querySelector('[class~="fill-(--c)"]')!.getAttribute('d')!
     const [, top, bottom] = columns.match(/^M\S+ ([\d.]+)H\S+V([\d.]+)H/)!
     expect(Number(top)).toBeLessThan(Number(bottom))
   })
@@ -397,17 +399,17 @@ describe('several series', () => {
         whole: 400,
       }),
     )
-    const height = (fill: string) => {
-      const numbers = container
-        .querySelector(`[data-marks] .${fill}`)!
+    const height = (n: number) => {
+      const parts = container.querySelectorAll('[data-marks] [class~="fill-(--part)"]')
+      const numbers = parts[n]
         .getAttribute('d')!
         .match(/ (-?[\d.]+)/g)!
         .map(Number)
       return [Math.min(...numbers), Math.max(...numbers)]
     }
     // 182 px stand for 400: the first from the ground up, the second on top.
-    expect(height('fill-part-1')).toEqual([136.5, 182])
-    expect(height('fill-part-2')).toEqual([45.5, 134.5])
+    expect(height(0)).toEqual([136.5, 182])
+    expect(height(1)).toEqual([45.5, 134.5])
   })
 })
 

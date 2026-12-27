@@ -176,7 +176,7 @@ All values are in `frontend/src/lib/color/presets.json`. These are Terra's:
 
 - **Grounds**, `page` to `edge`, are one hue. A preset fixes how light each is, and a ground color of the operator's own never changes that, so text reads as well on it.
 - **Ink** is all text. Text never wears a series color, the accent, amber or red.
-- **The accent** is what the operator can press or has chosen. It is never warm, because it stands beside the alarms in the header. Focus rings stay `ink`.
+- **The accent** is what the operator can press or has chosen. It is never warm, because it stands beside the alarms in the header. Focus rings stay `ink`. An operator may still pick one that looks like an alarm. It is then an edge and not a fill, see "Controls".
 - **`warn` and `crit`** are the same in every preset, and for fills only. Text on them uses `on-warn` and `on-crit`.
 
 ### Series colors
@@ -194,14 +194,14 @@ A series wears one of the eight by what it measures. `descriptions.ts` says whic
 | 7 | Citron | #8E6C02 | #80A100 | yes |
 | 8 | Teal | #0885AD | #0A9B91 | |
 
-- **A series keeps its color** in every chart type, on every page, and whichever other series are shown or hidden. The same measure has the same slot in every panel type, and no two series of one type share a slot. The sum of a stack is a series of its own.
+- **A series keeps its color** in every chart type, on every page, and whichever other series are shown or hidden. The same measure has the same slot in every panel type, and no two series of one type share a slot. The sum of a stack is a series of its own. Its line is `ink` where it lies on the parts, since no color stands out from all of them.
 - **Slot 1 covers the most area:** utilization, live throughput, active requests, read and receive.
 - **A series with limits wears 2, 4, 5 or 8.** Its chart can show amber and red, and so they never sit beside a warm line.
-- **All eight cannot be told apart by everyone.** So every line also has its name. Colors that share a plot by default are held apart, also for a dichromat, and `presets.test.ts` checks it. One pair is not: the line of used memory is close to the color of the CPU part below it.
+- **All eight cannot be told apart by everyone.** So every line also has its name. Colors that share a plot by default are held apart, also for a dichromat, and `presets.test.ts` checks it.
 - **Tint.** A plot, its band, a gauge's track and a level's track take the hue of the panel's first series, at the ground's own lightness. In rows each row takes its own. How strong the tint is belongs to the preset. Slate has none.
-- **A tint is never dark red.** By night, a hue from pink over red to orange goes to plum or to orange-brown, whichever is nearer. A calm panel must not look like trouble. The line keeps its color.
-- **A part of a stack** is a large fill. By day it is the series color let down with `band`, 62 % color, and its name is `ink`. By night it is solid, and its name is `page`.
-- **A heatmap and cells** use five steps of their series color. More is darker by day and lighter by night.
+- **A tint is never dark red.** By night, a hue from pink over red to orange goes to plum, at 320 degrees, or to orange-brown, at 60, whichever is nearer. A calm panel must not look like trouble. The line keeps its color.
+- **A part of a stack** is a large fill. By day it is the series color let down with `band`, 62 % color, and its name is `ink`. By night it is solid, and its name is black or white, whichever reads better.
+- **A heatmap and cells** use five steps of their series color, from the tinted ground, so that an idle host shows its color too. More is darker by day and lighter by night.
 - **A key**, a short mark in the series color, stands beside a name where a panel has several series. It is the only color in a table or a figure.
 - **With the connection lost**, series go to `ink-2`.
 
@@ -300,7 +300,7 @@ One radius, 3 px, for panels, plates and controls. 2 px inside a menu. Marks hav
 - **Clock.** Whole minutes, 12 px, every minute, or every second minute if a minute is under 42 px wide. Ticks move with the data. Drop a label that would be cut off.
 - **Pointer.** A 10 x 12 px triangle outside the scale, pointing into it at the current value. It is the same sign in every form with a scale. It is `ink`. In a state it takes the state color with an `ink` edge, because by day amber alone is too weak and a series may be warm.
 - **Peak note.** A ring on the highest reading and "Peak 97 at 12:11". The label takes the first place free of the line and the plot edge. If there is none, the ring stands alone. No note if the peak is less than 12 s old.
-- **Excess.** The area between the limit and the line. Amber above warning and red above critical for the excursion still running, the series color at 75 % for earlier ones.
+- **Excess.** The area between the limit and the line. Amber above warning and red above critical for the excursion still running, all of it with one `ink` edge of 1.25 px, because the series may be amber or red too. The series color at 75 % for earlier ones, without an edge.
 
 ### Honest lines
 
@@ -334,7 +334,7 @@ The panel settings offer only the forms the data supports. **Auto** is the form 
 - **Line.** 2.25 px, in its series color, round joins. *Smaller:* the peak note goes, then the axis text, then only the line, band, limits and pointer stay.
 - **Area.** The line plus a wash of its color at 30 % down to zero. The scale always starts at zero. *Smaller:* as line.
 - **Columns.** In the series color. Each is the mean of a slice of 2, 5, 10, 15, 20, 30 or 60 s that starts on the clock, so a closed column never changes. The slot is at least 11 px, 6 when small, with 2 px between columns. A slice that read zero is 1 px high, so it is not taken for one without data. The slice still filling is hollow. The part above a limit is split off and colored like excess. *Smaller:* wider slices.
-- **Stacked area.** Each part in its series color, as "Series colors" says, 2 px of ground between parts, names inside at the left. What the limits judge, the sum of the lower parts or else the bottom part, has a line in its own color on its top edge and gives the header its value. What is left is empty scale. *Smaller:* names go.
+- **Stacked area.** Each part in its series color, as "Series colors" says, 2 px of ground between parts, names inside at the left. What the limits judge, the sum of the lower parts or else the bottom part, has a line on its top edge and gives the header its value. The line of a sum is `ink`, that of a part has the part's color. What is left is empty scale. *Smaller:* names go.
 - **Heatmap.** One row per core, one column per slice of time, 1 px between cells, five steps of the series color with a key. Higher is darker by day and lighter by night. The header shows the busiest, and the subtitle says so. *Smaller:* under 4 px a row or 180 px wide it becomes one cell per core for now.
 - **Table.** One row per series: name, now, average, peak. Numbers right-aligned and tabular, "now" bold at 20 px. Rows are 28 px, 40 when large, with 1 px rules. *Smaller:* average and peak go, then the note of what a value is out of, then the head and the rules, at 19 px a row or up to 28 where there is height. Where a name still does not fit, it goes over its value, in two lines if it needs them. A name is never cut. Rows that do not fit are scrolled to, and none is cut in half. Events, logs and loaded models are lists in the same style. Their entries are history, so they have no color. In a list only the name of a model may end in dots, with all of it on hover. Under 420 px wide an event has its detail below it, and under 240 a loaded model its size. Each column of figures has room for "Not reported" and "No reading". An engine that does not answer says "Health check failed", and below its facts what it failed on. A log shows whole lines only.
 
@@ -377,6 +377,8 @@ One series without a value, in a panel that has others, says so where its value 
 | Active | `press` | `select`, 60 % toward `ink-2` |
 | Disabled | 45 % opacity, `not-allowed` cursor | the same |
 
+An accent closer to amber or red than 15, by the measure of the notes on a color, fills nothing in that theme, or the current tab would look like an alarm beside it. What is primary or chosen is then on `panel` with `ink` text and a 2 px edge in the accent, and has the hover and active grounds of any button.
+
 - **Quiet button:** no border or ground until hover. For icon buttons and Remove panel.
 - **Tabs:** `ink-2` text on the page. Current is `select` with bold `on-select`. Active is `band`.
 - **Segmented control:** one border, 1 px dividers, chosen part in `select`.
@@ -395,11 +397,11 @@ Panel settings open beside the selected panel, never over it, 344 px wide. In or
 
 The page is the preview. Every pick shows on it at once, so nothing that picks colors may cover it.
 
-- **The whole dashboard.** The palette button in the header opens Colors, 344 px wide, at the right edge under the header. On a phone it has the lower 55 % of the screen, and the page scrolls above it. In order: the presets as tiles in two columns, "Custom" beside them once there are own colors, the background, the accent, the eight series colors, then Reset all, Discard and Save colors. The buttons and the words above them stay in view while the rest scrolls.
+- **The whole dashboard.** The palette button in the header opens Colors, 344 px wide, at the right edge under the header. On a phone it has the lower 55 % of the screen, and the page scrolls above it. In order: the presets as tiles in two columns, "Custom" beside them once there are own colors, the background, the accent, the eight series colors, then Reset to Terra, Discard and Save colors. The buttons and the words above them stay in view while the rest scrolls. A draft with colors the operator made goes only after a question in the place of Discard, however it is left. Reset to Terra leaves the colors of single series.
 - **One series.** Its swatch stands at the end of its row in the panel settings, and in a row "Color" where the panel has one series. The editor opens below the row. It always says where the color holds: "Only in this panel.", "On every Latency panel." or "From the preset."
 - **A swatch** is 28 px, 44 on a phone. The chosen one has a 2 px `ink` frame, so it is not told by its color alone.
 - **A hex field** keeps what was typed. While that is no color, the last good one stays in use, and "Write a color as #RRGGBB." stands below it once the field is left.
-- **Notes** say in words what was done to a color to keep it readable, and what it may be taken for. Nothing is refused.
+- **Notes** say in words what was done to a color to keep it readable, and what it may be taken for. There are two at the most: that it was darkened or lightened, then the alarm color it is closest to, then the series it is hard to tell from. Only a color the operator made is held against the alarms, never one of the eight. Nothing is refused.
 
 ### Motion
 

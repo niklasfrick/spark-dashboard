@@ -1,4 +1,7 @@
 import { useId } from 'react'
+import { useColors } from '@/hooks/useColors'
+import { usePaint } from '@/hooks/usePaint'
+import { paintStyle, type Paint } from '@/lib/color/resolve'
 import { textWidth } from './labels'
 import { namesLimits, plotLayout, type PlotBox } from './layout'
 import { highest, honestLine, pileUp, sliceLength, type Run } from './line'
@@ -10,18 +13,14 @@ import type { Plotted } from './SeriesPlot'
 import { TimePlot, type PlotProps } from './TimePlot'
 import { useExcursion } from './useExcursion'
 
-const PART = [
-  { fill: 'fill-part-1', name: 'fill-on-part-1' },
-  { fill: 'fill-part-2', name: 'fill-on-part-2' },
-  { fill: 'fill-part-3', name: 'fill-on-part-3' },
-]
 /** The ground left between two parts. */
 const PART_GAP_PX = 2
 
 /**
  * Parts of one whole, the first at the bottom. The headline, which is what the
- * lower parts add up to, or else the bottom part, has the ink line on its edge,
- * the limits and the pointer.
+ * lower parts add up to, or else the bottom part, has a line on its edge, the
+ * limits and the pointer. The headline's is ink: it lies on the parts, and no
+ * color stands out from all of them.
  */
 export function StackPlot({
   parts,
@@ -36,6 +35,8 @@ export function StackPlot({
   whole: number | null
 }) {
   const clip = useId()
+  const paintOf = usePaint()
+  const { ink } = useColors().theme.tokens
   const { domain } = span
   const reported = parts.filter(({ reading }) => reading.history !== null)
   const piled = pileUp(reported.map(({ data }) => data))
@@ -64,6 +65,8 @@ export function StackPlot({
     ),
   )
   const { value, state, since } = useExcursion(judged, edge)
+  const paints = reported.map(({ reading }) => paintOf(reading.color))
+  const judgedPaint = paintOf(judged.color)
 
   return (
     <TimePlot
@@ -71,6 +74,7 @@ export function StackPlot({
       size={size}
       span={span}
       plot={plot}
+      style={paintStyle(judgedPaint)}
       readers={[
         {
           top: 0,
@@ -97,19 +101,24 @@ export function StackPlot({
               ({ hi }) => y(hi),
               ({ hi, lo }) => Math.max(y(hi), y(lo) - (n === 0 ? 0 : PART_GAP_PX)),
             )}
-            className={PART[n].fill}
+            className="fill-(--part)"
+            style={paintStyle(paints[n])}
           />
         ))}
-        <Line runs={lineOf(edge)} across={across} y={y}>
-          {limits && (
-            <Excess runs={lineOf(edge)} across={across} y={y} limits={limits} since={since} />
-          )}
-        </Line>
+        <g style={paintStyle(headline ? { ...judgedPaint, color: ink } : judgedPaint)}>
+          <Line runs={lineOf(edge)} across={across} y={y}>
+            {limits && (
+              <g style={paintStyle(judgedPaint)}>
+                <Excess runs={lineOf(edge)} across={across} y={y} limits={limits} since={since} />
+              </g>
+            )}
+          </Line>
+        </g>
       </OnTime>
       {limits && <LimitLines left={plot.left} right={plot.right} y={y} limits={limits} />}
       {numbers && (
         <>
-          <PartNames parts={reported} bodies={bodies} plot={plot} y={y} domain={domain} />
+          <PartNames parts={reported} paints={paints} bodies={bodies} plot={plot} y={y} domain={domain} />
           <ScaleNumbers plot={plot} y={y} ticks={scale.ticks} named={named} />
         </>
       )}
@@ -127,12 +136,14 @@ const NAME_HEIGHT_PX = 18
  *  along the whole name. */
 function PartNames({
   parts,
+  paints,
   bodies,
   plot,
   y,
   domain: [start, end],
 }: {
   parts: readonly Plotted[]
+  paints: readonly Paint[]
   bodies: readonly Run[][]
   plot: PlotBox
   y: YOf
@@ -151,7 +162,8 @@ function PartNames({
         key={id}
         x={NAME_LEFT_PX}
         y={(top + bottom) / 2 + 4}
-        className={`${PART[n].name} text-xs font-bold`}
+        className="fill-(--on-part) text-xs font-bold"
+        style={paintStyle(paints[n])}
       >
         {label}
       </text>

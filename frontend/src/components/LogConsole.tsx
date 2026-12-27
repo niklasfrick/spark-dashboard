@@ -147,8 +147,9 @@ export function LogConsole({ stream }: { stream: LogStream }) {
           onScroll={({ currentTarget: at }) =>
             setFollowing(at.scrollHeight - at.scrollTop - at.clientHeight < 50)
           }
-          className="overflow-y-auto text-xs"
-          // A line is 16 px high, and none is cut in half.
+          className="max-h-full overflow-y-auto text-xs"
+          // A line is 16 px high, and none is cut in half. A browser without
+          // round() keeps the class.
           style={{ maxHeight: 'round(down, 100%, 16px)' }}
         >
           {shown.length === 0 && (

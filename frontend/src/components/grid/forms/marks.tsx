@@ -11,7 +11,8 @@ interface PointerProps {
   length?: number
 }
 
-/** A triangle outside the scale with its tip on the current value. */
+/** A triangle outside the scale with its tip on the current value. A state has an
+ *  edge: by day amber alone is too weak, and a series may be amber or red. */
 export function Pointer({ x, y, turn, level, length = 10 }: PointerProps) {
   return (
     <path
@@ -19,15 +20,12 @@ export function Pointer({ x, y, turn, level, length = 10 }: PointerProps) {
       transform={`translate(${x} ${y}) rotate(${turn})`}
       className={
         level === 'warning'
-          ? `fill-warn ${INK_EDGE}`
+          ? 'fill-warn stroke-ink'
           : level === 'critical'
-            ? 'fill-crit'
+            ? 'fill-crit stroke-ink'
             : 'fill-ink'
       }
       strokeWidth={1.25}
     />
   )
 }
-
-/** By day amber alone is too weak against the light ground. */
-export const INK_EDGE = 'stroke-on-warn [[data-theme=night]_&]:stroke-none'

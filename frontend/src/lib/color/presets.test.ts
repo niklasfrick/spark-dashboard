@@ -64,7 +64,7 @@ function groundsOf(theme: ResolvedTheme): Hex[] {
 const descriptions = Object.entries(PANEL_DESCRIPTIONS) as [string, PanelDescription][]
 
 /** The slots that share a plot before anyone picks series: lines over each
- *  other, and the parts of a stack with their sum. */
+ *  other, and the parts of a stack. */
 function sharedSlots(): Slot[][] {
   return descriptions.flatMap(([type, { series, parts }]) => {
     const slot = (id: string) => series.find((s) => s.id === id)!.color
@@ -73,10 +73,6 @@ function sharedSlots(): Slot[][] {
     return [
       ...(lines.length > 1 && overlaid('line', lines) ? [lines.map(({ color }) => color)] : []),
       ...(parts ? [parts.series.map(slot)] : []),
-      // shortcut: memory's sum is GPU and CPU, so its line also has CPU below it,
-      // 7.9 from its own color in Harbor by day. Add that pair once a palette
-      // holds it.
-      ...(parts?.of ? [[slot(parts.of), slot(parts.series.at(-1)!)]] : []),
     ]
   })
 }

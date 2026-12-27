@@ -101,6 +101,11 @@ export function longestDetail(detail: string): string {
   return detail.replace(/[\d.,]+/g, longest)
 }
 
+/** Whether a name stands beside the mark of its series. In a panel of one color
+ *  that would tell nothing. */
+export const hasKeys = (readings: readonly SeriesReading[]) =>
+  new Set(readings.map(({ color }) => color)).size > 1
+
 /** The width in px of the words in place of a value, for a series that can have
  *  any. They have one size. */
 export function wordsWidth({ now, awaited }: SeriesReading): number {

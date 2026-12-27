@@ -10,48 +10,32 @@
    on. */
 :root {
   color-scheme: light;
-  --mark: #56626A;
-  --series-2: #4C585F;
-  --series-3: #646F76;
-  --part-1: #4F595F;
-  --part-2: #6B767D;
-  --part-3: #828C94;
-  --on-part-1: #FFFFFF;
-  --on-part-2: #FFFFFF;
-  --on-part-3: #171C1F;
-  --heat-1: #E3E7E9;
-  --heat-2: #BCC4C9;
-  --heat-3: #929DA3;
-  --heat-4: #68747B;
-  --heat-5: #38434A;
-  --on-heat-1: #171C1F;
-  --on-heat-2: #171C1F;
-  --on-heat-3: #171C1F;
-  --on-heat-4: #FFFFFF;
-  --on-heat-5: #FFFFFF;
 }
 
 [data-theme='night'] {
   color-scheme: dark;
-  --mark: #87929A;
-  --series-2: #99A4AA;
-  --series-3: #6F7A81;
-  --part-1: #7D888F;
-  --part-2: #626D74;
-  --part-3: #4B565C;
-  --on-part-1: #0F1214;
-  --on-part-2: #FFFFFF;
-  --on-part-3: #FFFFFF;
-  --heat-1: #23292D;
-  --heat-2: #3B454B;
-  --heat-3: #59656C;
-  --heat-4: #7F8B92;
-  --heat-5: #B4BEC3;
-  --on-heat-1: #D3D9DB;
-  --on-heat-2: #D3D9DB;
-  --on-heat-3: #FFFFFF;
-  --on-heat-4: #0F1214;
-  --on-heat-5: #0F1214;
+}
+
+/* DESIGN.md, "Controls". What the primary button and a chosen thing wear: a fill
+   in the accent, or an edge in it where the accent looks like an alarm. */
+:root {
+  --chosen: var(--select);
+  --on-chosen: var(--on-select);
+  --chosen-edge: transparent;
+  --chosen-hover: color-mix(in srgb, var(--select), var(--ink-2) 30%);
+  --chosen-press: color-mix(in srgb, var(--select), var(--ink-2) 60%);
+}
+[data-accent-edge] {
+  --chosen: var(--panel);
+  --on-chosen: var(--ink);
+  --chosen-edge: var(--select);
+  --chosen-hover: var(--hover);
+  --chosen-press: var(--press);
+}
+@utility chosen {
+  background-color: var(--chosen);
+  color: var(--on-chosen);
+  box-shadow: inset 0 0 0 2px var(--chosen-edge);
 }
 
 /* DESIGN.md, "State". Amber is the weaker of the two on a light ground, so by
@@ -96,31 +80,19 @@
   --color-edge: var(--edge);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
-  --color-mark: var(--mark);
-  --color-series-2: var(--series-2);
-  --color-series-3: var(--series-3);
-  --color-part-1: var(--part-1);
-  --color-part-2: var(--part-2);
-  --color-part-3: var(--part-3);
-  --color-on-part-1: var(--on-part-1);
-  --color-on-part-2: var(--on-part-2);
-  --color-on-part-3: var(--on-part-3);
+  /* Inside a heatmap: `heatStyle` in lib/color/resolve. */
   --color-heat-1: var(--heat-1);
   --color-heat-2: var(--heat-2);
   --color-heat-3: var(--heat-3);
   --color-heat-4: var(--heat-4);
   --color-heat-5: var(--heat-5);
-  --color-on-heat-1: var(--on-heat-1);
-  --color-on-heat-2: var(--on-heat-2);
-  --color-on-heat-3: var(--on-heat-3);
-  --color-on-heat-4: var(--on-heat-4);
-  --color-on-heat-5: var(--on-heat-5);
   --color-warn: var(--warn);
   --color-on-warn: var(--on-warn);
   --color-crit: var(--crit);
   --color-on-crit: var(--on-crit);
   --color-select: var(--select);
-  --color-on-select: var(--on-select);
+  --color-chosen-hover: var(--chosen-hover);
+  --color-chosen-press: var(--chosen-press);
   --font-*: initial;
   --font-sans: 'B612', sans-serif;
   --shadow-*: initial;
@@ -138,8 +110,6 @@
 [data-critical] {
   --ink: var(--on-crit);
   --ink-2: var(--on-crit);
-  --series-2: var(--on-crit);
-  --series-3: var(--on-crit);
   --hover: color-mix(in srgb, var(--crit), black 18%);
   --press: color-mix(in srgb, var(--crit), black 32%);
 }
@@ -155,7 +125,7 @@
   }
   body {
     @apply text-sm text-ink;
-    accent-color: var(--ink);
+    accent-color: var(--select);
     caret-color: var(--ink);
     scrollbar-color: var(--edge) transparent;
   }

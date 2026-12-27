@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { DashboardColors } from '@/lib/dashboard/colors'
+import type { Hex } from './oklch'
 import { accentNotes, seriesNotes, slotNotes } from './notes'
 import { DEFAULT_PRESET, PRESET_IDS, SLOTS } from './presets'
+import { resolveTheme } from './resolve'
 
 const DARKENED = 'Darkened for Day, so a line stays readable on its plot.'
 const LIGHTENED = 'Lightened for Night, so a line stays readable on its plot.'
 const NEAR_CRIT = 'Close to the critical red. An alarm still shows by its plate, icon and words.'
 const NEAR_WARN = 'Close to the warning amber. An alarm still shows by its plate, icon and words.'
+const BOTH = 'Darkened for Day and lightened for Night, so a line stays readable on its plot.'
 
 const latency = { type: 'engine-latency' }
 const own = (over: Partial<DashboardColors>): DashboardColors => ({ preset: DEFAULT_PRESET, ...over })
@@ -40,7 +43,43 @@ describe('the notes on a color', () => {
     expect(seriesNotes(undefined, picked('#C0142C'), 'queue')).toContain(NEAR_CRIT)
     expect(seriesNotes(undefined, picked('#EFA000'), 'queue')).toContain(NEAR_WARN)
     expect(slotNotes(own({ slots: { 1: '#C0142C' } }), 1)).toContain(NEAR_CRIT)
-    expect(accentNotes(own({ accent: '#C0142C' }))).toContain(NEAR_CRIT)
+  })
+
+  it('say that an accent that looks like an alarm is an edge, and in which theme', () => {
+    const edge = (when = '') =>
+      `Buttons and the current page have it as an edge${when}, so only an alarm is filled.`
+    expect(accentNotes(own({ accent: '#C0142C' }))).toContain(
+      `Close to the critical red. ${edge()}`,
+    )
+    // By day it is darkened to a brown.
+    expect(accentNotes(own({ accent: '#EFA000' }))).toContain(
+      `Close to the warning amber. ${edge(' by night')}`,
+    )
+    // What is said is what is worn.
+    for (const accent of ['#C0142C', '#EFA000', '#FF8800', '#006191'] as const) {
+      const worn = (['day', 'night'] as const).some(
+        (theme) => resolveTheme(own({ accent }), theme).accentAsEdge,
+      )
+      expect(accentNotes(own({ accent })).some((note) => note.includes('Close')), accent).toBe(worn)
+    }
+  })
+
+  it('say nothing of alarms where the color is one of the eight', () => {
+    // Also where the operator made it: it was said when they did.
+    const colors = own({ slots: { 1: '#C0142C' } })
+    const picked = { ...latency, colors: { queue: 1 as const } }
+    expect(seriesNotes(colors, picked, 'queue')).not.toContain(NEAR_CRIT)
+    expect(seriesNotes(colors, latency, 'ttft')).not.toContain(NEAR_CRIT)
+  })
+
+  it('are two at the most: what was changed, then the nearer alarm, then the neighbors', () => {
+    const notes = (color: Hex) =>
+      seriesNotes(undefined, { ...latency, colors: { queue: color, ttft: color } }, 'queue')
+    // Both of these are close to both alarms.
+    expect(notes('#D04010')).toEqual([LIGHTENED, NEAR_CRIT])
+    expect(notes('#D07010')).toEqual([DARKENED, NEAR_WARN])
+    expect(notes('#FF0000')).toEqual([BOTH, NEAR_CRIT])
+    expect(notes('#101060')).toEqual([LIGHTENED, 'Hard to tell from TTFT or TPOT in this panel.'])
   })
 
   it('name the series it is hard to tell from, of those the panel shows', () => {

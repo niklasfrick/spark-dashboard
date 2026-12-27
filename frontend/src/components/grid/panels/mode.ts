@@ -159,9 +159,12 @@ const EACH_UNIT_PX = 12
 
 /** Between two of several figures. */
 export const FIGURES_GAP_PX = 18
-/** A line key with its margin, and the gap from a name to its value, where they
+/** The mark of a series beside its name, and from one to the other. */
+export const SERIES_KEY_PX = 14
+export const SERIES_KEY_GAP_PX = 6
+/** A mark with its margin, and the gap from a name to its value, where they
  *  share a line. */
-const KEY_PX = 26
+const KEY_PX = SERIES_KEY_PX + 2 * SERIES_KEY_GAP_PX
 
 /** Several figures in one header say their unit once, after the last, unless
  *  each can have another. */

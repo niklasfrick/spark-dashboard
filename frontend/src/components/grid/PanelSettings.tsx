@@ -196,7 +196,7 @@ function ChartType({
         {[undefined, ...offeredForms(panel.type)].map((form) => (
           <label
             key={form ?? 'auto'}
-            className="relative flex h-[58px] cursor-pointer flex-col items-center justify-center gap-1 rounded-sm border border-edge bg-panel text-[13px] transition-colors not-has-checked:hover:bg-hover not-has-checked:active:bg-press has-checked:border-select has-checked:bg-select has-checked:text-on-select has-focus-visible:outline-2 has-focus-visible:outline-offset-2"
+            className="relative flex h-[58px] cursor-pointer flex-col items-center justify-center gap-1 rounded-sm border border-edge bg-panel text-[13px] transition-colors not-has-checked:hover:bg-hover not-has-checked:active:bg-press has-checked:chosen has-checked:border-0 has-focus-visible:outline-2 has-focus-visible:outline-offset-2"
           >
             <input
               type="radio"

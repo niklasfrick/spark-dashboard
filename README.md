@@ -882,7 +882,7 @@ the Latency panel.
 | GPU temperature | 70 °C | 85 °C |
 | GPU power | 80 % of its limit | 95 % of its limit |
 | CPU utilization | 80 % | 95 % |
-| Memory in use | 80 % | 95 % |
+| Memory in use | 90 % | 95 % |
 | KV cache | 70 % | 90 % |
 | Swapped requests | none | 1 request |
 
@@ -897,7 +897,8 @@ the whole dashboard. Pick a preset, or pick colors of your own for the backgroun
 the accent and each of the eight series colors, as hex or in your browser's color
 picker. Everything shows on the page at once, and you can go to another page to see it
 there. Nothing is stored until **Save colors**, and then it is stored for everyone.
-**Discard** or Escape puts back what was there.
+**Discard** or Escape puts back what was there, and
+asks first if you made colors of your own.
 
 **One series** can have a color of its own. Choose *Edit layout*, open the settings of
 its panel and press the color beside its name. The color holds in this panel only,

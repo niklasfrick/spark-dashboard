@@ -13,10 +13,7 @@ import { shownSeries } from '@/lib/dashboard/forms'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
 import { difference, type Hex } from './oklch'
 import { DEFAULT_PRESET, PRESETS, type Slot } from './presets'
-import { paint, resolveTheme, type ResolvedTheme } from './resolve'
-
-/** Closer than this and two colors are hard to tell apart. */
-const NEAR = 15
+import { NEAR, paint, resolveTheme, type ResolvedTheme } from './resolve'
 
 const anyOf = new Intl.ListFormat('en-US', { type: 'disjunction' })
 
@@ -37,16 +34,28 @@ export function slotNotes(colors: DashboardColors | undefined, slot: Slot): read
 
 export function accentNotes(colors: DashboardColors | undefined): readonly string[] {
   const themes = themesOf(colors)
+  const edges = themes.filter(({ accentAsEdge }) => accentAsEdge)
+  const when = edges.length === 1 ? ` by ${edges[0].name}` : ''
   return [
     ...adjustedNotes(
       themes.map(({ accentAdjusted }) => accentAdjusted),
       'the words on it stay readable',
     ),
-    ...(colors?.accent ? alarmNotes(themes, ({ tokens }) => tokens.select) : []),
+    ...(colors?.accent
+      ? alarmNote(
+          themes,
+          ({ tokens }) => tokens.select,
+          `Buttons and the current page have it as an edge${when}, so only an alarm is filled.`,
+        )
+      : []),
   ]
 }
 
-/** On the color of a series in a panel, whichever level it is from. */
+/** More than this in the settings of a panel and nobody reads them. */
+const MOST = 2
+
+/** On the color of a series in a panel, whichever level it is from. The most
+ *  useful come first. */
 export function seriesNotes(
   colors: DashboardColors | undefined,
   panel: Pick<DashboardPanel, 'type' | 'form' | 'series' | 'colors'>,
@@ -71,11 +80,12 @@ export function seriesNotes(
       ),
   )
   return [
-    ...lineNotes(themes, choice, isOwn(colors, choice)),
+    // One of the eight has had its word on alarms where the operator made it.
+    ...lineNotes(themes, choice, typeof choice === 'string'),
     ...(near.length > 0
       ? [`Hard to tell from ${anyOf.format(near.map(({ label }) => label))} in this panel.`]
       : []),
-  ]
+  ].slice(0, MOST)
 }
 
 const themesOf = (colors: DashboardColors | undefined) =>
@@ -102,26 +112,26 @@ function lineNotes(
       themes.map((theme) => paint(theme, choice).adjusted),
       'a line stays readable on its plot',
     ),
-    ...(own ? alarmNotes(themes, (theme) => paint(theme, choice).color) : []),
+    ...(own ? alarmNote(themes, (theme) => paint(theme, choice).color) : []),
   ]
 }
 
 function adjustedNotes([day, night]: readonly boolean[], so: string): readonly string[] {
-  return [
-    ...(day ? [`Darkened for Day, so ${so}.`] : []),
-    ...(night ? [`Lightened for Night, so ${so}.`] : []),
-  ]
+  if (day && night) return [`Darkened for Day and lightened for Night, so ${so}.`]
+  if (day) return [`Darkened for Day, so ${so}.`]
+  return night ? [`Lightened for Night, so ${so}.`] : []
 }
 
-function alarmNotes(
+/** On the alarm color it is closest to, where it is close to one. */
+function alarmNote(
   themes: readonly ResolvedTheme[],
   colorIn: (theme: ResolvedTheme) => Hex,
+  so = 'An alarm still shows by its plate, icon and words.',
 ): readonly string[] {
-  const near = (alarm: 'crit' | 'warn') =>
-    themes.some((theme) => difference(colorIn(theme), theme.tokens[alarm]) < NEAR)
-  const still = 'An alarm still shows by its plate, icon and words.'
-  return [
-    ...(near('crit') ? [`Close to the critical red. ${still}`] : []),
-    ...(near('warn') ? [`Close to the warning amber. ${still}`] : []),
-  ]
+  const from = (alarm: 'crit' | 'warn') =>
+    Math.min(...themes.map((theme) => difference(colorIn(theme), theme.tokens[alarm])))
+  const [crit, warn] = [from('crit'), from('warn')]
+  if (Math.min(crit, warn) >= NEAR) return []
+  const which = crit <= warn ? 'critical red' : 'warning amber'
+  return [`Close to the ${which}. ${so}`]
 }
