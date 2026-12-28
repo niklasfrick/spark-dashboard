@@ -45,6 +45,9 @@ export default defineConfig({
           ...shared,
           name: 'unit',
           environment: 'jsdom',
+          // Node >= 25 defines a `localStorage` of its own, which has no methods
+          // without a file to keep them in, and hides the one of jsdom.
+          execArgv: ['--no-experimental-webstorage'],
           exclude: [...defaultExclude, '**/*.browser.test.{ts,tsx}'],
         },
       },
