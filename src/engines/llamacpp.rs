@@ -22,7 +22,7 @@ use super::common::{
     spec_mean_acceptance_length, CounterRate, EngineHttp,
 };
 use super::histogram::mean_ms;
-use super::model_info::{classify_models_error_status, format_param_size, hf_org_of};
+use super::model_info::{classify_models_error_status, format_param_size};
 use super::prometheus::{parse_prometheus_text, ParsedMetrics};
 use super::retention::RetentionScope;
 use super::warmup::{Warmup, WarmupTracker};
@@ -111,9 +111,6 @@ pub struct LlamaCppAdapter {
     /// The model named on the launch command line, shown when `/models`
     /// cannot be read.
     served_model: Option<String>,
-    /// The HF repo the launch loaded (`-hf`, or a hub-cache `-m` path),
-    /// whatever alias it serves it under: where the model's avatar comes from.
-    hf_repo: Option<String>,
     gen_rate: Mutex<CounterRate>,
     prompt_rate: Mutex<CounterRate>,
     warmup: WarmupTracker,
@@ -139,7 +136,6 @@ impl LlamaCppAdapter {
         Self {
             http: EngineHttp::new(client, endpoint, api_key),
             served_model,
-            hf_repo: None,
             gen_rate: Mutex::default(),
             prompt_rate: Mutex::default(),
             warmup: WarmupTracker::new(0, WARMUP_TRIGGER_KEY),
@@ -148,20 +144,6 @@ impl LlamaCppAdapter {
             learned: Mutex::default(),
             metrics_access: Mutex::default(),
         }
-    }
-
-    /// The adapter for a launch that loaded HF repo `hf_repo`.
-    pub fn with_hf_repo(mut self, hf_repo: Option<String>) -> Self {
-        self.hf_repo = hf_repo;
-        self
-    }
-
-    /// `resolution` with the model's `hf_org` from the launch's repo.
-    fn with_org(&self, mut resolution: ModelResolution) -> ModelResolution {
-        if let Some(model) = resolution.model.as_mut() {
-            model.hf_org = self.hf_repo.as_deref().and_then(hf_org_of);
-        }
-        resolution
     }
 
     fn learned(&self) -> Learned {
@@ -188,10 +170,7 @@ impl LlamaCppAdapter {
 
     /// The model fallback, and why it is only that.
     fn fallback(&self, error: ModelMetadataError) -> ModelResolution {
-        self.with_org(resolution(
-            ModelsAnswer::Failed(error),
-            self.served_model.as_deref(),
-        ))
+        resolution(ModelsAnswer::Failed(error), self.served_model.as_deref())
     }
 
     fn warn_refused(&self, path: &str) {
@@ -339,7 +318,7 @@ impl EngineAdapter for LlamaCppAdapter {
             ModelsAnswer::Failed(ModelMetadataError::AuthRequired) => self.warn_refused("/models"),
             ModelsAnswer::Failed(_) => {}
         }
-        self.with_org(resolution(answer, self.served_model.as_deref()))
+        resolution(answer, self.served_model.as_deref())
     }
 
     async fn get_metrics(&self, retained: &RetentionScope) -> Option<EngineMetrics> {
@@ -707,6 +686,7 @@ fn model_of(entry: &Value) -> Option<ModelInfo> {
             .map(str::trim)
             .filter(|ftype| !ftype.is_empty())
             .map(str::to_string),
+        served_name: Some(name.to_string()),
         ..ModelInfo::named(name)
     })
 }
@@ -1414,6 +1394,7 @@ mod tests {
         ModelInfo {
             parameter_size: Some(parameter_size.into()),
             quantization: Some("Q4_K - Medium".into()),
+            served_name: Some(name.into()),
             ..ModelInfo::named(name)
         }
     }
@@ -1498,36 +1479,6 @@ mod tests {
             Some("qwen-small")
         );
         assert_eq!(paths(&server), ["/props"]);
-    }
-
-    /// `-hf org/repo -a alias`: the alias is the name, the repo's org the
-    /// avatar's owner — on the `/models` answer and on the fallback alike.
-    #[tokio::test]
-    async fn an_aliased_hf_launch_reports_the_repo_org() {
-        let aliased = |path: &str| match path {
-            "/models" => (200, MODELS_ALIAS.into()),
-            _ => idle(path),
-        };
-        for (routes, error) in [
-            (llama_server(aliased).await, None),
-            (
-                llama_server(keyed).await,
-                Some(ModelMetadataError::AuthRequired),
-            ),
-        ] {
-            let adapter = LlamaCppAdapter::new(
-                reqwest::Client::new(),
-                routes.url.clone(),
-                Some("qwen-small".into()),
-                None,
-            )
-            .with_hf_repo(Some("org/repo".into()));
-            let resolution = adapter.get_model_info().await;
-            assert_eq!(resolution.metadata_error, error);
-            let model = resolution.model.expect("a model");
-            assert_eq!(model.name, "qwen-small");
-            assert_eq!(model.hf_org.as_deref(), Some("org"), "{error:?}");
-        }
     }
 
     // --- /slots and the live generation rate ------------------------------

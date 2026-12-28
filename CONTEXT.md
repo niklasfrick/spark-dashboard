@@ -88,13 +88,27 @@ engine no longer running.
 _Avoid_: metrics locked, unauthorized, auth error
 
 **Provider**:
-The Hugging Face organization (or user) owning the repo the engine loaded —
-read from the engine's launch, never from the name it serves the model under —
-whose Hugging Face avatar is the mark beside the model. A model with no known
-repo has no provider. Not a synonym for engine — one engine
-serves models from many providers, though the older
-`SPARK_DASHBOARD_PROVIDER_API_KEY` flag uses the word that way.
+The Hugging Face organization (or user) that made the model, whose Hugging Face
+avatar is the mark beside it: Qwen for a quantized copy of Qwen3-8B, whoever
+quantized it. While it is not known which model an engine serves, the provider
+is the owner of the repo its launch loaded, and a model with neither has none.
+Not a synonym for engine — one engine serves models from many providers, though
+the older `SPARK_DASHBOARD_PROVIDER_API_KEY` flag uses the word that way.
 _Avoid_: vendor, org, publisher
+
+**Official name**:
+The name a model is published under on Hugging Face, without its provider and
+spelled as its provider spells it (`Qwen4-35B-A3B`). Found from what the engine
+loaded and the name it serves, by equality and never by likeness
+([ADR-0008](docs/adr/0008-a-model-is-identified-by-name.md)). A model that
+equals none has no official name.
+_Avoid_: display name, pretty name
+
+**Served name**:
+The id an engine's own API lists its model under (`qwen4-35b-a3b`), which is
+what a client asks for. The operator can set it to anything, so it is always
+shown beside the official name.
+_Avoid_: alias, slug
 
 **GPU index**:
 The integer NVML reports for a device, and the identity a panel pins to. GPUs

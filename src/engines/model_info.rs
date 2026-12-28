@@ -5,6 +5,7 @@
 //! API key the dashboard was not given.
 
 use super::common::EngineHttp;
+use super::identity::{self, Identity};
 use super::{ModelInfo, ModelMetadataError, ModelResolution};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -20,12 +21,8 @@ pub(crate) struct ModelResolver {
     /// `/v1/models` returns a bare slug without the HF-style `Provider/`
     /// prefix — see `resolve` for the precedence rules.
     served_model: Option<String>,
-    /// The HF repo the launch command line loaded (`--model`, `--model-path`,
-    /// positional `serve`) — never a `--served-model-name`. Where the model's
-    /// avatar comes from (`hf_org_of`).
-    pub(crate) hf_repo: Option<String>,
-    /// Whether `/v1/models` `data[0].root` names the loaded repo when the
-    /// launch is unknown. vLLM only: SGLang's `root` is its served name.
+    /// Whether `/v1/models` `data[0].root` names what the engine loaded.
+    /// vLLM only: SGLang's `root` is its served name.
     pub(crate) root_is_repo: bool,
     /// Cached HuggingFace model metadata. Once successfully fetched, this
     /// lives for the lifetime of the adapter (model params and quantization
@@ -41,7 +38,6 @@ impl ModelResolver {
     pub(crate) fn new(served_model: Option<String>) -> Self {
         Self {
             served_model,
-            hf_repo: None,
             root_is_repo: false,
             hf_model_cache: Mutex::new(None),
             last_hf_error: Mutex::new(None),
@@ -111,6 +107,10 @@ impl ModelResolver {
         };
 
         let (name, metadata_error) = resolve_model_name(&reply, self.served_model.as_deref());
+        let served_name = match reply {
+            ModelsEndpointReply::Resolved(id) => Some(id),
+            _ => None,
+        };
         let Some(name) = name else {
             return ModelResolution {
                 model: None,
@@ -130,13 +130,8 @@ impl ModelResolver {
             Some(enriched) => enriched,
             None => ModelInfo::named(name),
         };
-        // The avatar's owner is the repo the launch loaded, never the served
-        // name: a `--served-model-name a/b` must not pick `a`'s avatar.
-        model.hf_org = self
-            .hf_repo
-            .as_deref()
-            .or(root.as_deref().filter(|_| self.root_is_repo))
-            .and_then(hf_org_of);
+        model.served_name = served_name;
+        model.root = root.filter(|_| self.root_is_repo);
 
         ModelResolution {
             model: Some(model),
@@ -241,11 +236,8 @@ async fn fetch_hf_model_info(
     // `org/name` shape, and a filesystem path (a local-directory launch
     // that `normalize_model_id` could not map back to a repo id) is not
     // an HF repo either.
-    if !model_id.contains('/') || model_id.starts_with(['/', '.', '~']) {
-        return None;
-    }
-
-    let url = format!("https://huggingface.co/api/models/{}", model_id);
+    let repo = identity::repo_of(model_id)?;
+    let url = format!("{}/api/models/{repo}", hf_base()?);
 
     // Same bound as the engine probes: this runs inside the engine poll round.
     let hf_client = reqwest::Client::builder()
@@ -326,7 +318,7 @@ async fn fetch_hf_model_info(
         .and_then(|s| s.parameters.as_ref())
         .and_then(format_tensor_type);
 
-    let model_type = hf.config.as_ref().and_then(|c| c.model_type.clone());
+    let model_type = short(hf.config.as_ref().and_then(|c| c.model_type.clone()));
 
     let result = ModelInfo {
         parameter_size,
@@ -334,7 +326,7 @@ async fn fetch_hf_model_info(
         precision,
         tensor_type,
         model_type,
-        pipeline_tag: hf.pipeline_tag,
+        pipeline_tag: short(hf.pipeline_tag),
         ..ModelInfo::named(model_id)
     };
 
@@ -401,34 +393,35 @@ pub(super) fn normalize_model_id(id: &str) -> String {
     id.to_string()
 }
 
-/// The HF organization (or user) that owns the repo `id` names: `org` of
-/// `org/name`, after `normalize_model_id` maps a hub-cache path back to its
-/// repo id. `None` for a bare name, a filesystem path, or an `org` that is not
-/// a valid HF name (it goes into a URL path).
+/// A word off Hugging Face, unless it is far longer than any real one: its
+/// repo's owner may write anything there.
+pub(super) fn short(word: Option<String>) -> Option<String> {
+    word.filter(|word| word.len() <= 64)
+}
+
+/// The HF organization (or user) that owns the repo `id` names
+/// (`identity::repo_of`).
 pub(crate) fn hf_org_of(id: &str) -> Option<String> {
-    let id = normalize_model_id(id);
-    if id.starts_with(['/', '.', '~']) {
-        return None;
-    }
-    let (org, name) = id.split_once('/')?;
-    let valid_org = !org.is_empty()
-        && org
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
-    (valid_org && !name.is_empty() && !name.contains('/')).then(|| org.to_string())
+    let repo = identity::repo_of(id)?;
+    repo.split_once('/').map(|(org, _)| org.to_string())
 }
 
-/// Every org's avatar looked up so far — a hit or a miss, for the process
-/// lifetime (avatars change rarely, and a restart re-reads them) — and the
-/// orgs being looked up or cooling down after a failed lookup.
-pub(crate) struct AvatarCache {
-    base: String,
-    orgs: std::sync::Mutex<HashMap<String, AvatarState>>,
+/// What was looked up on Hugging Face so far, each org's avatar and each
+/// clue's model (`identity::clues`): a hit or a miss, for the process
+/// lifetime (they change rarely, and a restart re-reads them), and what is
+/// being looked up or cooling down after a failed lookup.
+pub(crate) struct HfCache {
+    /// `None` when the operator turned Hugging Face off: nothing is asked.
+    base: Option<String>,
+    avatars: Lookups<String>,
+    models: Lookups<Identity>,
 }
 
-enum AvatarState {
+type Lookups<T> = std::sync::Mutex<HashMap<String, Lookup<T>>>;
+
+enum Lookup<T> {
     /// A hit, or a miss (`None`): never asked again.
-    Known(Option<String>),
+    Known(Option<T>),
     /// A lookup is running; the next poll after it ends reads its result.
     InFlight,
     /// The last lookup failed at this instant: retried after `HF_RETRY_COOLDOWN`.
@@ -442,53 +435,110 @@ const HF_BASE: &str = if cfg!(test) {
     "https://huggingface.co"
 };
 
-/// Shared by every engine: one lookup per org.
-pub(crate) static HF_AVATARS: LazyLock<Arc<AvatarCache>> =
-    LazyLock::new(|| Arc::new(AvatarCache::new(HF_BASE)));
+/// Where Hugging Face is asked; `None` with `HF_HUB_OFFLINE` set in the
+/// dashboard's own environment, as Hugging Face's libraries read it.
+fn hf_base() -> Option<&'static str> {
+    static OFFLINE: LazyLock<bool> =
+        LazyLock::new(|| std::env::var("HF_HUB_OFFLINE").is_ok_and(|value| is_on(&value)));
+    (!*OFFLINE).then_some(HF_BASE)
+}
 
-impl AvatarCache {
-    pub(crate) fn new(base: &str) -> Self {
+fn is_on(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "1" | "on" | "yes" | "true"
+    )
+}
+
+/// Shared by every engine: one lookup per org and per clue.
+pub(crate) static HF_CACHE: LazyLock<Arc<HfCache>> =
+    LazyLock::new(|| Arc::new(HfCache::new(hf_base())));
+
+impl HfCache {
+    pub(crate) fn new(base: Option<&str>) -> Self {
         Self {
-            base: base.to_string(),
-            orgs: std::sync::Mutex::default(),
+            base: base.map(str::to_string),
+            avatars: Lookups::default(),
+            models: Lookups::default(),
         }
     }
 
     /// The avatar URL of HF org (or user) `org`, `None` when it has none or it
-    /// is not known yet. Never waits on the network: an org neither known,
-    /// nor in flight, nor cooling down starts one lookup in the background.
+    /// is not known yet.
     pub(crate) fn avatar(self: &Arc<Self>, org: &str) -> Option<String> {
-        let mut orgs = self.orgs.lock().unwrap_or_else(|e| e.into_inner());
-        let failed_before = match orgs.get(org) {
-            Some(AvatarState::Known(avatar)) => return avatar.clone(),
-            Some(AvatarState::InFlight) => return None,
-            Some(AvatarState::Failed(when)) if when.elapsed() < HF_RETRY_COOLDOWN => return None,
-            Some(AvatarState::Failed(_)) => true,
+        self.known(
+            "avatar",
+            |cache| &cache.avatars,
+            org,
+            |base, org| async move { lookup_avatar(&base, &org).await },
+        )
+        .flatten()
+    }
+
+    /// The published model the first of `clues` that names one leads to.
+    /// `None` when none does, or when one before it is not known yet: a worse
+    /// clue does not stand in meanwhile.
+    pub(crate) fn model(self: &Arc<Self>, clues: &[String]) -> Option<Identity> {
+        for clue in clues {
+            let model = self.known(
+                "model",
+                |cache| &cache.models,
+                clue,
+                |base, clue| async move { identity::look_up(&base, &clue).await },
+            )?;
+            if model.is_some() {
+                return model;
+            }
+        }
+        None
+    }
+
+    /// What a lookup of `key` found, `None` while that is not known. Never
+    /// waits on the network: a key neither known, nor in flight, nor cooling
+    /// down starts one lookup in the background.
+    fn known<T, F>(
+        self: &Arc<Self>,
+        what: &'static str,
+        lookups: fn(&Self) -> &Lookups<T>,
+        key: &str,
+        look_up: impl FnOnce(String, String) -> F,
+    ) -> Option<Option<T>>
+    where
+        T: Clone + std::fmt::Debug + Send + 'static,
+        F: std::future::Future<Output = Result<Option<T>, String>> + Send + 'static,
+    {
+        let base = self.base.clone()?;
+        let mut entries = lookups(self).lock().unwrap_or_else(|e| e.into_inner());
+        let failed_before = match entries.get(key) {
+            Some(Lookup::Known(found)) => return Some(found.clone()),
+            Some(Lookup::InFlight) => return None,
+            Some(Lookup::Failed(when)) if when.elapsed() < HF_RETRY_COOLDOWN => return None,
+            Some(Lookup::Failed(_)) => true,
             None => false,
         };
-        orgs.insert(org.to_string(), AvatarState::InFlight);
-        let (cache, org) = (Arc::clone(self), org.to_string());
+        entries.insert(key.to_string(), Lookup::InFlight);
+        let answer = look_up(base, key.to_string());
+        let (cache, key) = (Arc::clone(self), key.to_string());
         tokio::spawn(async move {
-            let state = match lookup_avatar(&cache.base, &org).await {
-                Ok(avatar) => {
-                    tracing::debug!(org, avatar = ?avatar, "Looked up HF avatar");
-                    AvatarState::Known(avatar)
+            let state = match answer.await {
+                Ok(found) => {
+                    tracing::debug!(key, ?found, "Looked up HF {what}");
+                    Lookup::Known(found)
                 }
-                // Warn once per org: an offline host fails every cooldown.
+                // Warn once per key: an offline host fails every cooldown.
                 Err(error) if failed_before => {
-                    tracing::debug!(org, %error, "HF avatar lookup failed again");
-                    AvatarState::Failed(Instant::now())
+                    tracing::debug!(key, %error, "HF {what} lookup failed again");
+                    Lookup::Failed(Instant::now())
                 }
                 Err(error) => {
-                    tracing::warn!(org, %error, "HF avatar lookup failed");
-                    AvatarState::Failed(Instant::now())
+                    tracing::warn!(key, %error, "HF {what} lookup failed");
+                    Lookup::Failed(Instant::now())
                 }
             };
-            cache
-                .orgs
+            lookups(&cache)
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .insert(org, state);
+                .insert(key, state);
         });
         None
     }
@@ -619,9 +669,9 @@ struct HfSafetensors {
 }
 
 #[derive(Deserialize)]
-struct HfConfig {
+pub(super) struct HfConfig {
     #[serde(default)]
-    model_type: Option<String>,
+    pub(super) model_type: Option<String>,
     quantization_config: Option<HfQuantizationConfig>,
 }
 
@@ -828,51 +878,91 @@ mod tests {
             "~/m/x",
             "a/b/c",
             "a b/c",
+            "a/..",
+            "dir/secret-7b.gguf",
+            "dir/secret-7b.infernix",
             "/x",
         ] {
             assert_eq!(hf_org_of(not_a_repo), None, "{not_a_repo}");
         }
     }
 
-    /// The avatar's owner is the repo the launch loaded: a served name with a
-    /// `/` does not win over it, vLLM's `data[0].root` stands in when the
-    /// launch is unknown, SGLang's (its served name) never does, and a served
-    /// name alone names nobody. Inside the HF cooldown, so the enrichment
-    /// cannot reach the network.
+    /// The id as the engine lists it goes out beside the name it is shown
+    /// under, and vLLM's `data[0].root` as what it loaded. SGLang's `root` is
+    /// its served name, and an engine that lists nothing has no served name.
     #[tokio::test]
-    async fn hf_org_comes_from_the_loaded_repo_never_the_served_name() {
+    async fn the_served_name_and_the_root_are_the_engines_own() {
         use super::super::test_server::TestServer;
-        const ROOT_QWEN: &str =
-            r#"{"data":[{"id":"team/alias","root":"/hub/models--Qwen--Qwen3-8B/snapshots/abc"}]}"#;
-        let cases = [
-            (
-                Some("meta-llama/Llama-3.1-8B"),
-                true,
-                r#"{"data":[{"id":"team/alias"}]}"#,
-                Some("meta-llama"),
-            ),
-            (None, true, ROOT_QWEN, Some("Qwen")),
-            // SGLang: `root` is `--served-model-name`, not a repo.
-            (
-                None,
-                false,
-                r#"{"data":[{"id":"team/alias","root":"team/alias"}]}"#,
-                None,
-            ),
-            (None, false, ROOT_QWEN, None),
-            (None, true, r#"{"data":[{"id":"team/alias"}]}"#, None),
-        ];
-        for (repo, root_is_repo, body, org) in cases {
+        const BODY: &str = r#"{"data":[{"id":"alias","root":"/hub/Qwen3-8B"}]}"#;
+        for (root_is_repo, body, served, root) in [
+            (true, BODY, Some("alias"), Some("/hub/Qwen3-8B")),
+            (false, BODY, Some("alias"), None),
+            (true, r#"{"data":[]}"#, None, None),
+        ] {
             let server = TestServer::start(move |_| (200, body.to_string())).await;
-            let mut resolver = ModelResolver::new(None);
-            resolver.hf_repo = repo.map(str::to_string);
+            let mut resolver = ModelResolver::new(Some("Qwen/Qwen3-8B".into()));
             resolver.root_is_repo = root_is_repo;
-            *resolver.last_hf_error.lock().await = Some(Instant::now());
             let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
             let model = resolver.resolve(&http).await.model.expect("a model");
-            assert_eq!(model.name, "team/alias", "display name unchanged");
-            assert_eq!(model.hf_org.as_deref(), org, "{body}");
+            assert_eq!(model.name, "Qwen/Qwen3-8B", "display name unchanged");
+            assert_eq!(model.served_name.as_deref(), served);
+            assert_eq!(model.root.as_deref(), root);
         }
+    }
+
+    #[test]
+    fn hugging_face_is_off_as_its_own_libraries_read_the_switch() {
+        for on in ["1", "true", "YES", "On"] {
+            assert!(is_on(on), "{on}");
+        }
+        for off in ["", "0", "false", "no"] {
+            assert!(!is_on(off), "{off}");
+        }
+    }
+
+    /// Turned off, neither lookup starts.
+    #[tokio::test]
+    async fn an_offline_cache_asks_nothing() {
+        let cache = Arc::new(HfCache::new(None));
+        assert_eq!(cache.avatar("Qwen"), None);
+        assert_eq!(cache.model(&["qwen3-8b".into()]), None);
+        assert!(cache.avatars.lock().unwrap().is_empty());
+        assert!(cache.models.lock().unwrap().is_empty());
+    }
+
+    /// The clues are asked in order, one at a time: a miss passes on to the
+    /// next one, and a failure does not, so that a worse clue never stands in
+    /// for a better one that could not be asked.
+    #[tokio::test]
+    async fn a_worse_clue_is_asked_only_once_a_better_one_missed() {
+        use super::super::test_server::TestServer;
+        let server = TestServer::start(|request| match request.path.as_str() {
+            p if p.starts_with("/api/models/down/") => (503, String::new()),
+            p if p.starts_with("/api/models/Qwen/Qwen3-8B") => {
+                (200, r#"{"id":"Qwen/Qwen3-8B"}"#.into())
+            }
+            _ => (404, String::new()),
+        })
+        .await;
+        let cache = Arc::new(HfCache::new(Some(&server.url)));
+        let ask = |clues: [&str; 2]| {
+            let (cache, clues) = (cache.clone(), clues.map(str::to_string));
+            async move {
+                for _ in 0..100 {
+                    if let Some(model) = cache.model(&clues) {
+                        return Some(model.name);
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                None
+            }
+        };
+        assert_eq!(
+            ask(["team/alias", "Qwen/Qwen3-8B"]).await.as_deref(),
+            Some("Qwen3-8B")
+        );
+        assert_eq!(ask(["down/x", "Qwen/Qwen3-8B"]).await, None);
+        assert_eq!(server.requests().len(), 3, "each clue once");
     }
 
     /// Organizations first, then users on a 404; a 404 from both is a miss.
@@ -944,11 +1034,11 @@ mod tests {
     }
 
     /// Wait for the background lookup of `org` to land in `cache`.
-    async fn settled(cache: &AvatarCache, org: &str) {
+    async fn settled(cache: &HfCache, org: &str) {
         for _ in 0..500 {
             let in_flight = matches!(
-                cache.orgs.lock().unwrap().get(org),
-                Some(AvatarState::InFlight)
+                cache.avatars.lock().unwrap().get(org),
+                Some(Lookup::InFlight)
             );
             if !in_flight {
                 return;
@@ -973,7 +1063,7 @@ mod tests {
             _ => (404, String::new(), Duration::ZERO),
         })
         .await;
-        let cache = Arc::new(AvatarCache::new(&server.url));
+        let cache = Arc::new(HfCache::new(Some(&server.url)));
         assert_eq!(cache.avatar("Qwen"), None, "not known yet");
         assert_eq!(cache.avatar("Qwen"), None, "in flight");
         settled(&cache, "Qwen").await;
@@ -1002,7 +1092,7 @@ mod tests {
             ),
         })
         .await;
-        let cache = Arc::new(AvatarCache::new(&server.url));
+        let cache = Arc::new(HfCache::new(Some(&server.url)));
         cache.avatar("bad");
         settled(&cache, "bad").await;
         cache.avatar("Qwen");
@@ -1011,9 +1101,9 @@ mod tests {
         assert_eq!(cache.avatar("bad"), None);
         assert_eq!(server.requests().len(), 2, "bad is cooling down");
 
-        cache.orgs.lock().unwrap().insert(
+        cache.avatars.lock().unwrap().insert(
             "bad".into(),
-            AvatarState::Failed(Instant::now() - HF_RETRY_COOLDOWN),
+            Lookup::Failed(Instant::now() - HF_RETRY_COOLDOWN),
         );
         cache.avatar("bad");
         settled(&cache, "bad").await;

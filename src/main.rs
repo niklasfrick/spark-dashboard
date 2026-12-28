@@ -127,8 +127,8 @@ struct RunArgs {
     /// Shows simulated GPUs (two, or --simulate-gpus N; 0 also means two), a
     /// vLLM and an Ollama engine, and simulated CPU, memory, disk and
     /// network. NVML and engine detection are off, --engine/--engine-url are
-    /// ignored, and the clock starts at 2026-01-01 12:00 UTC. Hugging Face
-    /// avatars of the demo models are still fetched.
+    /// ignored, and the clock starts at 2026-01-01 12:00 UTC. The
+    /// demo models are still looked up on Hugging Face.
     #[arg(
         long,
         env = "SPARK_DASHBOARD_DEMO",

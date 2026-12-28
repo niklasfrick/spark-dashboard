@@ -16,12 +16,12 @@ pub struct DetectedEngine {
     /// fallback when `/v1/models` returns a bare slug without the HF-style
     /// `Provider/` prefix that the operator actually started the server with.
     pub served_model: Option<String>,
-    /// The Hugging Face repo the launch loaded, whatever it serves it as:
-    /// vLLM's `--model`/`serve <id>`, SGLang's `--model-path`/`--model`/
-    /// `serve <id>` (never `--served-model-name`), llama.cpp's `-hf` repo
-    /// without its `:quant`, or its hub-cache `-m` path. Where the model's
-    /// avatar comes from; the display name stays `served_model`'s.
-    pub hf_repo: Option<String>,
+    /// What the launch loaded, as its command line spells it and whatever it
+    /// serves it as: a repo id, a hub-cache path, or a local file or
+    /// directory. Never a served name (`--served-model-name`, `--alias`). The
+    /// best clue to which published model it is (`identity::clues`); the
+    /// display name stays `served_model`'s.
+    pub model_source: Option<String>,
     /// Host-namespace PIDs belonging to this engine: the detected process and
     /// its descendants (native scan), or every process `docker top` reports
     /// for the container. Matched against NVML's per-device compute-process
@@ -383,9 +383,9 @@ fn join_on_endpoint(candidates: &mut Vec<DetectedEngine>, candidate: DetectedEng
     if container_names_model || existing.served_model.is_none() {
         existing.served_model = candidate.served_model;
     }
-    // One server, one repo: either view's will do.
-    if existing.hf_repo.is_none() {
-        existing.hf_repo = candidate.hf_repo;
+    // One server, one model: either view's will do.
+    if existing.model_source.is_none() {
+        existing.model_source = candidate.model_source;
     }
     if candidate.deployment_mode == DeploymentMode::Docker {
         existing.deployment_mode = DeploymentMode::Docker;
@@ -461,8 +461,8 @@ fn absorb_container_processes(
             if container.served_model.is_none() {
                 container.served_model = c.served_model.take();
             }
-            if container.hf_repo.is_none() {
-                container.hf_repo = c.hf_repo.take();
+            if container.model_source.is_none() {
+                container.model_source = c.model_source.take();
             }
         }
         false
@@ -934,33 +934,31 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
     }
 }
 
-/// The HF repo named on a pre-joined command line (`DetectedEngine::hf_repo`).
+/// What a pre-joined command line loaded (`DetectedEngine::model_source`).
 #[cfg(any(target_os = "linux", test))]
-fn parse_repo_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
+fn parse_source_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
     match engine_type {
         EngineType::Vllm => parse_model_from_command_str(cmd),
         EngineType::Sglang => sglang_model_arg(
             &cmd.split_whitespace().collect::<Vec<_>>(),
-            &SGLANG_REPO_FLAGS,
+            &SGLANG_SOURCE_FLAGS,
         ),
         EngineType::Ollama => None,
         EngineType::LlamaCpp => {
-            llamacpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None).hf_repo_id()
+            llamacpp_launch(&cmd.split_whitespace().collect::<Vec<_>>(), |_| None).model_source()
         }
         EngineType::Infernix => {
-            infernix_launch(&cmd.split_whitespace().collect::<Vec<_>>()).hf_repo()
+            infernix_launch(&cmd.split_whitespace().collect::<Vec<_>>()).artifact
         }
-        // A `.basalt` model file names no repo.
-        EngineType::Hibana | EngineType::Basalt => None,
-        EngineType::TensorRtLlm => {
-            trtllm_launch(&cmd.split_whitespace().collect::<Vec<_>>()).hf_repo()
-        }
-        EngineType::TensorFold => {
-            tensorfold_launch(&cmd.split_whitespace().collect::<Vec<_>>())?.hf_repo()
-        }
+        EngineType::Hibana => None,
+        EngineType::Basalt => basalt_launch(&cmd.split_whitespace().collect::<Vec<_>>()).model,
+        EngineType::TensorRtLlm => trtllm_launch(&cmd.split_whitespace().collect::<Vec<_>>()).model,
+        EngineType::TensorFold => tensorfold_launch(&cmd.split_whitespace().collect::<Vec<_>>())?
+            .model()
+            .map(str::to_string),
         EngineType::Dgpp => dgpp_launch(&cmd.split_whitespace().collect::<Vec<_>>())
             .filter(DgppLaunch::serves_http)?
-            .hf_repo(),
+            .model_source(),
     }
 }
 
@@ -1542,17 +1540,10 @@ impl LlamaCppLaunch {
             .map(str::to_string)
     }
 
-    /// The HF repo it loaded: `-hf`'s without the `:quant` suffix, else a
-    /// `-m` path into the HF hub cache (`…/models--Org--Repo/…`). `None` for
-    /// a plain local GGUF, whatever its alias.
-    fn hf_repo_id(&self) -> Option<String> {
-        let hf_repo = self
-            .hf_repo
-            .as_deref()
-            .map(|repo| repo.split_once(':').map_or(repo, |(repo, _quant)| repo));
-        hf_repo
-            .or(self.model.as_deref().filter(|m| m.contains("models--")))
-            .map(str::to_string)
+    /// What it loaded: the `-hf` repo, else the `-m` path. A `-dr` repo is
+    /// Docker Hub's, not Hugging Face's.
+    fn model_source(&self) -> Option<String> {
+        self.hf_repo.clone().or_else(|| self.model.clone())
     }
 
     /// Where it listens over TCP: the first TCP address of its `--host`,
@@ -1742,15 +1733,6 @@ impl InfernixLaunch {
         let port = self.port.unwrap_or(super::infernix::DEFAULT_PORT);
         (port != 0).then(|| llamacpp_endpoint(self.host.as_deref(), port))
     }
-
-    /// The HF repo it loaded: an artifact path into the HF hub cache
-    /// (`…/models--Org--Repo/…`). A `.infernix` file anywhere else names no
-    /// repo, whatever its file name says.
-    fn hf_repo(&self) -> Option<String> {
-        self.artifact
-            .clone()
-            .filter(|artifact| artifact.contains("models--"))
-    }
 }
 
 /// Where `infernix-serve` is among a command's words: the program itself
@@ -1765,14 +1747,15 @@ fn infernix_serve_position<S: AsRef<str>>(args: &[S]) -> Option<usize> {
 /// or a container command that runs it behind a wrapper.
 fn infernix_launch<S: AsRef<str>>(args: &[S]) -> InfernixLaunch {
     let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
-    let args = match infernix_serve_position(&args) {
+    let program = infernix_serve_position(&args);
+    let args = match program {
         Some(program) => &args[program + 1..],
         None => &args[..],
     };
     let mut launch = InfernixLaunch {
         artifact: args
             .first()
-            .filter(|arg| !arg.starts_with('-'))
+            .filter(|arg| program.is_some() && !arg.starts_with('-'))
             .map(|arg| arg.to_string()),
         ..InfernixLaunch::default()
     };
@@ -1794,9 +1777,9 @@ fn infernix_launch<S: AsRef<str>>(args: &[S]) -> InfernixLaunch {
 }
 
 /// What a Basalt server's launch says, from its arguments
-/// (`serve/config.py`): `--host`, `--port` and `--alias`, each either as
-/// `--port N` or `--port=N`, the last of a repeated one counting, as
-/// argparse reads them. A `--config` file can set them instead, which no
+/// (`serve/config.py`): `--host`, `--port`, `--alias` and `--model`, each
+/// either as `--port N` or `--port=N`, the last of a repeated one counting,
+/// as argparse reads them. A `--config` file can set them instead, which no
 /// scan reads: the defaults then stand.
 #[derive(Debug, Default, PartialEq)]
 struct BasaltLaunch {
@@ -1807,6 +1790,9 @@ struct BasaltLaunch {
     /// `--alias`: the name the API reports the model under, when the launch
     /// overrides the one stored in the model file.
     alias: Option<String>,
+    /// The `.basalt` model file: the launcher's first argument, `--model` on
+    /// the server it execs.
+    model: Option<String>,
 }
 
 impl BasaltLaunch {
@@ -1824,7 +1810,14 @@ impl BasaltLaunch {
 /// server's argv, or the `basalt serve` launcher's, which passes its
 /// options on.
 fn basalt_launch<S: AsRef<str>>(args: &[S]) -> BasaltLaunch {
-    let mut launch = BasaltLaunch::default();
+    let mut launch = BasaltLaunch {
+        model: basalt_serve_position(args)
+            .and_then(|launcher| args.get(launcher + 2))
+            .map(AsRef::as_ref)
+            .filter(|word| !word.starts_with('-'))
+            .map(str::to_string),
+        ..BasaltLaunch::default()
+    };
     let mut i = 0;
     while i < args.len() {
         let (flag, inline) = match args[i].as_ref().split_once('=') {
@@ -1836,6 +1829,7 @@ fn basalt_launch<S: AsRef<str>>(args: &[S]) -> BasaltLaunch {
             "--host" => launch.host = value.map(str::to_string),
             "--port" => launch.port = value.and_then(|v| v.parse().ok()),
             "--alias" => launch.alias = value.map(str::to_string),
+            "--model" => launch.model = value.map(str::to_string),
             _ => {
                 i += 1;
                 continue;
@@ -1884,14 +1878,6 @@ impl TrtllmLaunch {
         }
         let directory = model.trim_end_matches('/');
         directory.rsplit('/').next().map(str::to_string)
-    }
-
-    /// The HF repo it loaded: a model of the `org/name` shape that is not a
-    /// path.
-    fn hf_repo(&self) -> Option<String> {
-        self.model
-            .clone()
-            .filter(|model| !model.starts_with(['/', '.', '~']) && model.matches('/').count() == 1)
     }
 }
 
@@ -2009,14 +1995,6 @@ impl TensorFoldLaunch {
         let model = self.model()?.trim_end_matches('/');
         model.rsplit('/').next().map(str::to_string)
     }
-
-    /// The HF repo it loaded: a model of the `org/name` shape that is not a
-    /// path.
-    fn hf_repo(&self) -> Option<String> {
-        self.model()
-            .filter(|model| !model.starts_with(['/', '.', '~']) && model.matches('/').count() == 1)
-            .map(str::to_string)
-    }
 }
 
 /// Read a `tensorfold serve` launch off a command's words, from `serve` on
@@ -2112,18 +2090,9 @@ impl DgppLaunch {
         dir.rsplit('/').next().map(str::to_string)
     }
 
-    fn hf_repo(&self) -> Option<String> {
-        if let Some(model) = self
-            .model
-            .as_deref()
-            .filter(|m| !m.starts_with(['/', '.', '~']) && m.matches('/').count() == 1)
-        {
-            return Some(model.to_string());
-        }
-        let dir = self.checkpoint_dir.as_deref()?;
-        let normalized = super::model_info::normalize_model_id(dir);
-        (!normalized.starts_with(['/', '.', '~']) && normalized.matches('/').count() == 1)
-            .then_some(normalized)
+    /// What it loaded: `--model`, else the checkpoint directory.
+    fn model_source(&self) -> Option<String> {
+        self.model.clone().or_else(|| self.checkpoint_dir.clone())
     }
 }
 
@@ -2426,7 +2395,7 @@ fn engines_from_processes(
         let Some(engine_type) = engine_type else {
             continue;
         };
-        let (endpoint, fallback_endpoints, served_model, hf_repo) = match engine_type {
+        let (endpoint, fallback_endpoints, served_model, model_source) = match engine_type {
             EngineType::Ollama => {
                 let value = env_of(pid, "OLLAMA_HOST");
                 if value.is_err() {
@@ -2457,7 +2426,7 @@ fn engines_from_processes(
                     endpoint,
                     fallback_endpoints,
                     launch.served_model(),
-                    launch.hf_repo_id(),
+                    launch.model_source(),
                 )
             }
             EngineType::Infernix => {
@@ -2469,8 +2438,7 @@ fn engines_from_processes(
                     );
                     continue;
                 };
-                let hf_repo = launch.hf_repo();
-                (endpoint, Vec::new(), launch.model_id, hf_repo)
+                (endpoint, Vec::new(), launch.model_id, launch.artifact)
             }
             EngineType::Hibana => {
                 let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
@@ -2482,7 +2450,7 @@ fn engines_from_processes(
             EngineType::Basalt => {
                 let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
                 let launch = basalt_launch(&args);
-                (launch.endpoint(), Vec::new(), launch.alias, None)
+                (launch.endpoint(), Vec::new(), launch.alias, launch.model)
             }
             EngineType::TensorRtLlm => {
                 let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
@@ -2491,7 +2459,7 @@ fn engines_from_processes(
                     launch.endpoint(),
                     Vec::new(),
                     launch.served_model(),
-                    launch.hf_repo(),
+                    launch.model,
                 )
             }
             EngineType::TensorFold => {
@@ -2508,7 +2476,7 @@ fn engines_from_processes(
                     endpoint,
                     Vec::new(),
                     launch.served_model(),
-                    launch.hf_repo(),
+                    launch.model().map(str::to_string),
                 )
             }
             EngineType::Dgpp => {
@@ -2526,24 +2494,24 @@ fn engines_from_processes(
                     endpoint,
                     endpoints.collect(),
                     launch.served_model(),
-                    launch.hf_repo(),
+                    launch.model_source(),
                 )
             }
             EngineType::Vllm | EngineType::Sglang => {
                 let default_endpoint = format!("http://localhost:{}", default_port(&engine_type));
                 let endpoint =
                     parse_endpoint_from_args(cmd, &default_endpoint).unwrap_or(default_endpoint);
-                let (served_model, hf_repo) = if engine_type == EngineType::Vllm {
+                let (served_model, model_source) = if engine_type == EngineType::Vllm {
                     let model = parse_model_from_args(cmd);
                     (model.clone(), model)
                 } else {
                     let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
                     (
                         parse_sglang_model_from_args(cmd),
-                        sglang_model_arg(&args, &SGLANG_REPO_FLAGS),
+                        sglang_model_arg(&args, &SGLANG_SOURCE_FLAGS),
                     )
                 };
-                (endpoint, Vec::new(), served_model, hf_repo)
+                (endpoint, Vec::new(), served_model, model_source)
             }
         };
         match seen_endpoints.get(&(engine_type.clone(), endpoint.clone())) {
@@ -2555,7 +2523,7 @@ fn engines_from_processes(
                     endpoint,
                     deployment_mode: DeploymentMode::Native,
                     served_model,
-                    hf_repo,
+                    model_source,
                     pids: vec![pid],
                     server_pids: Vec::new(),
                     container_id: None,
@@ -2852,8 +2820,8 @@ fn parse_sglang_model_from_args(args: &[OsString]) -> Option<String> {
 /// prefers them.
 const SGLANG_MODEL_FLAGS: [&str; 3] = ["--model-path", "--model", "--served-model-name"];
 
-/// The flags naming the HF repo SGLang loads: never `--served-model-name`.
-const SGLANG_REPO_FLAGS: [&str; 2] = ["--model-path", "--model"];
+/// The flags naming what SGLang loads: never `--served-model-name`.
+const SGLANG_SOURCE_FLAGS: [&str; 2] = ["--model-path", "--model"];
 
 /// Shared by the OsString and pre-joined-string forms.
 fn parse_sglang_model_parts<S: AsRef<str>>(args: &[S]) -> Option<String> {
@@ -3084,7 +3052,7 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
         };
         let env_var = |name: &str| env_var_in(env.iter().map(|e| e.as_bytes()), name);
 
-        let (endpoint, fallback_endpoints, served_model, hf_repo) = if engine_type
+        let (endpoint, fallback_endpoints, served_model, model_source) = if engine_type
             == EngineType::Ollama
         {
             // Ollama listens where the container's OLLAMA_HOST says — the
@@ -3148,7 +3116,7 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                 endpoint,
                 endpoints.collect(),
                 launch.served_model(),
-                launch.hf_repo_id(),
+                launch.model_source(),
             )
         } else {
             // The port it listens on inside the container from its own
@@ -3201,10 +3169,10 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                     .iter()
                     .find_map(|c| parse_model_for(&engine_type, c))
             });
-            let hf_repo = parse_repo_for(&engine_type, container_cmd).or_else(|| {
+            let model_source = parse_source_for(&engine_type, container_cmd).or_else(|| {
                 commands
                     .iter()
-                    .find_map(|c| parse_repo_for(&engine_type, c))
+                    .find_map(|c| parse_source_for(&engine_type, c))
             });
 
             // No `--port` in the command or the container's process list
@@ -3236,7 +3204,7 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
                 );
                 continue;
             };
-            (endpoint, endpoints.collect(), served_model, hf_repo)
+            (endpoint, endpoints.collect(), served_model, model_source)
         };
         tracing::debug!(
             "Docker engine candidate: image={}, endpoint={}, then {:?}, model={:?}",
@@ -3250,7 +3218,7 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             endpoint,
             deployment_mode: DeploymentMode::Docker,
             served_model,
-            hf_repo,
+            model_source,
             pids,
             server_pids,
             container_id: container.id.clone(),
@@ -3760,7 +3728,7 @@ mod tests {
             endpoint: endpoint.to_string(),
             deployment_mode: mode,
             served_model: None,
-            hf_repo: None,
+            model_source: None,
             pids: pids.to_vec(),
             server_pids: pids.to_vec(),
             container_id: None,
@@ -4343,14 +4311,12 @@ mod tests {
         );
     }
 
-    /// The HF repo — the avatar's owner — is what the launch loaded, never
-    /// the name it serves it under: SGLang's `--served-model-name` alone
-    /// names no repo, and llama.cpp's alias does not hide its `-hf` repo
-    /// (without the `:quant`) or its hub-cache `-m` path. A plain GGUF path
-    /// names none.
+    /// A model's source is what the launch loaded, never the name it serves
+    /// it under: SGLang's `--served-model-name` alone names none, and
+    /// llama.cpp's alias does not hide its `-hf` repo or its `-m` path.
     #[test]
-    fn the_hf_repo_is_what_the_launch_loaded_not_what_it_serves() {
-        let repo = |engine: EngineType, cmd: &str| parse_repo_for(&engine, cmd);
+    fn the_model_source_is_what_the_launch_loaded_not_what_it_serves() {
+        let repo = |engine: EngineType, cmd: &str| parse_source_for(&engine, cmd);
         assert_eq!(
             repo(
                 EngineType::Vllm,
@@ -4386,17 +4352,16 @@ mod tests {
         );
         assert_eq!(
             repo(EngineType::LlamaCpp, alias).as_deref(),
-            Some("org/repo")
-        );
-        let cached = "llama-server -m /hub/models--unsloth--Qwen3-GGUF/snapshots/abc/q.gguf";
-        assert_eq!(
-            repo(EngineType::LlamaCpp, cached).as_deref(),
-            Some("/hub/models--unsloth--Qwen3-GGUF/snapshots/abc/q.gguf"),
-            "a hub-cache path, de-mangled where the org is read (`hf_org_of`)"
+            Some("org/repo:Q4_K_M")
         );
         assert_eq!(
-            repo(EngineType::LlamaCpp, "llama-server -m /models/q.gguf -a q"),
-            None
+            repo(EngineType::LlamaCpp, "llama-server -m /models/q.gguf -a q").as_deref(),
+            Some("/models/q.gguf")
+        );
+        assert_eq!(
+            repo(EngineType::LlamaCpp, "llama-server -dr ai/qwen3"),
+            None,
+            "Docker Hub's, not Hugging Face's"
         );
         assert_eq!(repo(EngineType::Ollama, "ollama serve"), None);
     }
@@ -6046,7 +6011,7 @@ mod tests {
         let container = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("docker-env".into()),
-            hf_repo: None,
+            model_source: None,
             container_id: Some("c0ffee".into()),
             ..candidate("http://localhost:18092", DeploymentMode::Docker, &[700])
         };
@@ -6130,14 +6095,14 @@ mod tests {
         let host_view = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("/models/qwen.gguf".into()),
-            hf_repo: None,
+            model_source: None,
             fallback_endpoints: vec![llama.url.clone()],
             ..candidate(NOTHING_THERE, DeploymentMode::Native, &[500])
         };
         let container = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("docker-env".into()),
-            hf_repo: None,
+            model_source: None,
             container_id: Some("c0ffee".into()),
             ..candidate(&llama.url, DeploymentMode::Docker, &[])
         };
@@ -6240,13 +6205,13 @@ mod tests {
         let host_view = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("/models/qwen2.5-1.5b-instruct-q4_k_m.gguf".into()),
-            hf_repo: None,
+            model_source: None,
             ..candidate("http://localhost:8080", DeploymentMode::Native, &[500])
         };
         let container = DetectedEngine {
             engine_type: EngineType::LlamaCpp,
             served_model: Some("qwen-small".into()),
-            hf_repo: None,
+            model_source: None,
             container_id: Some("c0ffee".into()),
             ..candidate("http://localhost:8080", DeploymentMode::Docker, &[])
         };
@@ -6256,7 +6221,7 @@ mod tests {
 
         let unnamed = DetectedEngine {
             served_model: None,
-            hf_repo: None,
+            model_source: None,
             ..container
         };
         assert_eq!(joined([&host_view, &unnamed]), host_view.served_model);
@@ -6454,30 +6419,37 @@ mod tests {
         assert_eq!(engine.endpoint, "http://localhost:8000");
         assert!(engine.fallback_endpoints.is_empty());
         assert_eq!(engine.served_model.as_deref(), Some("qwen4-35b-a3b"));
-        assert_eq!(engine.hf_repo, None);
+        assert_eq!(
+            engine.model_source.as_deref(),
+            Some("/models/Qwen4-35B-A3B-NVFP4-FastQ-RHT16-Infernix.infernix")
+        );
         assert_eq!(engine.pids, [42]);
         assert_eq!(engine.deployment_mode, DeploymentMode::Native);
     }
 
     /// Its launch forms: infernix's defaults (127.0.0.1:8080), an address
-    /// to probe on, the last of a repeated flag, an IPv6 wildcard, and a
-    /// hub-cache artifact, the only kind with a provider.
+    /// to probe on, the last of a repeated flag, an IPv6 wildcard, and the
+    /// artifact.
     #[test]
     fn an_infernix_launch_reads_like_infernix_serve_reads_it() {
         let read = |line: &str| {
             let launch = infernix_launch(&line.split(' ').collect::<Vec<_>>());
-            (launch.endpoint(), launch.model_id.clone(), launch.hf_repo())
+            (launch.endpoint(), launch.model_id.clone(), launch.artifact)
         };
         assert_eq!(
             read("infernix-serve m.infernix"),
-            (Some("http://localhost:8080".into()), None, None)
+            (
+                Some("http://localhost:8080".into()),
+                None,
+                Some("m.infernix".into())
+            )
         );
         assert_eq!(
             read("infernix-serve m.infernix --host 192.168.1.5 --port 9000 --model-id a"),
             (
                 Some("http://192.168.1.5:9000".into()),
                 Some("a".into()),
-                None
+                Some("m.infernix".into())
             )
         );
         assert_eq!(
@@ -6489,15 +6461,10 @@ mod tests {
             Some("http://localhost:9000".into())
         );
         assert_eq!(read("infernix-serve m.infernix --port 0").0, None);
-        let hub = "/hub/models--Qwen--Qwen4-35B-A3B/snapshots/abc/q.infernix";
-        assert_eq!(
-            read(&format!("infernix-serve {hub} --port 9000"))
-                .2
-                .as_deref(),
-            Some(hub)
-        );
         // A --config file can name the artifact instead; then there is none.
         assert_eq!(read("infernix-serve --config serve.json").2, None);
+        // Another program's first argument is no artifact.
+        assert_eq!(read("/opt/nvidia/nvidia_entrypoint.sh bash").2, None);
         // A server bound to port 0 is not a candidate.
         assert!(scan(&[(7, None, "infernix-serve m.infernix --port 0")]).is_empty());
     }
@@ -6537,8 +6504,8 @@ mod tests {
             Some("qwen4-35b-a3b")
         );
         assert_eq!(
-            parse_repo_for(&EngineType::Infernix, &container.command),
-            None
+            parse_source_for(&EngineType::Infernix, &container.command).as_deref(),
+            Some("/models/Qwen4-35B-A3B-NVFP4-FastQ-RHT16-Infernix.infernix")
         );
     }
 
@@ -6758,7 +6725,7 @@ mod tests {
             assert_eq!(detected.len(), 1, "{line}");
             assert_eq!(detected[0].engine_type, EngineType::Hibana);
             assert_eq!(detected[0].served_model, None);
-            assert_eq!(detected[0].hf_repo, None);
+            assert_eq!(detected[0].model_source, None);
             detected[0].endpoint.clone()
         };
         assert_eq!(endpoint(HIBANA_LIVE, &[]), "http://localhost:18100");
@@ -6944,7 +6911,7 @@ mod tests {
         ));
         let command = "/opt/hibana/.venv/bin/hibana serve inkling";
         assert_eq!(parse_model_for(&EngineType::Hibana, command), None);
-        assert_eq!(parse_repo_for(&EngineType::Hibana, command), None);
+        assert_eq!(parse_source_for(&EngineType::Hibana, command), None);
     }
 
     /// A container's Hibana listens on its `--port` — on its own command, or
@@ -7088,7 +7055,10 @@ mod tests {
         assert_eq!(engine.endpoint, "http://localhost:8000");
         assert!(engine.fallback_endpoints.is_empty());
         assert_eq!(engine.served_model.as_deref(), Some("qwen4-35b-a3b"));
-        assert_eq!(engine.hf_repo, None);
+        assert_eq!(
+            engine.model_source.as_deref(),
+            Some("/srv/llm/models/qwen4-35b-a3b-basalt/Qwen4-35B-A3B-NVFP4.basalt")
+        );
         assert_eq!(engine.pids, [42, 43]);
         assert_eq!(engine.deployment_mode, DeploymentMode::Native);
     }
@@ -7103,7 +7073,7 @@ mod tests {
             (launch.endpoint(), launch.alias)
         };
         assert_eq!(
-            read("basalt serve m.basalt"),
+            read("basalt serve --config c.json"),
             ("http://localhost:8080".into(), None)
         );
         assert_eq!(
@@ -7123,10 +7093,15 @@ mod tests {
             parse_model_for(&EngineType::Basalt, "basalt serve m.basalt --alias qwen"),
             Some("qwen".into())
         );
-        assert_eq!(
-            parse_repo_for(&EngineType::Basalt, "basalt serve m.basalt"),
-            None
-        );
+        for (line, model) in [
+            ("basalt serve m.basalt", Some("m.basalt")),
+            ("sudo basalt serve m.basalt --port 9000", Some("m.basalt")),
+            ("basalt serve --config c.json", None),
+            ("python -m serve.server --model=m.basalt", Some("m.basalt")),
+        ] {
+            let source = parse_source_for(&EngineType::Basalt, line);
+            assert_eq!(source.as_deref(), model, "{line}");
+        }
     }
 
     /// A container is Basalt by its entrypoint, `basalt serve` (its image's
@@ -7356,7 +7331,10 @@ mod tests {
             engine.served_model.as_deref(),
             Some("nvidia/Qwen3-8B-NVFP4")
         );
-        assert_eq!(engine.hf_repo.as_deref(), Some("nvidia/Qwen3-8B-NVFP4"));
+        assert_eq!(
+            engine.model_source.as_deref(),
+            Some("nvidia/Qwen3-8B-NVFP4")
+        );
         let mut pids = engine.pids.clone();
         pids.sort_unstable();
         assert_eq!(pids, [100, 101, 102, 103, 104]);
@@ -7369,7 +7347,7 @@ mod tests {
     fn a_trtllm_launch_reads_like_its_server_reads_it() {
         let read = |line: &str| {
             let launch = trtllm_launch(&line.split(' ').collect::<Vec<_>>());
-            (launch.endpoint(), launch.served_model(), launch.hf_repo())
+            (launch.endpoint(), launch.served_model(), launch.model)
         };
         assert_eq!(
             read("trtllm-serve nvidia/Qwen3-8B-NVFP4"),
@@ -7381,7 +7359,11 @@ mod tests {
         );
         assert_eq!(
             read("trtllm-serve serve /models/qwen3/ --host 192.168.1.5 --port=9000"),
-            ("http://192.168.1.5:9000".into(), Some("qwen3".into()), None)
+            (
+                "http://192.168.1.5:9000".into(),
+                Some("qwen3".into()),
+                Some("/models/qwen3/".into())
+            )
         );
         assert_eq!(
             read("trtllm-serve org/m --port 9000 --port 9001 --served_model_name qwen"),
@@ -7415,8 +7397,8 @@ mod tests {
             Some("org/m".into())
         );
         assert_eq!(
-            parse_repo_for(&EngineType::TensorRtLlm, "trtllm-serve ./m"),
-            None
+            parse_source_for(&EngineType::TensorRtLlm, "trtllm-serve ./m").as_deref(),
+            Some("./m")
         );
     }
 
@@ -7626,7 +7608,10 @@ mod tests {
             assert_eq!(engine.engine_type, EngineType::TensorFold);
             assert_eq!(engine.endpoint, endpoint);
             assert_eq!(engine.served_model.as_deref(), Some("qwen3.5-2b"));
-            assert_eq!(engine.hf_repo, None);
+            assert_eq!(
+                engine.model_source.as_deref(),
+                Some("/srv/models/qwen35-2b")
+            );
         }
     }
 
@@ -7659,14 +7644,15 @@ mod tests {
     fn a_tensorfold_launch_reads_like_its_server_reads_it() {
         let read = |line: &str| {
             let launch = tensorfold_launch(&line.split(' ').collect::<Vec<_>>()).expect(line);
-            (launch.endpoint(), launch.served_model(), launch.hf_repo())
+            let source = launch.model().map(str::to_string);
+            (launch.endpoint(), launch.served_model(), source)
         };
         assert_eq!(
             read("tensorfold-native serve /srv/models/qwen35-2b/"),
             (
                 Some("http://localhost:8080".into()),
                 Some("qwen35-2b".into()),
-                None
+                Some("/srv/models/qwen35-2b/".into())
             )
         );
         assert_eq!(
@@ -7700,8 +7686,8 @@ mod tests {
             Some("m".into())
         );
         assert_eq!(
-            parse_repo_for(&EngineType::TensorFold, "tensorfold serve ./m"),
-            None
+            parse_source_for(&EngineType::TensorFold, "tensorfold serve ./m").as_deref(),
+            Some("./m")
         );
     }
 
@@ -8012,25 +7998,29 @@ mod tests {
     }
 
     /// Its alias names the model, else `--model`, else the checkpoint
-    /// directory; the HF repo is `--model`'s, or a hub-cache checkpoint's.
+    /// directory; what it loaded is `--model`, else the checkpoint directory.
     /// A `--config` launch that gives neither names none.
     #[test]
-    fn a_dgpp_launch_names_its_model_and_repo() {
-        for (line, model, repo) in [
+    fn a_dgpp_launch_names_its_model_and_source() {
+        for (line, model, source) in [
             ("dgpp-serve --model org/m", Some("org/m"), Some("org/m")),
             (
                 "dgpp-serve --model org/m --model-alias qwen",
                 Some("qwen"),
                 Some("org/m"),
             ),
-            ("dgpp-serve --checkpoint-dir /srv/qwen/", Some("qwen"), None),
+            (
+                "dgpp-serve --checkpoint-dir /srv/qwen/",
+                Some("qwen"),
+                Some("/srv/qwen/"),
+            ),
             ("dgpp-serve --config org/m", None, None),
             ("dgpp-serve --model org/m --rank 1", None, None),
         ] {
             let model_of = parse_model_for(&EngineType::Dgpp, line);
             assert_eq!(model_of.as_deref(), model, "{line}");
-            let repo_of = parse_repo_for(&EngineType::Dgpp, line);
-            assert_eq!(repo_of.as_deref(), repo, "{line}");
+            let source_of = parse_source_for(&EngineType::Dgpp, line);
+            assert_eq!(source_of.as_deref(), source, "{line}");
         }
     }
 

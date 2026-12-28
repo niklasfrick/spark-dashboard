@@ -177,6 +177,7 @@ fn loaded_model(entry: PsModel) -> Option<LoadedModel> {
     let hf_org = hf_org_of_name(&name);
     Some(LoadedModel {
         name,
+        official_name: None,
         parameter_size: present(details.parameter_size),
         quantization: present(details.quantization_level),
         size_bytes: bytes(entry.size),
@@ -191,11 +192,20 @@ fn loaded_model(entry: PsModel) -> Option<LoadedModel> {
     })
 }
 
-/// The HF org of a loaded model's name. Only a model pulled from Hugging
-/// Face (`hf.co/org/repo:tag`) names its repo; a library model (`qwen3:8b`)
-/// has no HF owner.
+/// What of a loaded model's name says which published model it is. Only one
+/// pulled from Hugging Face (`hf.co/org/repo:tag`) names its repo. The
+/// namespace of any other (`bob/llama3:8b`) is Ollama's own and is left out.
+pub(crate) fn clue_in(name: &str) -> &str {
+    if name.starts_with("hf.co/") || name.starts_with("huggingface.co/") {
+        return name;
+    }
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+/// The HF org of a loaded model's name, `None` where it names no repo: whose
+/// a library model (`qwen3:8b`) is, the poll looks up (`EngineState::identify`).
 pub(crate) fn hf_org_of_name(name: &str) -> Option<String> {
-    name.strip_prefix("hf.co/").and_then(hf_org_of)
+    hf_org_of(clue_in(name))
 }
 
 /// Whether a timestamp is Go's zero `time.Time` (`0001-01-01T00:00:00Z`),
@@ -423,6 +433,7 @@ mod tests {
     fn tinyllama() -> LoadedModel {
         LoadedModel {
             name: "tinyllama:latest".into(),
+            official_name: None,
             parameter_size: Some("1B".into()),
             quantization: Some("Q4_0".into()),
             size_bytes: 800_454_656,
@@ -559,6 +570,8 @@ mod tests {
     fn only_a_hugging_face_model_names_an_hf_org() {
         for (name, org) in [
             ("hf.co/bartowski/Qwen3-8B-GGUF:Q4_K_M", Some("bartowski")),
+            ("huggingface.co/bartowski/Qwen3-8B-GGUF", Some("bartowski")),
+            ("bob/llama3:8b", None),
             ("qwen3:8b", None),
             ("tinyllama:latest", None),
         ] {
@@ -734,6 +747,7 @@ mod tests {
             json["loaded_models"],
             serde_json::json!([{
                 "name": "tinyllama:latest",
+                "official_name": null,
                 "parameter_size": "1B",
                 "quantization": "Q4_0",
                 "size_bytes": 800454656u64,

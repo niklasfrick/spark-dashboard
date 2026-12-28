@@ -7,6 +7,7 @@ pub mod dgpp;
 mod finished_rates;
 pub mod hibana;
 pub mod histogram;
+mod identity;
 pub mod infernix;
 pub mod llamacpp;
 mod model_info;
@@ -243,18 +244,28 @@ pub struct ModelResolution {
 #[derive(Clone, Debug, serde::Serialize, PartialEq)]
 pub struct ModelInfo {
     pub name: String,
+    /// The id the engine's own API lists, as it wrote it; `None` when it
+    /// listed none, and `name` is the launch's.
+    pub served_name: Option<String>,
+    /// The published name of the model, without its org (`Qwen4-35B-A3B`);
+    /// `None` when it is not known which published model this is.
+    pub official_name: Option<String>,
     pub parameter_size: Option<String>,
     pub quantization: Option<String>,
     pub precision: Option<String>,
     pub tensor_type: Option<String>,
     pub model_type: Option<String>,
     pub pipeline_tag: Option<String>,
-    /// The HF organization (or user) owning the repo the engine loaded — from
-    /// its launch, never its served name. `None` when no HF repo is known.
+    /// The HF organization (or user) that made the model, or that owns the
+    /// repo the engine loaded while it is not known which model that is.
     pub hf_org: Option<String>,
     /// `hf_org`'s avatar picture on Hugging Face's CDN; `None` when it has
     /// none or it could not be read.
     pub avatar_url: Option<String>,
+    /// The repo or path the engine itself says it loaded (vLLM's `root`): a
+    /// clue to which published model this is, not reported.
+    #[serde(skip)]
+    pub root: Option<String>,
 }
 
 impl ModelInfo {
@@ -263,6 +274,8 @@ impl ModelInfo {
     pub fn named(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
+            served_name: None,
+            official_name: None,
             parameter_size: None,
             quantization: None,
             precision: None,
@@ -271,6 +284,7 @@ impl ModelInfo {
             pipeline_tag: None,
             hf_org: None,
             avatar_url: None,
+            root: None,
         }
     }
 }
@@ -283,6 +297,8 @@ impl ModelInfo {
 pub struct LoadedModel {
     /// The model's name as the engine lists it, e.g. `tinyllama:latest`.
     pub name: String,
+    /// The model's published name, as on `ModelInfo`.
+    pub official_name: Option<String>,
     /// The parameter count as the engine words it (`"1B"`); `None` when it
     /// gives none.
     pub parameter_size: Option<String>,
@@ -298,8 +314,7 @@ pub struct LoadedModel {
     /// When the engine unloads the model if it stays idle, RFC 3339 exactly as
     /// the engine wrote it; `None` when it gives no time.
     pub expires_at: Option<String>,
-    /// The HF organization of a model pulled from Hugging Face
-    /// (`hf.co/org/repo:tag`); `None` for a library model (`qwen3:8b`).
+    /// The HF organization that made the model, as on `ModelInfo`.
     pub hf_org: Option<String>,
     /// `hf_org`'s avatar URL, as on `ModelInfo`.
     pub avatar_url: Option<String>,
@@ -763,8 +778,11 @@ pub struct EngineState {
     /// Docker container id captured at detection time (Linux Docker scan only).
     /// Forwarded into each `EngineSnapshot` for the log viewer to consume.
     pub container_id: Option<String>,
-    /// Where the models' HF avatars are read from.
-    pub avatars: Arc<model_info::AvatarCache>,
+    /// What the launch loaded, as the last detection round read it
+    /// (`DetectedEngine::model_source`).
+    pub model_source: Option<String>,
+    /// Where the published models and their makers' avatars are read from.
+    pub hf: Arc<model_info::HfCache>,
     retention: Arc<Retention>,
     /// What the last poll read, and the model it read it for: shown once more
     /// when the next poll fails, then dropped.
@@ -792,7 +810,8 @@ impl EngineState {
             server_pids: Vec::new(),
             may_be_replaced: false,
             container_id: None,
-            avatars: Arc::clone(&model_info::HF_AVATARS),
+            model_source: None,
+            hf: Arc::clone(&model_info::HF_CACHE),
             retention: Retention::in_memory(),
             last_metrics: None,
             failed_poll_logged_at: None,
@@ -1003,15 +1022,44 @@ impl EngineState {
 
         let mut snapshot = self.snapshot(status, model, metrics);
         snapshot.retained_since = retained.since();
-        // Read from the cache only: a lookup it starts lands on a later poll.
-        let avatar = |org: &Option<String>| org.as_deref().and_then(|o| self.avatars.avatar(o));
+        self.identify(&mut snapshot);
+        snapshot
+    }
+
+    /// Say which published model each of the snapshot's models is, and whose.
+    /// Read from the cache only: a lookup it starts lands on a later poll.
+    fn identify(&self, snapshot: &mut EngineSnapshot) {
+        let avatar = |org: &Option<String>| org.as_deref().and_then(|o| self.hf.avatar(o));
         if let Some(model) = snapshot.model.as_mut() {
+            let root = model.root.take();
+            let loaded: Vec<&str> = [&self.model_source, &root]
+                .into_iter()
+                .filter_map(|source| source.as_deref())
+                .collect();
+            let served = model.served_name.as_deref().unwrap_or(&model.name);
+            match self.hf.model(&identity::clues(&loaded, served)) {
+                Some(found) => {
+                    model.official_name = Some(found.name);
+                    model.hf_org = Some(found.org);
+                    model.model_type = model.model_type.take().or(found.model_type);
+                    model.pipeline_tag = model.pipeline_tag.take().or(found.pipeline_tag);
+                }
+                None => {
+                    model.hf_org = loaded
+                        .iter()
+                        .find_map(|source| model_info::hf_org_of(source));
+                }
+            }
             model.avatar_url = avatar(&model.hf_org);
         }
         for model in snapshot.loaded_models.iter_mut().flatten() {
+            let clues = identity::clues(&[], ollama::clue_in(&model.name));
+            if let Some(found) = self.hf.model(&clues) {
+                model.official_name = Some(found.name);
+                model.hf_org = Some(found.org);
+            }
             model.avatar_url = avatar(&model.hf_org);
         }
-        snapshot
     }
 
     /// The metrics this poll reports: what it read or, when a running engine's
@@ -1205,43 +1253,39 @@ pub fn create_adapter(
     endpoint: String,
     client: reqwest::Client,
     model_hint: Option<String>,
-    hf_repo: Option<String>,
     api_key: Option<String>,
 ) -> Box<dyn EngineAdapter> {
     match engine_type {
-        EngineType::Vllm => Box::new(
-            vllm::VllmAdapter::new(client, endpoint, model_hint, api_key).with_hf_repo(hf_repo),
-        ),
-        EngineType::Sglang => Box::new(
-            sglang::SglangAdapter::new(client, endpoint, model_hint, api_key).with_hf_repo(hf_repo),
-        ),
+        EngineType::Vllm => Box::new(vllm::VllmAdapter::new(
+            client, endpoint, model_hint, api_key,
+        )),
+        EngineType::Sglang => Box::new(sglang::SglangAdapter::new(
+            client, endpoint, model_hint, api_key,
+        )),
         // Ollama names no model on its command line; what it has loaded comes
         // from its own API.
         EngineType::Ollama => Box::new(ollama::OllamaAdapter::new(client, endpoint, api_key)),
-        EngineType::LlamaCpp => Box::new(
-            llamacpp::LlamaCppAdapter::new(client, endpoint, model_hint, api_key)
-                .with_hf_repo(hf_repo),
-        ),
-        EngineType::Infernix => Box::new(
-            infernix::InfernixAdapter::new(client, endpoint, model_hint, api_key)
-                .with_hf_repo(hf_repo),
-        ),
+        EngineType::LlamaCpp => Box::new(llamacpp::LlamaCppAdapter::new(
+            client, endpoint, model_hint, api_key,
+        )),
+        EngineType::Infernix => Box::new(infernix::InfernixAdapter::new(
+            client, endpoint, model_hint, api_key,
+        )),
         EngineType::Hibana => Box::new(hibana::HibanaAdapter::new(
             client, endpoint, model_hint, api_key,
         )),
         EngineType::Basalt => Box::new(basalt::BasaltAdapter::new(
             client, endpoint, model_hint, api_key,
         )),
-        EngineType::TensorRtLlm => Box::new(
-            trtllm::TrtllmAdapter::new(client, endpoint, model_hint, api_key).with_hf_repo(hf_repo),
-        ),
-        EngineType::TensorFold => Box::new(
-            tensorfold::TensorFoldAdapter::new(client, endpoint, model_hint, api_key)
-                .with_hf_repo(hf_repo),
-        ),
-        EngineType::Dgpp => Box::new(
-            dgpp::DgppAdapter::new(client, endpoint, model_hint, api_key).with_hf_repo(hf_repo),
-        ),
+        EngineType::TensorRtLlm => Box::new(trtllm::TrtllmAdapter::new(
+            client, endpoint, model_hint, api_key,
+        )),
+        EngineType::TensorFold => Box::new(tensorfold::TensorFoldAdapter::new(
+            client, endpoint, model_hint, api_key,
+        )),
+        EngineType::Dgpp => Box::new(dgpp::DgppAdapter::new(
+            client, endpoint, model_hint, api_key,
+        )),
     }
 }
 
@@ -1322,8 +1366,9 @@ fn engine_key(
 /// is added (`new_state` builds it), one relaunched since (`replaced_by`) is
 /// built anew, as its adapter holds the model its launch named, unless it is
 /// a manual override (`pinned`), each detected engine's PIDs are
-/// refreshed — engines restart and fork workers over their lifetime — and
-/// its container adopted where it had none (`adopt_container`), an engine
+/// refreshed — engines restart and fork workers over their lifetime — as is
+/// what its launch loaded, and its container adopted where it had none
+/// (`adopt_container`), an engine
 /// of another type on a detected engine's endpoint is dropped, and the
 /// PIDs of every engine this round did not see are cleared
 /// (`clear_stale_pids`).
@@ -1348,6 +1393,7 @@ fn apply_detections(
             state.container_id = d.container_id.clone();
             state
         });
+        state.model_source = d.model_source.clone();
         state.pids = d.pids.clone();
         if state.server_pids.is_empty() {
             state.server_pids = d.server_pids.clone();
@@ -1433,7 +1479,6 @@ fn seed_engines(
                     ov.engine_type.clone(),
                     ov.endpoint.clone(),
                     client.clone(),
-                    None,
                     None,
                     ov.api_key.clone(),
                 )
@@ -1526,7 +1571,6 @@ pub async fn engine_collector_loop(
                         d.endpoint.clone(),
                         client.clone(),
                         d.served_model.clone(),
-                        d.hf_repo.clone(),
                         api_keys.resolve(&d.endpoint),
                     );
                     tracing::info!(
@@ -2003,7 +2047,6 @@ mod tests {
             reqwest::Client::new(),
             None,
             None,
-            None,
         );
         let mut state = EngineState::new(adapter, DeploymentMode::Native);
         let mut seen = Vec::new();
@@ -2110,14 +2153,8 @@ mod tests {
             EngineType::Dgpp,
         ] {
             let client = reqwest::Client::new();
-            let adapter = create_adapter(
-                engine_type.clone(),
-                server.url.clone(),
-                client,
-                None,
-                None,
-                None,
-            );
+            let adapter =
+                create_adapter(engine_type.clone(), server.url.clone(), client, None, None);
             let retained = RetentionScope::detached();
             assert!(adapter.get_metrics(&retained).await.is_none());
             let reason = retained.take_failed_scrape().unwrap_or_default();
@@ -2161,7 +2198,6 @@ mod tests {
             EngineType::Vllm,
             server.url.clone(),
             reqwest::Client::new(),
-            None,
             None,
             None,
         );
@@ -2345,7 +2381,6 @@ mod tests {
                 reqwest::Client::new(),
                 None,
                 None,
-                None,
             );
             engine_map.insert(
                 (EngineType::Vllm, server.url),
@@ -2368,74 +2403,152 @@ mod tests {
         );
     }
 
-    /// `create_adapter` hands each engine the repo its launch loaded, and the
-    /// poll fills each model's avatar from the cache: absent on the first
-    /// poll, which starts the lookup, present on a later one. Ollama's
-    /// `hf.co/` models get theirs the same way. One server plays the engines
-    /// and Hugging Face; the bare served name keeps the model-info
-    /// enrichment off the network.
+    /// Hugging Face and the engines in one server. `Qwen/Qwen3-8B` is found
+    /// by its name, and through a quantized copy of it.
+    fn hugging_face_and_engines(request: &test_server::Request) -> (u16, String) {
+        let path = request.path.split('&').next().unwrap_or_default();
+        let body = match path {
+            "/api/organizations/Qwen/avatar" => r#"{"avatarUrl":"https://cdn/q.png"}"#,
+            "/api/version" => r#"{"version":"0.12.0"}"#,
+            "/api/ps" => {
+                r#"{"models":[{"name":"hf.co/unsloth/Qwen3-8B-GGUF:Q4_K_M"},
+                    {"name":"qwen3:8b"},{"name":"bob/qwen3:8b"}]}"#
+            }
+            "/v1/models" | "/models" => r#"{"data":[{"id":"alias"}]}"#,
+            path if path.starts_with("/api/models/unsloth/Qwen3-8B-GGUF?") => {
+                r#"{"id":"unsloth/Qwen3-8B-GGUF",
+                    "baseModels":{"relation":"quantized","models":[{"id":"Qwen/Qwen3-8B"}]}}"#
+            }
+            path if path.starts_with("/api/models/Qwen/Qwen3-8B?") => {
+                r#"{"id":"Qwen/Qwen3-8B","pipeline_tag":"text-generation",
+                    "config":{"model_type":"qwen3"}}"#
+            }
+            "/api/models?search=Qwen-3-8B" | "/api/models?search=qwen-3-8b" => {
+                r#"[{"id":"Qwen/Qwen3-8B","downloads":4000}]"#
+            }
+            path if path.starts_with("/api/models?") => "[]",
+            path if path.starts_with("/api/") => return (404, String::new()),
+            _ => "",
+        };
+        (200, body.into())
+    }
+
+    /// Poll `state` until every lookup it started has landed.
+    async fn settled(state: &mut EngineState) -> EngineSnapshot {
+        for _ in 0..20 {
+            state.poll().await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        state.poll().await
+    }
+
+    /// Every engine type gets the published model and its maker's avatar from
+    /// one place, off the file its launch loaded, although it serves the
+    /// model as `alias`. The first poll only starts the lookups.
     #[tokio::test]
-    async fn the_poll_fills_each_models_avatar_from_the_cache() {
-        use test_server::TestServer;
-        const AVATAR: &str = "https://cdn-avatars.huggingface.co/q.png";
-        let server = TestServer::start(|request| match request.path.as_str() {
-            "/api/organizations/Qwen/avatar" => (200, format!(r#"{{"avatarUrl":"{AVATAR}"}}"#)),
-            "/api/version" => (200, r#"{"version":"0.12.0"}"#.into()),
-            "/api/ps" => (
-                200,
-                r#"{"models":[{"name":"hf.co/Qwen/Qwen3-8B-GGUF:Q4_K_M"}]}"#.into(),
-            ),
-            "/v1/models" => (200, r#"{"data":[{"id":"alias"}]}"#.into()),
-            "/props" | "/models" => (404, String::new()),
-            path if path.starts_with("/api/") => (404, String::new()),
-            _ => (200, String::new()),
-        })
-        .await;
-        let avatars = Arc::new(model_info::AvatarCache::new(&server.url));
+    async fn every_engine_types_model_is_identified_by_its_file() {
+        let server = test_server::TestServer::start(hugging_face_and_engines).await;
+        let hf = Arc::new(model_info::HfCache::new(Some(&server.url)));
         for engine_type in [
             EngineType::Vllm,
             EngineType::Sglang,
             EngineType::LlamaCpp,
             EngineType::Infernix,
-            EngineType::Ollama,
+            EngineType::Hibana,
+            EngineType::Basalt,
+            EngineType::TensorRtLlm,
+            EngineType::TensorFold,
+            EngineType::Dgpp,
         ] {
-            let adapter = create_adapter(
-                engine_type.clone(),
-                server.url.clone(),
-                reqwest::Client::new(),
-                Some("alias".into()),
-                Some("Qwen/Qwen3-8B".into()),
-                None,
-            );
-            let mut state = EngineState::new(adapter, DeploymentMode::Native);
-            state.avatars = avatars.clone();
-            let orgs_and_avatars = |snapshot: &EngineSnapshot| match &snapshot.loaded_models {
-                Some(models) => (models[0].hf_org.clone(), models[0].avatar_url.clone()),
-                None => {
-                    let model = snapshot.model.as_ref().expect("a model");
-                    (model.hf_org.clone(), model.avatar_url.clone())
-                }
+            let mut map: EngineMap = HashMap::new();
+            let found = detector::DetectedEngine {
+                engine_type: engine_type.clone(),
+                model_source: Some("secret/Qwen3-8B-Q4_K_M.gguf".into()),
+                ..detected(&server.url, &[], None)
             };
-            let mut seen = orgs_and_avatars(&state.poll().await);
-            assert_eq!(seen.0.as_deref(), Some("Qwen"), "{engine_type:?}");
+            apply_detections(&mut map, &[found], &HashSet::new(), |d| {
+                let adapter = create_adapter(
+                    d.engine_type.clone(),
+                    d.endpoint.clone(),
+                    reqwest::Client::new(),
+                    None,
+                    None,
+                );
+                let mut state = EngineState::new(adapter, DeploymentMode::Native);
+                state.hf = hf.clone();
+                state
+            });
+            let state = map.values_mut().next().expect("one engine");
             if engine_type == EngineType::Vllm {
-                assert_eq!(seen.1, None, "the first poll only starts the lookup");
+                let first = state.poll().await.model.expect("a model");
+                assert_eq!(first.official_name, None);
+                assert_eq!(first.hf_org, None);
             }
-            for _ in 0..200 {
-                if seen.1.is_some() {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(5)).await;
-                seen = orgs_and_avatars(&state.poll().await);
-            }
-            assert_eq!(seen.1.as_deref(), Some(AVATAR), "{engine_type:?}");
+            let model = settled(state).await.model.expect("a model");
+            assert_eq!(model.name, "alias", "{engine_type:?}");
+            assert_eq!(model.served_name.as_deref(), Some("alias"));
+            assert_eq!(model.official_name.as_deref(), Some("Qwen3-8B"));
+            assert_eq!(model.hf_org.as_deref(), Some("Qwen"));
+            assert_eq!(model.avatar_url.as_deref(), Some("https://cdn/q.png"));
+            assert_eq!(model.model_type.as_deref(), Some("qwen3"));
+            assert_eq!(model.pipeline_tag.as_deref(), Some("text-generation"));
+            assert_eq!(model.quantization, None, "that of the published weights");
         }
-        let avatar_asks = server
-            .requests()
-            .iter()
-            .filter(|r| r.path.ends_with("/avatar"))
-            .count();
-        assert_eq!(avatar_asks, 1, "one lookup for the org every engine shares");
+        let asked = server.requests();
+        let count = |part: &str| asked.iter().filter(|r| r.path.contains(part)).count();
+        assert_eq!(
+            count("/avatar"),
+            1,
+            "one lookup for what every engine shares"
+        );
+        assert_eq!(count("search="), 1);
+        assert_eq!(count("secret"), 0, "only the file's own name is sent");
+    }
+
+    /// Each model an Ollama has loaded is identified on its own.
+    #[tokio::test]
+    async fn every_loaded_model_is_identified() {
+        let server = test_server::TestServer::start(hugging_face_and_engines).await;
+        let adapter = ollama::OllamaAdapter::new(reqwest::Client::new(), server.url.clone(), None);
+        let mut state = EngineState::new(Box::new(adapter), DeploymentMode::Native);
+        state.hf = Arc::new(model_info::HfCache::new(Some(&server.url)));
+        let models = settled(&mut state).await.loaded_models.expect("a list");
+        assert_eq!(models.len(), 3);
+        for model in models {
+            assert_eq!(model.official_name.as_deref(), Some("Qwen3-8B"));
+            assert_eq!(model.hf_org.as_deref(), Some("Qwen"));
+            assert_eq!(model.avatar_url.as_deref(), Some("https://cdn/q.png"));
+        }
+        let bob = server.requests().iter().any(|r| r.path.contains("bob"));
+        assert!(!bob, "Ollama's namespaces are not Hugging Face's");
+    }
+
+    /// The identity belongs to what is loaded now: once detection reads
+    /// another file off the launch, the old one is gone. While a repo cannot
+    /// be resolved, its own org stands in, and no official name.
+    #[tokio::test]
+    async fn an_identity_does_not_outlive_its_clue() {
+        let server = test_server::TestServer::start(hugging_face_and_engines).await;
+        let adapter = create_adapter(
+            EngineType::Infernix,
+            server.url.clone(),
+            reqwest::Client::new(),
+            None,
+            None,
+        );
+        let mut state = EngineState::new(adapter, DeploymentMode::Native);
+        state.hf = Arc::new(model_info::HfCache::new(Some(&server.url)));
+        for (source, name, org) in [
+            ("/m/Qwen3-8B.infernix", Some("Qwen3-8B"), Some("Qwen")),
+            ("/m/private-7b.infernix", None, None),
+            ("dir/private-7b.gguf", None, None),
+            ("acme/private-7b", None, Some("acme")),
+        ] {
+            state.model_source = Some(source.into());
+            let model = settled(&mut state).await.model.expect("a model");
+            assert_eq!(model.official_name.as_deref(), name, "{source}");
+            assert_eq!(model.hf_org.as_deref(), org, "{source}");
+        }
     }
 
     #[test]
@@ -2565,7 +2678,7 @@ mod tests {
             endpoint: endpoint.to_string(),
             deployment_mode: DeploymentMode::Docker,
             served_model: None,
-            hf_repo: None,
+            model_source: None,
             pids: vec![42],
             server_pids: vec![42],
             container_id: container_id.map(str::to_string),
@@ -2643,7 +2756,6 @@ mod tests {
                         d.endpoint.clone(),
                         reqwest::Client::new(),
                         d.served_model.clone(),
-                        d.hf_repo.clone(),
                         key.map(str::to_string),
                     );
                     EngineState::new(adapter, DeploymentMode::Docker).retained_in(retention.clone())
@@ -2873,7 +2985,6 @@ mod tests {
                 reqwest::Client::new(),
                 None,
                 None,
-                None,
             );
             EngineState::new(adapter, DeploymentMode::Native)
         };
@@ -2956,17 +3067,9 @@ mod tests {
             "http://a:8000".into(),
             client.clone(),
             None,
-            None,
             Some("k".into()),
         );
-        let _without = create_adapter(
-            EngineType::Vllm,
-            "http://a:8000".into(),
-            client,
-            None,
-            None,
-            None,
-        );
+        let _without = create_adapter(EngineType::Vllm, "http://a:8000".into(), client, None, None);
     }
 
     /// Every engine type builds through the factory and names itself on the
@@ -2990,7 +3093,6 @@ mod tests {
                 engine_type.clone(),
                 "http://127.0.0.1:1/".into(),
                 client.clone(),
-                None,
                 None,
                 None,
             );

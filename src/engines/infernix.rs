@@ -129,14 +129,6 @@ impl InfernixAdapter {
         }
     }
 
-    /// The adapter for a launch that loaded HF repo `hf_repo`: a model path
-    /// into the HF hub cache. Never the `.infernix` artifact's file name,
-    /// which names no repo.
-    pub fn with_hf_repo(mut self, hf_repo: Option<String>) -> Self {
-        self.model.hf_repo = hf_repo;
-        self
-    }
-
     /// The architecture of the model the server started at `start_time`
     /// loaded, `None` while it is unknown. Asked of the JSON view once per
     /// server start — it is a page of per-request records, too much to fetch
@@ -1331,10 +1323,9 @@ mod tests {
         );
     }
 
-    /// The model is the id `/v1/models` lists. Its provider comes only from
-    /// a hub-cache path the launch loaded, never from the served name.
+    /// The model is the id `/v1/models` lists.
     #[tokio::test]
-    async fn the_model_is_v1_models_id_and_its_org_only_a_hub_repo() {
+    async fn the_model_is_v1_models_id() {
         let server = TestServer::start(|r| match r.path.as_str() {
             "/v1/models" => (200, MODELS.to_string()),
             _ => (404, String::new()),
@@ -1344,14 +1335,7 @@ mod tests {
         assert_eq!(model.metadata_error, None);
         let model = model.model.expect("a model");
         assert_eq!(model.name, "qwen4-35b-a3b");
-        assert_eq!(model.hf_org, None);
-
-        let hub = adapter(&server.url, None).with_hf_repo(Some(
-            "/hub/models--Qwen--Qwen4-35B-A3B/snapshots/abc/model.infernix".into(),
-        ));
-        let model = hub.get_model_info().await.model.expect("a model");
-        assert_eq!(model.name, "qwen4-35b-a3b");
-        assert_eq!(model.hf_org.as_deref(), Some("Qwen"));
+        assert_eq!(model.served_name.as_deref(), Some("qwen4-35b-a3b"));
     }
 
     /// `/v1/models` is behind the key too: refused, the command-line
