@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
 import {
   configurationResponse,
@@ -451,6 +451,75 @@ describe('the engine panels on a grid page', () => {
     for (const tag of ['vLLM', 'Direct', 'GPU 0+1', '8B', 'AWQ', 'bf16']) {
       expect(within(status).getByText(tag), tag).toBeInTheDocument()
     }
+  })
+
+  /** The Engine panel of one engine. */
+  async function identityOf(engine: EngineSnapshot) {
+    const fetchMock = serveConfiguration({
+      document: storedDocument([
+        { id: 'who', type: 'engine-status', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+      ]),
+    })
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(makeSnapshot(1000, [engine]))
+    return region('Engine')
+  }
+
+  const SERVED = {
+    ...modelNamed('qwen4-35b-a3b', 'Qwen'),
+    served_name: 'qwen4-35b-a3b',
+    official_name: 'Qwen4-35B-A3B',
+  }
+
+  it('has the official name for its headline, and the served one as the model ID', async () => {
+    const status = await identityOf(makeEngine(ALPHA, { engine_type: 'Infernix', model: SERVED }))
+
+    expect(within(status).getByText('Qwen4-35B-A3B')).toBeInTheDocument()
+    const id = within(status).getByText('qwen4-35b-a3b').parentElement!
+    expect(id).toHaveTextContent('Model ID qwen4-35b-a3b')
+    expect(id.title).toBe('qwen4-35b-a3b')
+    expect(within(status).getByText('Provider').nextElementSibling).toHaveTextContent('Qwen')
+    expect(within(status).getByRole('img', { name: 'Qwen' })).toHaveAttribute('src', avatarOf('Qwen'))
+  })
+
+  it('says one name once', async () => {
+    const status = await identityOf(
+      makeEngine(ALPHA, { model: { ...SERVED, served_name: 'Qwen4-35B-A3B' } }),
+    )
+    expect(within(status).getByText('Qwen4-35B-A3B')).toBeInTheDocument()
+    expect(within(status).queryByText(/Model ID/)).not.toBeInTheDocument()
+  })
+
+  it('stands the engine\'s own mark in for a picture that fails to load', async () => {
+    const status = await identityOf(makeEngine(ALPHA, { model: SERVED }))
+    fireEvent.error(within(status).getByRole('img', { name: 'Qwen' }))
+
+    expect(within(status).queryByRole('img', { name: 'Qwen' })).not.toBeInTheDocument()
+    expect(status.querySelector('img')).toHaveAttribute('src', '/icons/vllm.svg')
+    expect(within(status).getByText('Qwen4-35B-A3B')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['nothing is known of', { served_name: 'our-own-v2', official_name: null }],
+    ['an older backend reports', {}],
+  ])('names a model %s as it is served, under the engine\'s own mark', async (_, names) => {
+    const model = { ...modelNamed('our-own-v2', 'Qwen'), hf_org: null, avatar_url: null, ...names }
+    const status = await identityOf(makeEngine(ALPHA, { model }))
+
+    expect(within(status).getAllByText('our-own-v2')).toHaveLength(1)
+    expect(within(status).queryByText(/Model ID|Provider/)).not.toBeInTheDocument()
+    expect(status.querySelector('img')).toHaveAttribute('src', '/icons/vllm.svg')
+  })
+
+  it.each([
+    ['Stopped', 'Stopped'],
+    ['Loading', 'Loading'],
+  ] as const)('keeps the identity of an engine that is %s', async (type, words) => {
+    const status = await identityOf(makeEngine(ALPHA, { model: SERVED, status: { type } }))
+    expect(within(status).getByText(words)).toBeInTheDocument()
+    expect(within(status).getByText('Qwen4-35B-A3B')).toBeInTheDocument()
+    expect(within(status).getByRole('img', { name: 'Qwen' })).toBeInTheDocument()
   })
 
   // The engine chip's icon is the engine type's own — the status panel used
@@ -2910,6 +2979,40 @@ describe('the Engine panel on an Ollama engine', () => {
     expect(within(status).getAllByRole('img')).toHaveLength(1)
   })
 
+  it('names each model as published, with its id below and the engine\'s mark where it has none', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument([statusPanel()]) })
+
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(makeSnapshot(1000, [ollamaEngine([{ ...HF_QWEN, official_name: 'Qwen3-8B' }, TINYLLAMA])]))
+
+    const status = region('Engine')
+    expect(within(status).getByText('Qwen3-8B +1 more')).toBeInTheDocument()
+    const [qwen, tinyllama] = loadedRows(status)
+    expect(within(qwen).getByText('Qwen3-8B')).toBeInTheDocument()
+    expect(within(qwen).getByText(HF_QWEN.name)).toBeInTheDocument()
+    // One name for both, said once.
+    expect(within(tinyllama).getAllByText('tinyllama:latest')).toHaveLength(1)
+    expect(tinyllama.querySelector('img')).toHaveAttribute('src', '/icons/ollama.svg')
+  })
+
+  it('is about the one model it holds, as of any engine with one', async () => {
+    const fetchMock = serveConfiguration({ document: storedDocument([statusPanel()]) })
+
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(makeSnapshot(1000, [ollamaEngine([{ ...HF_QWEN, official_name: 'Qwen3-8B' }])]))
+
+    const status = region('Engine')
+    expect(within(status).queryByRole('group', { name: 'Loaded models' })).not.toBeInTheDocument()
+    expect(within(status).getByText('Qwen3-8B')).toBeInTheDocument()
+    expect(within(status).getByText(HF_QWEN.name).parentElement).toHaveTextContent(`Model ID ${HF_QWEN.name}`)
+    expect(within(status).getByRole('img', { name: 'Qwen' })).toHaveAttribute('src', QWEN_AVATAR)
+    for (const fact of ['8.2B', 'Q4_K_M', '4K', '6.0 GB (4.0 GB VRAM)', 'Direct']) {
+      expect(within(status).getByText(fact), fact).toBeInTheDocument()
+    }
+  })
+
   it('reads the captured tinyllama as Ollama reported it, with no provider guessed', async () => {
     const fetchMock = serveConfiguration({ document: storedDocument([statusPanel()]) })
 
@@ -2918,13 +3021,15 @@ describe('the Engine panel on an Ollama engine', () => {
     receive(makeSnapshot(1000, [ollamaEngine([TINYLLAMA])]))
 
     const status = region('Engine')
-    const rows = loadedRows(status)
-    expect(rows).toHaveLength(1)
-    for (const fact of ['tinyllama:latest', '1B', 'Q4_0', '763.4 MB']) {
-      expect(within(rows[0]).getByText(fact), fact).toBeInTheDocument()
+    for (const fact of ['tinyllama:latest', '1B', 'Q4_0', '2K', '763.4 MB']) {
+      expect(within(status).getByText(fact), fact).toBeInTheDocument()
     }
-    // "llama" is in the name and Meta is not the provider: no mark anywhere.
+    expect(within(status).getByText('763.4 MB').title).toMatch(/^Unloads at \S/)
+    // "llama" is in the name and Meta is not the provider: the engine's own mark
+    // stands in for it.
     expect(within(status).queryByRole('img')).not.toBeInTheDocument()
+    expect(within(status).queryByText('Provider')).not.toBeInTheDocument()
+    expect(status.querySelector('img')).toHaveAttribute('src', '/icons/ollama.svg')
   })
 
   it('shows each loaded model\'s context window, and when it unloads on hover', async () => {
@@ -2949,10 +3054,10 @@ describe('the Engine panel on an Ollama engine', () => {
     render(<App />)
     await configurationSettles(fetchMock)
     receive(
-      makeSnapshot(1000, [ollamaEngine([{ ...TINYLLAMA, context_length: null, expires_at: null }])]),
+      makeSnapshot(1000, [ollamaEngine([HF_QWEN, { ...TINYLLAMA, context_length: null, expires_at: null }])]),
     )
 
-    const [row] = loadedRows(region('Engine'))
+    const [, row] = loadedRows(region('Engine'))
     expect(within(row).queryByText('2K')).not.toBeInTheDocument()
     expect(row).not.toHaveAttribute('title')
   })
@@ -3005,11 +3110,11 @@ describe('the Engine panel on an Ollama engine', () => {
     render(<App />)
     await configurationSettles(fetchMock)
 
-    /** The names a panel's rows show, in order; none while nothing is loaded. */
+    /** The names a panel's rows show, in order; none unless it holds several. */
     const names = (title: string) => {
       const panel = region(title)
       if (!within(panel).queryByRole('group', { name: 'Loaded models' })) return []
-      return loadedRows(panel).map((row) => within(row).getAllByRole('cell')[0].textContent)
+      return loadedRows(panel).map((row) => row.querySelector('p')!.textContent)
     }
 
     receive(makeSnapshot(1000, [makeEngine(ALPHA), ollamaEngine([])]))
@@ -3020,7 +3125,8 @@ describe('the Engine panel on an Ollama engine', () => {
 
     receive(makeSnapshot(3000, [makeEngine(ALPHA), ollamaEngine([TINYLLAMA])]))
     for (const title of ['Pinned', 'Following']) {
-      expect(names(title), title).toEqual(['tinyllama:latest'])
+      expect(within(region(title)).getByText('tinyllama:latest'), title).toBeInTheDocument()
+      expect(names(title), title).toEqual([])
     }
 
     receive(makeSnapshot(5000, [makeEngine(ALPHA), ollamaEngine([HF_QWEN, TINYLLAMA])]))

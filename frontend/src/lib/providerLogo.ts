@@ -6,10 +6,9 @@ export interface ProviderLogo {
 }
 
 /**
- * The mark of one model: the Hugging Face avatar of the organization owning the
- * repo the engine loaded, labelled with that organization. Null when the backend
- * found no avatar — no repo, a library model, an org without a picture — and
- * never guessed from the model's name (#132).
+ * The mark of one model: the Hugging Face avatar of the organization that
+ * publishes it, labelled with that organization. Null when the backend found
+ * none: it finds out which model this is, and nothing here guesses.
  */
 export function modelAvatar(
   model: Pick<ModelInfo, 'hf_org' | 'avatar_url'> | null | undefined,

@@ -56,6 +56,12 @@
   color: var(--on-crit);
 }
 
+/* DESIGN.md, "The engine card". Many are black or colored on nothing, which a
+   dark panel would swallow. */
+@utility provider-ground {
+  background-color: white;
+}
+
 /* DESIGN.md, "Phone". The width `PHONE` in components/grid/breakpoint names. */
 @custom-variant phone (@media (width <= 640px));
 

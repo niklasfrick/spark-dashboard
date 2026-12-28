@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { longestText, readingText, reservedWidth } from './forms/figure'
 import { Value, Words } from './forms/Value'
 import type { PanelHeader as Header } from './panelFrame'
+import { ProviderMark } from './panels/engineIdentity'
 import {
   EACH_MIN_PX,
   FIGURES_BESIDE_PX,
@@ -224,17 +225,7 @@ function Source({
       style={hidden ? undefined : { lineHeight: `${FRAME[density].subtitle}px` }}
     >
       {/* The mark stands before the name it goes with, or not at all. */}
-      {logo && !verdict && (
-        <img
-          src={logo.url}
-          alt={logo.alt}
-          referrerPolicy="no-referrer"
-          className="size-3.5 shrink-0 rounded-[2px] object-cover grayscale"
-          onError={(event) => {
-            event.currentTarget.style.display = 'none'
-          }}
-        />
-      )}
+      {!verdict && <ProviderMark logo={logo} className="size-3.5" />}
       {warning && <TriangleAlert aria-label={warning} className="size-3.5 text-ink" />}
       {/* The name gives way to what follows it, which is of the value. */}
       <span className="truncate">
