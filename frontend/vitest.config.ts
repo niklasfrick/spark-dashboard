@@ -9,7 +9,7 @@ const appPipeline = {
   plugins: [react()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
 }
@@ -38,7 +38,7 @@ export default defineConfig({
             // The one shared grid-library substitute (seam 3): jsdom has no
             // layout engine, so the unit project never loads the real thing.
             // The browser project keeps the real library — that is its point.
-            'gridstack/dist/react': path.resolve(__dirname, './src/test/gridstack.tsx'),
+            'gridstack/dist/react': path.resolve(import.meta.dirname, './src/test/gridstack.tsx'),
           },
         },
         test: {
