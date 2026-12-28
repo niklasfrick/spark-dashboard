@@ -23,7 +23,9 @@ export interface PlotBox {
 export const PLOT_MIN = { width: 60, height: 24 }
 
 /** Under this the plot has no words at all. */
-const isBare = ({ width, height }: ElementSize) => width < 180 || height < 64
+export const WORDS_FROM = { width: 180, height: 64 }
+const isBare = ({ width, height }: ElementSize) =>
+  width < WORDS_FROM.width || height < WORDS_FROM.height
 
 interface PlotLayout {
   plot: PlotBox
@@ -53,7 +55,7 @@ export function plotLayout(size: ElementSize, scale: number): PlotLayout {
 }
 
 /** Several lines in one plot: the scale at the left, and each line's name at
- *  its end. */
+ *  its end, unless `names` is 0. */
 export function overlayLayout(size: ElementSize, scale: number, names: number): PlotLayout {
   const { numbers, clock, plot } = plotLayout(size, 0)
   if (!numbers) return { numbers, clock, plot: { ...plot, right: size.width } }
@@ -62,7 +64,7 @@ export function overlayLayout(size: ElementSize, scale: number, names: number): 
     clock,
     plot: {
       left: Math.round(scale + 8),
-      right: Math.round(size.width - names - 12),
+      right: Math.round(size.width - (names > 0 ? names + 12 : 0)),
       height: plot.height,
     },
   }

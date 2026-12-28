@@ -30,6 +30,10 @@ it('gives several lines their scale at the left and their names at the right', (
   expect(400 - plot.right).toBeGreaterThan(60)
 })
 
+it('gives the lines the room of names that stand elsewhere', () => {
+  expect(overlayLayout({ width: 200, height: 100 }, SCALE_PX, 0).plot.right).toBe(200)
+})
+
 describe('rows', () => {
   const needs = (count: number, inline = 90, plated = false) => ({
     count,

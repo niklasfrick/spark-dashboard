@@ -4,6 +4,7 @@ import { page as browserPage } from 'vitest/browser'
 import { act, render, screen } from '@testing-library/react'
 import App from '@/App'
 import { DASHBOARD_SCHEMA_VERSION } from '@/lib/dashboard/schema'
+import { STANDARD_LAYOUT } from '@/lib/dashboard/startingLayouts'
 import { serveConfiguration } from '@/test/configurationServer'
 import { HF_QWEN, TINYLLAMA, ollamaEngine } from '@/test/ollama'
 import { snapshotAt } from '@/test/snapshot'
@@ -203,24 +204,21 @@ function boxes(parts = `${PARTS}, div:has(${PARTS})`): string[] {
 const receive = (snapshot: MetricsSnapshot) =>
   act(() => MockWebSocket.instances.at(-1)!.receive(JSON.stringify(snapshot)))
 
-async function show(panels: Placed[], width: number, height: number, first: MetricsSnapshot) {
+const placed = (panels: Placed[]) =>
+  panels.map(([type, x, y, w, h, form], i) => ({
+    id: `${i}`,
+    type,
+    geometry: { x, y, w, h },
+    ...(form && { form }),
+  }))
+
+async function show(panels: object[], width: number, height: number, first: MetricsSnapshot) {
   await browserPage.viewport(width, height)
   await document.fonts.ready
   serveConfiguration({
     document: JSON.stringify({
       version: DASHBOARD_SCHEMA_VERSION,
-      pages: [
-        {
-          id: 'p',
-          name: 'P',
-          panels: panels.map(([type, x, y, w, h, form], i) => ({
-            id: `${i}`,
-            type,
-            geometry: { x, y, w, h },
-            ...(form && { form }),
-          })),
-        },
-      ],
+      pages: [{ id: 'p', name: 'P', panels }],
     }),
   })
   render(<App />)
@@ -237,7 +235,7 @@ describe('a page whose values change', () => {
       [name, 1920, 1080],
     ] as const),
   )('moves nothing but words and marks: %s at %i x %i', async (name, width, height) => {
-    await show(PAGES[name], width, height, snapshotOf(1000, USUAL))
+    await show(placed(PAGES[name]), width, height, snapshotOf(1000, USUAL))
     const before = boxes()
 
     for (const [i, [what, moment]] of Object.entries(SWEEP).entries()) {
@@ -262,7 +260,7 @@ describe('a panel that lists things', () => {
       ['engines-overview', 0, 0, 6, 5],
       ['engines-overview', 6, 0, 3, 5],
     ]
-    await show(page, width, height, snapshotOf(1000, SWEEP['nothing to say at all']))
+    await show(placed(page), width, height, snapshotOf(1000, SWEEP['nothing to say at all']))
     const before = boxes()
     receive(snapshotOf(2000, USUAL))
     expect(boxes()).toEqual(before)
@@ -288,7 +286,7 @@ describe('a panel that lists things', () => {
         gpu_events: [{ timestamp_ms: at, gpu_index: 0, event_type, detail: `${event_type} active` }],
       }
     }
-    await show(page, width, height, listing(1_000_000, 'thermal', 90, 9.9))
+    await show(placed(page), width, height, listing(1_000_000, 'thermal', 90, 9.9))
     const before = boxes(FIXED)
     for (const [i, [event, ms, tps]] of (
       [
@@ -314,9 +312,56 @@ describe('a panel that lists things', () => {
       ...snapshotOf(at, USUAL),
       engines: [ollamaEngine(loaded)],
     })
-    await show(page, width, height, holding(1000, []))
+    await show(placed(page), width, height, holding(1000, []))
     const before = boxes('h3, dl, dt')
     receive(holding(2000, [TINYLLAMA, HF_QWEN]))
     expect(boxes('h3, dl, dt')).toEqual(before)
+  })
+})
+
+describe('the Standard page on a 13-inch laptop', () => {
+  // As a page made from it is with every rate ticked.
+  const panels = STANDARD_LAYOUT.panels().map((panel) =>
+    panel.type.endsWith('-throughput') ? { ...panel, series: undefined } : panel,
+  )
+
+  it.each([
+    [1440, 789],
+    [1470, 840],
+    // The least of them, and a screen with larger text.
+    [1440, 757],
+    [1280, 715],
+  ])('has the plot of both rates under all their values: %i x %i', async (width, height) => {
+    await show(panels, width, height, snapshotOf(1000, SWEEP['everything at its longest']))
+    receive(snapshotOf(2000, SWEEP['everything at its longest']))
+
+    for (const name of ['Prefill throughput', 'Decode throughput']) {
+      const panel = screen.getByRole('region', { name })
+      const values = [...panel.querySelectorAll('[data-panel-header] dd')]
+      expect(values.map((value) => value.textContent), name).toEqual(Array(3).fill('999,999tok/s'))
+
+      const plot = panel.querySelector('rect.fill-plot')!.getBoundingClientRect()
+      expect(plot.width, name).toBeGreaterThan(110)
+      expect(plot.height, name).toBeGreaterThan(60)
+
+      const card = panel.getBoundingClientRect()
+      const parts = [...panel.querySelectorAll('h3, dt, dd p, svg text')]
+        .map((part) => ({ part, box: part.getBoundingClientRect() }))
+        // The label of a minute off the plot.
+        .filter(({ box }) => box.right > 0)
+      for (const [i, { part, box }] of parts.entries()) {
+        const what = `${name}: ${part.textContent}`
+        expect(part.scrollWidth, what).toBeLessThanOrEqual(part.clientWidth)
+        expect(box.left, what).toBeGreaterThanOrEqual(card.left)
+        expect(box.right, what).toBeLessThanOrEqual(card.right)
+        expect(box.bottom, what).toBeLessThanOrEqual(card.bottom)
+        for (const { part: other, box: its } of parts.slice(0, i)) {
+          const over =
+            Math.min(box.right, its.right) - Math.max(box.left, its.left) > 1 &&
+            Math.min(box.bottom, its.bottom) - Math.max(box.top, its.top) > 1
+          expect(over, `${what} over ${other.textContent}`).toBe(false)
+        }
+      }
+    }
   })
 })

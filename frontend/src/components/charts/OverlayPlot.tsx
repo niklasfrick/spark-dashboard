@@ -14,14 +14,15 @@ import { TimePlot, type PlotProps } from './TimePlot'
 import { settledSpan } from './useTimeAxis'
 
 /** Up to three series of one unit over each other on one scale, each named at
- *  the end of its line. */
+ *  the end of its line where nothing else says which it is. */
 export function OverlayPlot({
   form,
   lines,
   size,
   span: asked,
   label,
-}: PlotProps & { form: TrendForm; lines: readonly Plotted[] }) {
+  named,
+}: PlotProps & { form: TrendForm; lines: readonly Plotted[]; named: boolean }) {
   const clip = useId()
   const paintOf = usePaint()
   const [{ unit, max }] = lines.map(({ reading }) => reading)
@@ -37,7 +38,7 @@ export function OverlayPlot({
   const { plot, numbers, clock } = overlayLayout(
     size,
     labelsWidth(traits),
-    Math.max(...lines.map(({ reading }) => textWidth(reading.label, true))),
+    named ? Math.max(...lines.map(({ reading }) => textWidth(reading.label, true))) : 0,
   )
   const read = lines.find(({ data }) => data.length > 0)?.data ?? []
   const span = settledSpan(asked, plot, read)
@@ -90,7 +91,7 @@ export function OverlayPlot({
       {numbers && (
         <>
           <ScaleNumbers plot={plot} y={y} scale={scale} side="left" />
-          {drawn.map(({ id, style, label }, i) => (
+          {named && drawn.map(({ id, style, label }, i) => (
             <g key={`${id} ${plot.height}`} style={style}>
               <LineName
                 name={label}

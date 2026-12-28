@@ -9,13 +9,14 @@ import type { Hex } from '@/lib/color/oklch'
 import { excursionSentence, formatHeld, type Excursion } from '@/lib/dashboard/limits'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { cn } from '@/lib/utils'
-import { readingText, reservedWidth } from './forms/figure'
+import { longestText, readingText, reservedWidth } from './forms/figure'
 import { Value, Words } from './forms/Value'
 import type { PanelHeader as Header } from './panelFrame'
 import {
   EACH_MIN_PX,
   FIGURES_BESIDE_PX,
   FIGURES_GAP_PX,
+  FIGURE_ROW_PX,
   FRAME,
   HEADER_GAP_PX,
   PLATE_PX,
@@ -27,6 +28,7 @@ import {
   eachWidths,
   headerFigure,
   panelDensity,
+  rowFigurePx,
   saysUnit,
   subtitlePx,
   type Density,
@@ -90,7 +92,7 @@ export function PanelHeader({
   const taken = controls ? frameButtons : actions && actions + HEADER_GAP_PX
   const beside = one
     ? !one.under
-    : small || size.width >= FIGURES_BESIDE_PX || size.width === 0
+    : figures !== 'rows' && (small || size.width >= FIGURES_BESIDE_PX || size.width === 0)
   const values =
     one ? (
       px && (
@@ -102,6 +104,8 @@ export function PanelHeader({
           critical={critical}
         />
       )
+    ) : figures === 'rows' ? (
+      <HeaderRows readings={readings} keys={keys} width={size.width - 2 * frame.padX} />
     ) : figures === 'each' && readings.length > 0 ? (
       <HeaderValues
         readings={readings}
@@ -325,6 +329,44 @@ function HeaderValue({
         inherit={critical}
       />
     </div>
+  )
+}
+
+/** The same values where they do not fit side by side: a row each. */
+function HeaderRows({
+  readings,
+  keys,
+  width,
+}: {
+  readings: readonly SeriesReading[]
+  keys: 'line' | 'part'
+  width: number
+}) {
+  const paintOf = usePaint()
+  // Rows are only picked where a size fits.
+  const px = rowFigurePx(readings, width) ?? EACH_MIN_PX
+  return (
+    <dl>
+      {readings.map((reading) => (
+        <div
+          key={reading.id}
+          className="flex items-center justify-between whitespace-nowrap"
+          style={{ height: FIGURE_ROW_PX }}
+        >
+          <dt className="flex items-center gap-1.5 text-xs text-ink-2">
+            <SeriesKey color={paintOf(reading.color).color} kind={keys} />
+            {reading.label}
+          </dt>
+          <dd>
+            <Value
+              reading={reading}
+              size={px}
+              unitWidth={textWidth(longestText(reading).unit)}
+            />
+          </dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 

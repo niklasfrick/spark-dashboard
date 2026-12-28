@@ -204,7 +204,7 @@ describe('the room a panel leaves its form', () => {
   const header = (figures: HeaderFigures, over: Partial<Header> = {}): Header => ({
     source: 'GPU 0',
     figures,
-    readings: figures === 'each' ? each : [temperature],
+    readings: figures === 'each' || figures === 'rows' ? each : [temperature],
     at: 92_000,
     ...over,
   })
@@ -236,11 +236,13 @@ describe('the room a panel leaves its form', () => {
   ])('is what the form was picked for, in every state and in edit mode, at %i x %i', (width, height) => {
     const size = { width, height }
     const { padY } = FRAME[panelDensity(size)]
-    for (const figures of ['none', 'one', 'each'] as const) {
+    for (const figures of ['none', 'one', 'each', 'rows'] as const) {
       // Under 200 px several values are a list, which leaves the header none.
       if (figures === 'each' && width < 200) continue
+      // A small panel has no height for rows.
+      if (figures === 'rows' && panelDensity(size) === 'small') continue
       const figure = figures === 'one' ? headerFigure(TITLE, temperature, size) : null
-      const left = height - 2 * padY - bodyBox(size, figures, figure).height
+      const left = height - 2 * padY - bodyBox(size, figures, figure, each.length).height
       for (const state of [{}, outside('warning'), outside('critical')]) {
         expect(headerHeight(size, header(figures, state)), figures).toBeCloseTo(left, 0)
         const edited = headerHeight(size, header(figures, state), <button>Configure</button>)

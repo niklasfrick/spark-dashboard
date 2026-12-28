@@ -3,7 +3,7 @@ import type { PanelDescription } from '@/lib/dashboard/descriptions'
 import { isTrendForm, type PanelForm } from '@/lib/dashboard/forms'
 import { overlaid, readingsFor, type SeriesReading } from '@/lib/dashboard/readings'
 import { textWidth } from '@/components/charts/labels'
-import { PLOT_MIN, rowNeeds, rowsLayout } from '@/components/charts/layout'
+import { PLOT_MIN, WORDS_FROM, rowNeeds, rowsLayout } from '@/components/charts/layout'
 import { formatLimit } from '@/lib/dashboard/limits'
 import { changesUnit, longestDetail, reservedWidth, wordsWidth } from '../forms/figure'
 
@@ -42,8 +42,9 @@ export const TABLE_ROW_PX = { small: 20, medium: 28, wide: 28, large: 40 } as co
 export const TABLE_HEAD_PX = 20
 
 /** What stands in a panel's header beside its title: nothing, the panel's one
- *  value, or a name and value for each line of the plot. */
-export type HeaderFigures = 'none' | 'one' | 'each'
+ *  value, or a name and value for each line of the plot, side by side or in a
+ *  row each under the title. */
+export type HeaderFigures = 'none' | 'one' | 'each' | 'rows'
 
 /** Between the title, the value and the buttons of one header. */
 export const HEADER_GAP_PX = 10
@@ -186,18 +187,37 @@ export function eachWidths(
   })
 }
 
-/** Whether a header has room for a figure of every reading. */
+/** Where they do not fit side by side, each has a row: key, name and value. */
+export const FIGURE_ROW_PX = 19
+const ROW_FIGURE_STEPS = [16, 14]
+const ROW_GAP_PX = 10
+
+/** The size of the values in those rows, which leaves every name whole, or null
+ *  where none does. */
+export function rowFigurePx(readings: readonly SeriesReading[], width: number): number | null {
+  const words = SERIES_KEY_PX + SERIES_KEY_GAP_PX + ROW_GAP_PX
+  return (
+    ROW_FIGURE_STEPS.find((px) =>
+      readings.every(
+        (reading) => words + textWidth(reading.label) + reservedWidth(reading, px) <= width,
+      ),
+    ) ?? null
+  )
+}
+
+/** Whether a header has room for a figure of every reading side by side. */
 function eachFits(readings: readonly SeriesReading[], width: number, small: boolean): boolean {
   const needs = eachWidths(readings, small ? eachFigurePx('small') : EACH_MIN_PX, small)
   return needs.reduce((sum, need) => sum + need, FIGURES_GAP_PX * (readings.length - 1)) <= width
 }
 
 /** The box a panel's header leaves to what it draws. `figure` is the place of
- *  its one value. Unmeasured stays so. */
+ *  its one value, `count` how many it has. Unmeasured stays so. */
 export function bodyBox(
   box: ElementSize,
   figures: HeaderFigures,
   figure: HeaderFigure | null = null,
+  count = 0,
 ): ElementSize {
   if (box.width <= 0 || box.height <= 0) return { width: 0, height: 0 }
   const density = panelDensity(box)
@@ -208,6 +228,8 @@ export function bodyBox(
   if (figure) {
     const { px, under } = figure
     header = under ? titles + (density === 'small' ? 2 : 6) + px : Math.max(titles, px)
+  } else if (figures === 'rows') {
+    header = titles + 6 + count * FIGURE_ROW_PX
   } else if (figures === 'each') {
     if (density === 'small') header = titles + 2 + SMALL_FIGURES_PX
     else {
@@ -344,17 +366,24 @@ function headerFigures(
   box: ElementSize,
 ): HeaderFigures {
   const drawn = readingsFor(form, readings)
+  const eachOrRows = () => {
+    const density = panelDensity(box)
+    const width = box.width - 2 * FRAME[density].padX
+    // A small panel has no height for rows.
+    const beside = box.width <= 0 || density === 'small' || eachFits(drawn, width, false)
+    return beside ? 'each' : 'rows'
+  }
   switch (form) {
     case 'heatmap':
     case 'cells':
       return 'one'
     case 'stacked':
-      return readings.some(({ headline }) => headline) ? 'one' : 'each'
+      return readings.some(({ headline }) => headline) ? 'one' : eachOrRows()
     case 'line':
     case 'area':
     case 'columns':
       if (drawn.length === 1) return 'one'
-      return overlaid(form, drawn) ? 'each' : 'none'
+      return overlaid(form, drawn) ? eachOrRows() : 'none'
     case 'level':
       // In a low, wide panel the value would take the scale's height.
       return drawn.length === 1 && box.width >= NARROW_PX && panelDensity(box) === 'small'
@@ -452,8 +481,8 @@ function formFits(
   if (drawn.length < (form === 'stacked' ? 2 : 1)) return false
   if (box.width <= 0 || box.height <= 0) return true
 
-  const { figures, figure } = headerOf(title, form, readings, box, actions)
-  const { width, height } = bodyBox(box, figures, figure)
+  const { figures, headed, figure } = headerOf(title, form, readings, box, actions)
+  const { width, height } = bodyBox(box, figures, figure, headed.length)
   const several = drawn.length > 1
 
   switch (form) {
@@ -479,6 +508,8 @@ function formFits(
     case 'stacked':
       if (figures !== 'one' && box.width < NARROW_PX) return false
       if (figures === 'each' && !eachFits(drawn, width, panelDensity(box) === 'small')) return false
+      // Rows take their height from the plot, which has to keep its scale.
+      if (figures === 'rows') return rowFigurePx(drawn, width) !== null && height >= WORDS_FROM.height
       return figures === 'none'
         ? (height - CLOCK_PX) / drawn.length >= ROW_MIN_PX &&
             rowsPlotWidth(drawn, { width, height }) >= PLOT_MIN.width

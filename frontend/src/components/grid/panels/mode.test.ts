@@ -148,6 +148,22 @@ describe('drawnForm', () => {
     })
   })
 
+  // jsdom takes letters for wider than they are. The sizes of a real page are in
+  // steadyPanels.browser.test.tsx.
+  it.each([
+    [undefined, 420, 270, 'area', 'each'],
+    [undefined, 260, 270, 'area', 'rows'],
+    ['line', 260, 270, 'line', 'rows'],
+    // The totals go first, and then a plot too low for its scale.
+    [undefined, 260, 200, 'area', 'rows'],
+    [undefined, 260, 180, 'table', 'none'],
+    ['line', 260, 180, 'table', 'none'],
+    // No row holds the longest rate.
+    [undefined, 210, 270, 'table', 'none'],
+  ] as const)('puts the values of three lines in rows before it drops the plot: %s in %i x %i', (chosen, width, height, form, figures) => {
+    expect(drawn('engine-decode-throughput', chosen, width, height)).toMatchObject({ form, figures })
+  })
+
   // What the settings tell the operator to do about it.
   it.each([
     ['disk-io', 'columns', 206, 110, 2],

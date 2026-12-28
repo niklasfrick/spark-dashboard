@@ -406,7 +406,7 @@ function DrawnReadings({
   }
 
   const panelBox = box.width > 0 && box.height > 0 ? box : UNMEASURED_PANEL
-  const body = bodyBox(panelBox, figures, figure)
+  const body = bodyBox(panelBox, figures, figure, headed.length)
   const sentence =
     note && snapshot && panelBox.width >= NOTE_FROM.width && panelBox.height >= NOTE_FROM.height
       ? note(snapshot, drawn)
@@ -437,6 +437,8 @@ function DrawnReadings({
               whole={partsWhole(described)}
               bands={description.source === 'host' ? description.family?.bands : undefined}
               label={chartLabel(panel, headed)}
+              // The rows over a narrow plot have them, beside their keys.
+              named={figures !== 'rows'}
             />
           )}
         </DrawnSource>

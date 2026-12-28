@@ -24,6 +24,8 @@ export interface TrendPlotProps {
   bands?: readonly number[]
   /** The chart in words: the metric, the window and the current value. */
   label: string
+  /** Whether lines over each other have their names at their ends. */
+  named?: boolean
 }
 
 const FIFTHS = [20, 40, 60, 80]
@@ -41,6 +43,7 @@ export function TrendPlot({
   whole,
   bands = FIFTHS,
   label,
+  named = true,
 }: TrendPlotProps) {
   const drawn = readingsFor(form, readings)
   const headline = readings.find((reading) => reading.headline && reading.charted)
@@ -76,7 +79,7 @@ export function TrendPlot({
       ) : plotted.length === 1 ? (
         <SinglePlot {...shared} form={form} plotted={plotted[0]} />
       ) : (
-        <OverlayPlot {...shared} form={form} lines={plotted} />
+        <OverlayPlot {...shared} form={form} lines={plotted} named={named} />
       )}
     </div>
   )
