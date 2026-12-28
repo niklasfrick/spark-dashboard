@@ -43,7 +43,7 @@ futures-util = "0.3"
 flate2 = "1.2.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nvml-wrapper = "0.12"
+nvml-wrapper = "0.13"
 procfs = "0.18"
 bollard = "0.21"
 
