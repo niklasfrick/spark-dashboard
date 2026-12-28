@@ -17,7 +17,7 @@ pub fn collect_cpu_metrics(sys: &sysinfo::System) -> CpuMetrics {
         .enumerate()
         .map(|(id, cpu)| CoreMetrics {
             id,
-            usage_percent: cpu.cpu_usage(),
+            usage_percent: cpu.usage(),
         })
         .collect();
 
@@ -34,7 +34,7 @@ mod tests {
 
     #[test]
     fn collect_cpu_metrics_returns_valid_struct() {
-        let sys = sysinfo::System::new();
+        let sys = sysinfo::System::new().unwrap();
         let metrics = collect_cpu_metrics(&sys);
         // First call without refresh returns 0.0, which is valid
         assert!(metrics.aggregate_percent >= 0.0);
@@ -45,7 +45,7 @@ mod tests {
     #[test]
     fn collect_cpu_metrics_after_refresh_has_cores() {
         use sysinfo::System;
-        let mut sys = System::new();
+        let mut sys = System::new().unwrap();
         sys.refresh_cpu_usage();
         std::thread::sleep(std::time::Duration::from_millis(200));
         sys.refresh_cpu_usage();
