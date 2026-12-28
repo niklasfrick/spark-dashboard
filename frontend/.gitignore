@@ -13,8 +13,7 @@ dist-ssr
 *.local
 
 # Vitest browser-mode failure artifacts
-__screenshots__
-.vitest-attachments
+.vitest
 
 # Editor directories and files
 .vscode/*

@@ -27,5 +27,9 @@
       "@/*": ["./src/*"]
     }
   },
+  // The setup file registers the matchers of jest-dom. Read first, their types
+  // come before the stricter ones of `vitest/browser`, whose toHaveTextContent
+  // takes no RegExp (vitest-dev/vitest#12145).
+  "files": ["src/test/setup.ts"],
   "include": ["src"]
 }
