@@ -1,55 +1,55 @@
 ---
 name: Spark Dashboard
-description: Warm, and colored by what is measured. Amber and red are kept for a value outside its limits now.
+description: Plain grounds, and colored by what is measured. Amber and red are kept for a value outside its limits now.
 colors:
-  page: "#DEC8B1"
-  panel: "#F6E9DB"
-  plot: "#ECD9C5"
-  band: "#FDF4EB"
-  hover: "#EEDAC7"
-  press: "#DDC6AE"
-  rule: "#D0B9A1"
-  edge: "#877766"
-  ink: "#201912"
-  ink-2: "#51453A"
+  page: "#DCDCDC"
+  panel: "#F5F5F5"
+  plot: "#E8E8E8"
+  band: "#FFFFFF"
+  hover: "#E8E8E8"
+  press: "#D8D8D8"
+  rule: "#CFCFCF"
+  edge: "#808080"
+  ink: "#1A1A1A"
+  ink-2: "#4F4F4F"
   warn: "#EFA000"
   on-warn: "#171C1F"
   crit: "#C0142C"
   on-crit: "#FFFFFF"
-  select: "#006191"
-  on-select: "#FDF4EB"
-  c1: "#C85C00"
-  c2: "#2E50C7"
-  c3: "#A62695"
-  c4: "#8E60EA"
-  c5: "#008D59"
-  c6: "#D54093"
-  c7: "#8E6C02"
-  c8: "#0885AD"
-  night-page: "#180E08"
-  night-panel: "#2C1E16"
-  night-plot: "#33271F"
-  night-band: "#47372C"
-  night-hover: "#3C2D22"
-  night-press: "#49392F"
-  night-rule: "#504035"
-  night-edge: "#897E76"
-  night-ink: "#E0D9D5"
-  night-ink-2: "#B5ACA6"
+  select: "#4A7A00"
+  on-select: "#FFFFFF"
+  c1: "#5D9300"
+  c2: "#2B5BD1"
+  c3: "#E74394"
+  c4: "#9061F9"
+  c5: "#08957F"
+  c6: "#D95F00"
+  c7: "#7D6201"
+  c8: "#198CB8"
+  night-page: "#08080A"
+  night-panel: "#151519"
+  night-plot: "#1F1F24"
+  night-band: "#2B2B31"
+  night-hover: "#222227"
+  night-press: "#2E2E34"
+  night-rule: "#303036"
+  night-edge: "#71717A"
+  night-ink: "#E4E4E7"
+  night-ink-2: "#A1A1AA"
   night-warn: "#CE910E"
   night-on-warn: "#15191C"
   night-crit: "#D42C3C"
   night-on-crit: "#FFFFFF"
-  night-select: "#74C2EE"
-  night-on-select: "#33271F"
-  night-c1: "#FC6645"
-  night-c2: "#0AA8F7"
-  night-c3: "#CE7CC7"
-  night-c4: "#8472FE"
-  night-c5: "#03BA7D"
-  night-c6: "#E44C98"
-  night-c7: "#80A100"
-  night-c8: "#0A9B91"
+  night-select: "#69BC05"
+  night-on-select: "#08080A"
+  night-c1: "#76B900"
+  night-c2: "#4992F2"
+  night-c3: "#EC4899"
+  night-c4: "#874EFF"
+  night-c5: "#08B598"
+  night-c6: "#FF692D"
+  night-c7: "#FACC15"
+  night-c8: "#09B7DC"
 typography:
   figure:
     fontFamily: "Nunito Sans, sans-serif"
@@ -131,7 +131,7 @@ components:
 
 **Creative North Star: "Every measure has its color, and trouble has two"**
 
-The operator looks at this page for hours and needs it for seconds. For the hours it is warm, and colored by what is measured, also when the host is idle. For the seconds it follows high-performance HMI practice from control rooms: a value outside its limits fills a header or a plate in amber or red, with an icon and words. Nothing else on the page looks like that, so the eye finds it without searching.
+The operator looks at this page for hours and needs it for seconds. For the hours it is calm, and colored by what is measured, also when the host is idle. For the seconds it follows high-performance HMI practice from control rooms: a value outside its limits fills a header or a plate in amber or red, with an icon and words. Nothing else on the page looks like that, so the eye finds it without searching.
 
 These rules decide arguments. When two of them conflict, the lower number wins.
 
@@ -145,10 +145,11 @@ These rules decide arguments. When two of them conflict, the lower number wins.
 
 ## Colors
 
-A **color preset** gives the grounds, the accent and eight series colors, each for Day and for Night. **Terra** is the default. Day is warm sand, not a white page. Night is for a dark room: warm and dark, never black, and no neon. It is not Day inverted. The theme follows the system until the operator picks one, and the browser keeps the choice. The preset and the operator's own colors are part of the dashboard, so every screen shows the same.
+A **color preset** gives the grounds, the accent and eight series colors, each for Day and for Night. **Classic** is the default, and the plain one: neutral grounds, green in the lead, and no tint behind a chart. Its Night has the colors of the dashboard before the redesign, moved only as far as the rules below take. Its Day is the same idea in light grays. In no preset is Night an inverted Day. The theme follows the system until the operator picks one, and the browser keeps the choice. The preset and the operator's own colors are part of the dashboard, so every screen shows the same.
 
 | Preset | What it is |
 |---|---|
+| **Classic** | Plain. Neutral grays, with green in the lead |
 | **Terra** | Warm sand, with terracotta in the lead |
 | **Dusk** | Vivid. Rose by day, plum by night |
 | **Linen** | Calm. Light paper and soft colors |
@@ -157,21 +158,21 @@ A **color preset** gives the grounds, the accent and eight series colors, each f
 | **Slate** | Grays. Color only for alarms |
 | **Latte and Frappé**, **Latte and Macchiato**, **Latte and Mocha** | Catppuccin. Latte by day, the other flavor by night |
 
-All values are in `frontend/src/lib/color/presets.json`. These are Terra's:
+All values are in `frontend/src/lib/color/presets.json`. These are Classic's:
 
 | Token | Day | Night | Use |
 |---|---|---|---|
-| `page` | #DEC8B1 | #180E08 | Behind the panels, the header |
-| `panel` | #F6E9DB | #2C1E16 | Panel, button, menu, popover |
-| `plot` | #ECD9C5 | #33271F | Plot ground, empty part of a scale |
-| `band` | #FDF4EB | #47372C | In-range part of a scale, text input |
-| `hover` | #EEDAC7 | #3C2D22 | Hovered control |
-| `press` | #DDC6AE | #49392F | Pressed control |
-| `rule` | #D0B9A1 | #504035 | Gridline, table rule |
-| `edge` | #877766 | #897E76 | Control border, panel outline in edit mode |
-| `ink` | #201912 | #E0D9D5 | Text, pointer, focus ring |
-| `ink-2` | #51453A | #B5ACA6 | Secondary text, axis text, limit lines |
-| `select` / `on-select` | #006191 / #FDF4EB | #74C2EE / #33271F | The accent: primary button, chosen option, current page tab, text selection |
+| `page` | #DCDCDC | #08080A | Behind the panels, the header |
+| `panel` | #F5F5F5 | #151519 | Panel, button, menu, popover |
+| `plot` | #E8E8E8 | #1F1F24 | Plot ground, empty part of a scale |
+| `band` | #FFFFFF | #2B2B31 | In-range part of a scale, text input |
+| `hover` | #E8E8E8 | #222227 | Hovered control |
+| `press` | #D8D8D8 | #2E2E34 | Pressed control |
+| `rule` | #CFCFCF | #303036 | Gridline, table rule |
+| `edge` | #808080 | #71717A | Control border, panel outline in edit mode |
+| `ink` | #1A1A1A | #E4E4E7 | Text, pointer, focus ring |
+| `ink-2` | #4F4F4F | #A1A1AA | Secondary text, axis text, limit lines |
+| `select` / `on-select` | #4A7A00 / #FFFFFF | #69BC05 / #08080A | The accent: primary button, chosen option, current page tab, text selection |
 | `warn` / `on-warn` | #EFA000 / #171C1F | #CE910E / #15191C | Above the warning limit, now |
 | `crit` / `on-crit` | #C0142C / #FFFFFF | #D42C3C / #FFFFFF | Above the critical limit, now |
 
@@ -202,22 +203,22 @@ The values are those of the [Catppuccin palette](https://github.com/catppuccin/p
 
 A series wears one of the eight by what it measures. `descriptions.ts` says which.
 
-| Slot | In Terra | Day | Night | Warm |
+| Slot | In Classic | Day | Night | May be warm |
 |---|---|---|---|---|
-| 1 | Terracotta | #C85C00 | #FC6645 | yes |
-| 2 | Blue | #2E50C7 | #0AA8F7 | |
-| 3 | Plum | #A62695 | #CE7CC7 | yes |
-| 4 | Violet | #8E60EA | #8472FE | |
-| 5 | Green | #008D59 | #03BA7D | |
-| 6 | Rose | #D54093 | #E44C98 | yes |
-| 7 | Citron | #8E6C02 | #80A100 | yes |
-| 8 | Teal | #0885AD | #0A9B91 | |
+| 1 | Green | #5D9300 | #76B900 | yes |
+| 2 | Blue | #2B5BD1 | #4992F2 | |
+| 3 | Pink | #E74394 | #EC4899 | yes |
+| 4 | Violet | #9061F9 | #874EFF | |
+| 5 | Teal | #08957F | #08B598 | |
+| 6 | Orange | #D95F00 | #FF692D | yes |
+| 7 | Yellow | #7D6201 | #FACC15 | yes |
+| 8 | Cyan | #198CB8 | #09B7DC | |
 
 - **A series keeps its color** in every chart type, on every page, and whichever other series are shown or hidden. The same measure has the same slot in every panel type, and no two series of one type share a slot. The sum of a stack is a series of its own. Its line is `ink` where it lies on the parts, since no color stands out from all of them.
 - **Slot 1 covers the most area:** utilization, live throughput, active requests, read and receive.
 - **A series with limits wears 2, 4, 5 or 8.** Its chart can show amber and red, and so they never sit beside a warm line.
 - **All eight cannot be told apart by everyone.** So every line also has its name. Colors that share a plot by default are held apart, also for a dichromat, and `presets.test.ts` checks it.
-- **Tint.** A plot, its band, a gauge's track and a level's track take the hue of the panel's first series, at the ground's own lightness. In rows each row takes its own. How strong the tint is belongs to the preset. Slate has none.
+- **Tint.** A plot, its band, a gauge's track and a level's track take the hue of the panel's first series, at the ground's own lightness. In rows each row takes its own. How strong the tint is belongs to the preset. Classic and Slate have none.
 - **A tint is never dark red.** By night, a hue from pink over red to orange goes to plum, at 320 degrees, or to orange-brown, at 60, whichever is nearer. A calm panel must not look like trouble. The line keeps its color.
 - **A part of a stack** is a large fill. By day it is the series color let down with `band`, 62 % color, and its name is `ink`. By night it is solid, and its name is black or white, whichever reads better.
 - **A heatmap and cells** use five steps of their series color, from the tinted ground, so that an idle host shows its color too. More is darker by day and lighter by night.
@@ -420,7 +421,7 @@ Panel settings open beside the selected panel, never over it, 344 px wide. In or
 
 The page is the preview. Every pick shows on it at once, so nothing that picks colors may cover it.
 
-- **The whole dashboard.** The palette button in the header opens Colors, 344 px wide, at the right edge under the header. On a phone it has the lower 55 % of the screen, and the page scrolls above it. In order: the presets as tiles in two columns, "Custom" beside them once there are own colors, the Catppuccin ones as rows under that name, the background, the accent, the eight series colors, then Reset to Terra, Discard and Save colors. The buttons and the words above them stay in view while the rest scrolls. A draft with colors the operator made goes only after a question in the place of Discard, however it is left. Reset to Terra leaves the colors of single series.
+- **The whole dashboard.** The palette button in the header opens Colors, 344 px wide, at the right edge under the header. On a phone it has the lower 55 % of the screen, and the page scrolls above it. In order: the presets as tiles in two columns, "Custom" beside them once there are own colors, the Catppuccin ones as rows under that name, the background, the accent, the eight series colors, then Reset to Classic, Discard and Save colors. The buttons and the words above them stay in view while the rest scrolls. A draft with colors the operator made goes only after a question in the place of Discard, however it is left. Reset to Classic leaves the colors of single series.
 - **One series.** Its swatch stands at the end of its row in the panel settings, and in a row "Color" where the panel has one series. The editor opens below the row. It always says where the color holds: "Only in this panel.", "On every Latency panel." or "From the preset."
 - **A swatch** is 28 px, 44 on a phone. The chosen one has a 2 px `ink` frame, so it is not told by its color alone.
 - **A hex field** keeps what was typed. While that is no color, the last good one stays in use, and "Write a color as #RRGGBB." stands below it once the field is left.

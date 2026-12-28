@@ -1,5 +1,5 @@
 {
-  "default": "terra",
+  "default": "classic",
   "alarm": {
     "day": {
       "warn": "#EFA000",
@@ -15,6 +15,40 @@
     }
   },
   "presets": {
+    "classic": {
+      "name": "Classic",
+      "slotNames": ["Green", "Blue", "Pink", "Violet", "Teal", "Orange", "Yellow", "Cyan"],
+      "day": {
+        "page": "#DCDCDC",
+        "panel": "#F5F5F5",
+        "plot": "#E8E8E8",
+        "band": "#FFFFFF",
+        "hover": "#E8E8E8",
+        "press": "#D8D8D8",
+        "rule": "#CFCFCF",
+        "edge": "#808080",
+        "ink": "#1A1A1A",
+        "ink-2": "#4F4F4F",
+        "select": "#4A7A00",
+        "on-select": "#FFFFFF",
+        "slots": ["#5D9300", "#2B5BD1", "#E74394", "#9061F9", "#08957F", "#D95F00", "#7D6201", "#198CB8"]
+      },
+      "night": {
+        "page": "#08080A",
+        "panel": "#151519",
+        "plot": "#1F1F24",
+        "band": "#2B2B31",
+        "hover": "#222227",
+        "press": "#2E2E34",
+        "rule": "#303036",
+        "edge": "#71717A",
+        "ink": "#E4E4E7",
+        "ink-2": "#A1A1AA",
+        "select": "#69BC05",
+        "on-select": "#08080A",
+        "slots": ["#76B900", "#4992F2", "#EC4899", "#874EFF", "#08B598", "#FF692D", "#FACC15", "#09B7DC"]
+      }
+    },
     "terra": {
       "name": "Terra",
       "tint": {

@@ -73,12 +73,13 @@ describe('the notes on a color', () => {
   })
 
   it('are two at the most: what was changed, then the nearer alarm, then the neighbors', () => {
-    const notes = (color: Hex) =>
-      seriesNotes(undefined, { ...latency, colors: { queue: color, ttft: color } }, 'queue')
+    const notes = (color: Hex, colors?: DashboardColors) =>
+      seriesNotes(colors, { ...latency, colors: { queue: color, ttft: color } }, 'queue')
     // Both of these are close to both alarms.
     expect(notes('#D04010')).toEqual([LIGHTENED, NEAR_CRIT])
     expect(notes('#D07010')).toEqual([DARKENED, NEAR_WARN])
-    expect(notes('#FF0000')).toEqual([BOTH, NEAR_CRIT])
+    // The default's grounds are too far apart for a color to need both.
+    expect(notes('#FF0000', own({ preset: 'terra' }))).toEqual([BOTH, NEAR_CRIT])
     expect(notes('#101060')).toEqual([LIGHTENED, 'Hard to tell from TTFT or TPOT in this panel.'])
   })
 
