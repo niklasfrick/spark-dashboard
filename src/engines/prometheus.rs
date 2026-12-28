@@ -88,10 +88,9 @@ pub fn parse_prometheus_text(body: &str) -> Option<ParsedMetrics> {
     // Normalize colons in metric name prefixes to underscores. vLLM, SGLang,
     // llama.cpp and TensorFold use colons (e.g. "vllm:kv_cache_usage_perc",
     // "sglang:num_running_reqs", "llamacpp:tokens_predicted_total",
-    // "tensorfold:requests_running") which are reserved for Prometheus
-    // recording rules and get silently dropped by prometheus-parse. Replace
-    // in both metric lines and # TYPE/# HELP lines so the parser can match
-    // samples to their type declarations.
+    // "tensorfold:requests_running"); the adapters look every metric up by its
+    // underscore name. Replace in both metric lines and # TYPE/# HELP lines so
+    // the parser can match samples to their type declarations.
     let normalized = body
         .replace("vllm:", "vllm_")
         .replace("sglang:", "sglang_")
@@ -188,6 +187,21 @@ pub fn parse_prometheus_text(body: &str) -> Option<ParsedMetrics> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A label value is free text: a comma, brace or equals sign inside its
+    /// quotes is part of the value, and the sample still counts.
+    #[test]
+    fn label_values_keep_their_punctuation() {
+        let body = "\
+# TYPE vllm:num_requests_running gauge
+vllm:num_requests_running{model_name=\"org/m,{v=1}\",engine=\"0\"} 3
+";
+        let parsed = parse_prometheus_text(body).expect("should parse");
+        let series = &parsed.gauges["vllm_num_requests_running"][0];
+        assert_eq!(series.value, 3.0);
+        assert_eq!(series.labels["model_name"], "org/m,{v=1}");
+        assert_eq!(series.labels["engine"], "0");
+    }
 
     /// vLLM exposes prefix cache activity as two counters. The Prometheus
     /// client library auto-appends `_total` in the exposition format, and our
