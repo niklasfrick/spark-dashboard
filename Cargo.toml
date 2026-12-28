@@ -44,7 +44,7 @@ flate2 = "1.2.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nvml-wrapper = "0.13"
-procfs = "0.18"
+procfs = { version = "0.18", default-features = false }
 bollard = "0.22"
 
 [dev-dependencies]
