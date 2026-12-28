@@ -17,10 +17,11 @@
 //!   engines can be streamed — a client can never request an arbitrary
 //!   container. Without the parameter the first tracked engine container is
 //!   used (single-engine hosts don't need to select anything).
-//! - Both stdout and stderr are buffered by lines — bollard frames can split a
-//!   log line mid-way, so partial frames are accumulated until a newline
-//!   arrives before being forwarded. The trailing partial line is flushed when
-//!   the Docker stream ends.
+//! - stdout, stderr and the console output of a TTY container are each buffered
+//!   by lines — a bollard frame can split a log line mid-way or, on a TTY, hold
+//!   several lines — so text is accumulated until a newline arrives before
+//!   being forwarded. The trailing partial line is flushed when the Docker
+//!   stream ends.
 //! - When a container's stream ends (container stopped, Docker error, or the
 //!   last viewer disconnected), its registry entry is removed, so the next
 //!   client connect starts a fresh stream instead of subscribing to a dead
@@ -35,7 +36,7 @@ use axum::response::{IntoResponse, Response};
 use bollard::container::LogOutput;
 use bollard::query_parameters::LogsOptionsBuilder;
 use bollard::Docker;
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -222,44 +223,35 @@ async fn stream_container_logs(container_id: &str, tx: &broadcast::Sender<String
         .tail("100")
         .build();
 
-    let mut stream = docker.logs(container_id, Some(options));
-    let mut stdout_buf = String::with_capacity(1024);
-    let mut stderr_buf = String::with_capacity(1024);
+    forward_log_frames(docker.logs(container_id, Some(options)), container_id, tx).await;
+}
+
+/// Publish the log lines in `stream` to `tx` until the stream ends or the last
+/// subscriber leaves.
+async fn forward_log_frames(
+    mut stream: impl Stream<Item = Result<LogOutput, bollard::errors::Error>> + Unpin,
+    container_id: &str,
+    tx: &broadcast::Sender<String>,
+) {
+    let mut stdout_buf = Vec::with_capacity(1024);
+    let mut stderr_buf = Vec::with_capacity(1024);
+    let mut console_buf = Vec::with_capacity(1024);
 
     loop {
-        match stream.next().await {
+        let lines = match stream.next().await {
             Some(Ok(LogOutput::StdOut { message })) => {
-                for line in buffer_lines(&mut stdout_buf, &message, None) {
-                    // Err means no live subscribers: the last viewer left, so
-                    // stop the Docker stream — a later connect restarts it
-                    // through the registry.
-                    if tx.send(line).is_err() {
-                        debug!("No log subscribers left for {container_id}; stopping stream");
-                        return;
-                    }
-                }
+                buffer_lines(&mut stdout_buf, &message, None)
             }
             Some(Ok(LogOutput::StdErr { message })) => {
-                // Stderr is buffered by lines the same way stdout is: frames
-                // can split a line mid-way, so accumulate until a newline.
-                for line in buffer_lines(&mut stderr_buf, &message, Some("[stderr] ")) {
-                    if tx.send(line).is_err() {
-                        debug!("No log subscribers left for {container_id}; stopping stream");
-                        return;
-                    }
-                }
+                buffer_lines(&mut stderr_buf, &message, Some("[stderr] "))
             }
+            // A container with a TTY has one unframed stream, which bollard
+            // hands over in whatever chunks the socket delivers.
             Some(Ok(LogOutput::Console { message })) => {
-                // Console frames are whole lines from the Docker daemon itself.
-                let text = String::from_utf8_lossy(&message).to_string();
-                if tx.send(text).is_err() {
-                    debug!("No log subscribers left for {container_id}; stopping stream");
-                    return;
-                }
+                buffer_lines(&mut console_buf, &message, None)
             }
-            Some(Ok(LogOutput::StdIn { .. })) => {
-                // We don't write to stdin, so ignore.
-            }
+            // We don't write to stdin, so ignore.
+            Some(Ok(LogOutput::StdIn { .. })) => continue,
             Some(Err(e)) => {
                 let _ = tx.send(format!("ERR:Log stream error: {e}"));
                 return;
@@ -269,7 +261,16 @@ async fn stream_container_logs(container_id: &str, tx: &broadcast::Sender<String
                 // lines that never received a newline.
                 flush_trailing(&mut stdout_buf, None, tx);
                 flush_trailing(&mut stderr_buf, Some("[stderr] "), tx);
+                flush_trailing(&mut console_buf, None, tx);
                 let _ = tx.send("LOG:Stream ended - container stopped".to_string());
+                return;
+            }
+        };
+        for line in lines {
+            // Err means no live subscribers: the last viewer left, so stop the
+            // Docker stream — a later connect restarts it through the registry.
+            if tx.send(line).is_err() {
+                debug!("No log subscribers left for {container_id}; stopping stream");
                 return;
             }
         }
@@ -314,44 +315,43 @@ fn find_container(snapshots: &[EngineSnapshot], engine: Option<&str>) -> Option<
 // Line buffering helpers (pure -- exercised by unit tests)
 // ---------------------------------------------------------------------------
 
-/// Accumulate `chunk` into `buffer`, then emit and drain every complete line
-/// (text up to and including a `\n`). Any trailing partial line (no newline
-/// yet) remains in `buffer` for the next chunk. `prefix` is prepended to each
-/// emitted line (used to tag stderr lines with `[stderr] `).
+/// Accumulate `chunk` into `buffer`, then drain and return every complete line
+/// without its `\n` or `\r\n` (a TTY ends lines with the latter). Any trailing
+/// partial line (no newline yet) remains in `buffer` for the next chunk.
+/// `prefix` is prepended to each line (used to tag stderr lines with
+/// `[stderr] `).
 ///
-/// This is the core line-buffering behavior shared by stdout and stderr: a
-/// single log line may arrive split across several bollard frames, so we only
-/// forward text once we have a complete line.
-fn buffer_lines(buffer: &mut String, chunk: &[u8], prefix: Option<&str>) -> Vec<String> {
-    buffer.push_str(&String::from_utf8_lossy(chunk));
-    let mut out = Vec::new();
-    while let Some(pos) = buffer.find('\n') {
-        let line: String = buffer.drain(..=pos).collect();
-        // Strip the trailing newline (already drained) and emit the line
-        // body, with the optional prefix.
-        let body = line.trim_end_matches('\n');
-        let prefixed = match prefix {
-            Some(p) => format!("{p}{body}"),
-            None => body.to_string(),
-        };
-        out.push(prefixed);
-    }
-    out
+/// The buffer holds bytes, not text, because a chunk can also end inside a
+/// UTF-8 character: only a complete line is decoded.
+fn buffer_lines(buffer: &mut Vec<u8>, chunk: &[u8], prefix: Option<&str>) -> Vec<String> {
+    buffer.extend_from_slice(chunk);
+    let Some(last_newline) = buffer.iter().rposition(|&b| b == b'\n') else {
+        return Vec::new();
+    };
+    let lines = buffer[..last_newline]
+        .split(|&b| b == b'\n')
+        .map(|line| decode_line(line.strip_suffix(b"\r").unwrap_or(line), prefix))
+        .collect();
+    buffer.drain(..=last_newline);
+    lines
 }
 
 /// Emit whatever remains in `buffer` as a single final line (no trailing
 /// newline was ever received), then clear it. Called when the Docker stream
 /// ends so a partial last line isn't silently dropped.
-fn flush_trailing(buffer: &mut String, prefix: Option<&str>, tx: &broadcast::Sender<String>) {
+fn flush_trailing(buffer: &mut Vec<u8>, prefix: Option<&str>, tx: &broadcast::Sender<String>) {
     if buffer.is_empty() {
         return;
     }
-    let body = std::mem::take(buffer);
-    let prefixed = match prefix {
-        Some(p) => format!("{p}{body}"),
-        None => body,
-    };
-    let _ = tx.send(prefixed);
+    let _ = tx.send(decode_line(&std::mem::take(buffer), prefix));
+}
+
+fn decode_line(line: &[u8], prefix: Option<&str>) -> String {
+    format!(
+        "{}{}",
+        prefix.unwrap_or_default(),
+        String::from_utf8_lossy(line)
+    )
 }
 
 #[cfg(test)]
@@ -466,11 +466,57 @@ mod tests {
         panic!("finished stream task did not deregister itself");
     }
 
+    /// Every message a client receives for a container whose log stream
+    /// delivers `frames` and then ends.
+    async fn messages_for(frames: Vec<LogOutput>) -> Vec<String> {
+        let (tx, mut rx) = broadcast::channel::<String>(16);
+        let stream = futures_util::stream::iter(frames.into_iter().map(Ok));
+        forward_log_frames(stream, "test", &tx).await;
+        drop(tx);
+        let mut messages = Vec::new();
+        while let Ok(message) = rx.recv().await {
+            messages.push(message);
+        }
+        messages
+    }
+
+    /// TTY output arrives in arbitrary chunks: several lines in one, and cuts
+    /// inside a line, a character or a `\r\n`. Each line is still one message.
+    #[tokio::test]
+    async fn console_chunks_are_forwarded_as_whole_lines() {
+        let chunks: [&[u8]; 6] = [
+            b"one\r\ntwo\r\nthr",
+            b"ee\r\nna\xc3",
+            b"\xafve\r",
+            b"\n\r\n50%\r100%\r\n",
+            b"last ",
+            b"words",
+        ];
+        let frames = chunks
+            .map(|chunk| LogOutput::Console {
+                message: chunk.into(),
+            })
+            .into();
+        assert_eq!(
+            messages_for(frames).await,
+            [
+                "one",
+                "two",
+                "three",
+                "naïve",
+                "",
+                "50%\r100%",
+                "last words",
+                "LOG:Stream ended - container stopped",
+            ]
+        );
+    }
+
     /// A complete line arriving in one frame is emitted immediately, and the
     /// buffer is left empty (no partial line retained).
     #[test]
     fn stdout_single_complete_line_is_emitted() {
-        let mut buf = String::new();
+        let mut buf = Vec::new();
         let lines = buffer_lines(&mut buf, b"hello world\n", None);
         assert_eq!(lines, vec!["hello world".to_string()]);
         assert!(buf.is_empty(), "no partial line should remain");
@@ -480,12 +526,12 @@ mod tests {
     /// The first frame leaves a partial line buffered; the second completes it.
     #[test]
     fn stdout_split_line_is_buffered_until_newline() {
-        let mut buf = String::new();
+        let mut buf = Vec::new();
 
         // First frame: no newline yet -- nothing emitted, partial buffered.
         let lines = buffer_lines(&mut buf, b"partial", None);
         assert!(lines.is_empty(), "no complete line yet");
-        assert_eq!(buf, "partial");
+        assert_eq!(buf, b"partial");
 
         // Second frame: completes the line.
         let lines = buffer_lines(&mut buf, b" line\n", None);
@@ -496,7 +542,7 @@ mod tests {
     /// Multiple complete lines in a single frame are all emitted, in order.
     #[test]
     fn stdout_multiple_lines_in_one_frame() {
-        let mut buf = String::new();
+        let mut buf = Vec::new();
         let lines = buffer_lines(&mut buf, b"a\nb\nc\n", None);
         assert_eq!(
             lines,
@@ -509,12 +555,12 @@ mod tests {
     /// newline is retained, and each emitted line is tagged with the prefix.
     #[test]
     fn stderr_is_line_buffered_and_prefixed() {
-        let mut buf = String::new();
+        let mut buf = Vec::new();
 
         // Split stderr frame: no newline in the first chunk.
         let lines = buffer_lines(&mut buf, b"err ", Some("[stderr] "));
         assert!(lines.is_empty());
-        assert_eq!(buf, "err ");
+        assert_eq!(buf, b"err ");
 
         // Completing chunk emits the tagged line.
         let lines = buffer_lines(&mut buf, b"half\n", Some("[stderr] "));
@@ -527,7 +573,7 @@ mod tests {
     #[tokio::test]
     async fn trailing_partial_stdout_line_is_flushed_on_stream_end() {
         let (tx, mut rx) = broadcast::channel::<String>(16);
-        let mut buf = String::new();
+        let mut buf = Vec::new();
 
         // Buffer a partial line with no newline.
         let lines = buffer_lines(&mut buf, b"trailing partial", None);
@@ -543,7 +589,7 @@ mod tests {
     #[tokio::test]
     async fn trailing_partial_stderr_line_is_flushed_with_prefix() {
         let (tx, mut rx) = broadcast::channel::<String>(16);
-        let mut buf = String::new();
+        let mut buf = Vec::new();
 
         let _ = buffer_lines(&mut buf, b"leftover stderr", Some("[stderr] "));
         flush_trailing(&mut buf, Some("[stderr] "), &tx);
@@ -554,7 +600,7 @@ mod tests {
     #[test]
     fn flush_trailing_empty_buffer_emits_nothing() {
         let (tx, mut rx) = broadcast::channel::<String>(16);
-        let mut buf = String::new();
+        let mut buf = Vec::new();
         flush_trailing(&mut buf, None, &tx);
         // No message should be available.
         assert!(
@@ -567,9 +613,9 @@ mod tests {
     /// trailing partial is retained for the next chunk.
     #[test]
     fn stdout_complete_line_then_partial_in_same_frame() {
-        let mut buf = String::new();
+        let mut buf = Vec::new();
         let lines = buffer_lines(&mut buf, b"done\nstart of next", None);
         assert_eq!(lines, vec!["done".to_string()]);
-        assert_eq!(buf, "start of next");
+        assert_eq!(buf, b"start of next");
     }
 }
