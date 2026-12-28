@@ -465,6 +465,59 @@ describe('the model an engine serves', () => {
     return { ...host, engines: [{ ...one, gpu_indexes: [0], model: { ...one.model!, ...LONG } }] }
   }
 
+  /** Every fact of the card, its headline and the box they show in. */
+  async function card(width: number, height: number) {
+    const { container } = await show('engine-status', width, height, {}, serving)
+    const body = container.querySelector('dl')!.closest('.overflow-y-auto')!
+    const facts = [...container.querySelectorAll('dl > div')].map((fact) =>
+      fact.getBoundingClientRect(),
+    )
+    expect(facts.length).toBeGreaterThan(2)
+    for (const { left, right, bottom } of facts) {
+      expect(bottom).toBeLessThanOrEqual(body.getBoundingClientRect().bottom + 1)
+      expect(left).toBeGreaterThanOrEqual(body.getBoundingClientRect().left)
+      expect(right).toBeLessThanOrEqual(body.getBoundingClientRect().right)
+    }
+    return {
+      facts,
+      name: screen.getByText(LONG.official_name).getBoundingClientRect(),
+      picture: screen.getByRole('img', { name: 'nvidia' }).getBoundingClientRect(),
+      // The room the frame leaves, which the list may end short of.
+      room: body.parentElement!.getBoundingClientRect(),
+    }
+  }
+
+  // Ten columns by two rows in a low and in a full window, up to four rows.
+  it.each([
+    [1424, 86],
+    [1180, 152],
+    [1180, 178],
+    [943, 178],
+    [1424, 270],
+    [1904, 372],
+  ])('has its facts beside its picture and name at %i x %i', async (width, height) => {
+    const { facts, name, picture, room } = await card(width, height)
+    for (const fact of facts) {
+      expect(fact.left).toBeGreaterThanOrEqual(name.right)
+      expect(fact.top).toBeLessThan(picture.bottom)
+      expect(fact.bottom).toBeGreaterThan(picture.top)
+    }
+    const over = Math.min(picture.top, ...facts.map(({ top }) => top)) - room.top
+    const under = room.bottom - Math.max(picture.bottom, ...facts.map(({ bottom }) => bottom))
+    expect(Math.abs(over - under)).toBeLessThanOrEqual(2)
+  })
+
+  it.each([
+    [472, 250],
+    [374, 220],
+  ])('has its facts below its name at %i x %i', async (width, height) => {
+    const { facts, name, picture } = await card(width, height)
+    for (const { top } of facts) {
+      expect(top).toBeGreaterThanOrEqual(name.bottom)
+      expect(top).toBeGreaterThanOrEqual(picture.bottom)
+    }
+  })
+
   // The header of the Standard layout on a 13-inch screen, and on a phone.
   it.each([
     [1424, 86],
