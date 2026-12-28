@@ -57,8 +57,10 @@ also smoke-test the image build before pushing (see [`deploy/docker/docker.md`](
 
 - **Rust**: `cargo fmt` + `cargo clippy -- -D warnings` before pushing.
 - **TypeScript**: follow the existing code — strict TS, no `any`, no
-  `console.log` in production paths. Colours come from the tokens in
-  `frontend/src/index.css`, with a value for Day and for Night.
+  `console.log` in production paths. Colours come from tokens whose values are in
+  `frontend/src/lib/color/presets.json`, with a value for Day and for Night.
+  `npm run colors` writes the default preset into `default-colors.css` and
+  `index.html`.
 - **Numeric panels** are drawn from their entry in
   `frontend/src/lib/dashboard/descriptions.ts`. Add a metric there, not in a
   component of its own

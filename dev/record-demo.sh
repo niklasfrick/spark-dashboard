@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Records the README demo from `spark-dashboard --demo`.
 #
-#   ./dev/record-demo.sh                      # stamp from Cargo.toml's version
+#   ./dev/record-demo.sh                      # docs/spark-dashboard-demo.{gif,mp4}
 #   DEMO_VERSION=0.18.0 ./dev/record-demo.sh  # stamp for the release it ships in
 #
 # Builds the frontend and the backend, starts a demo server on 127.0.0.1:3001
 # with a throwaway state dir, drives it with frontend/scripts/record-demo.mjs
 # (Playwright), and turns its frames into
-# docs/spark-dashboard-demo-X-Y-Z.{gif,mp4}. Older demo files in docs/ are
+# docs/spark-dashboard-demo[-X-Y-Z].{gif,mp4}. Older demo files in docs/ are
 # deleted and the README's image link is pointed at the new GIF.
 #
 # Needs ffmpeg, Playwright's chromium (`cd frontend && npx playwright install
@@ -35,23 +35,24 @@ command -v cargo >/dev/null 2>&1 || die "cargo not found."
 command -v curl >/dev/null 2>&1 || die "curl not found."
 
 # Fail fast, before building anything: the README must have a link to rewrite.
-grep -Eq '\./docs/spark-dashboard-demo-[0-9]+-[0-9]+-[0-9]+\.gif' "$ROOT/README.md" ||
-  die "README.md has no ./docs/spark-dashboard-demo-X-Y-Z.gif image link to rewrite."
+LINK_PATTERN='\./docs/spark-dashboard-demo(-[0-9]+-[0-9]+-[0-9]+)?\.gif'
+grep -Eq "$LINK_PATTERN" "$ROOT/README.md" ||
+  die "README.md has no ./docs/spark-dashboard-demo[-X-Y-Z].gif image link to rewrite."
 
 # A dev .env or shell must not leak simulated GPUs, a poll interval or a GPU
 # pin into the recording; the demo has to look the same on every machine.
 unset SPARK_DASHBOARD_SIMULATE_GPUS SPARK_DASHBOARD_POLL_INTERVAL SPARK_DASHBOARD_GPU_INDEX
 
 # ── Version stamp ────────────────────────────────────────────────────────────
+# Only on request: Cargo.toml still names the last release, not the one that
+# ships what is being recorded.
+stamp=""
 if [[ -n "${DEMO_VERSION:-}" ]]; then
-  version="$DEMO_VERSION"
-else
-  version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ROOT/Cargo.toml" | head -n 1)"
+  [[ "$DEMO_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "DEMO_VERSION '$DEMO_VERSION' is not X.Y.Z."
+  stamp="-${DEMO_VERSION//./-}"
 fi
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version '$version' is not X.Y.Z (set DEMO_VERSION to override)."
-stamp="${version//./-}"
-gif_rel="docs/spark-dashboard-demo-${stamp}.gif"
-mp4_rel="docs/spark-dashboard-demo-${stamp}.mp4"
+gif_rel="docs/spark-dashboard-demo${stamp}.gif"
+mp4_rel="docs/spark-dashboard-demo${stamp}.mp4"
 
 # Any HTTP answer at all (even a 404) means the port is taken.
 if curl -sS -o /dev/null --max-time 2 "${URL}/healthz" 2>/dev/null; then
@@ -73,7 +74,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-printf 'Recording the demo for %s -> %s\n' "$version" "$gif_rel"
+printf 'Recording the demo -> %s\n' "$gif_rel"
 
 # ── Build ────────────────────────────────────────────────────────────────────
 step "Building the frontend"
@@ -143,7 +144,7 @@ fi
 
 # ── Publish into the repo ────────────────────────────────────────────────────
 step "Replacing the demo files in docs/"
-for old in "$ROOT"/docs/spark-dashboard-demo-*.gif "$ROOT"/docs/spark-dashboard-demo-*.mp4; do
+for old in "$ROOT"/docs/spark-dashboard-demo*.gif "$ROOT"/docs/spark-dashboard-demo*.mp4; do
   [[ -e "$old" ]] || continue
   rm -f "$old"
   # A re-recording of the same version is a replacement, not a removal.
@@ -154,7 +155,7 @@ mv "$work_dir/demo.gif" "$ROOT/$gif_rel"
 mv "$work_dir/demo.mp4" "$ROOT/$mp4_rel"
 
 step "Pointing README.md at the new GIF"
-sed -i.bak -E "s#\./docs/spark-dashboard-demo-[0-9]+-[0-9]+-[0-9]+\.gif#./${gif_rel}#" "$ROOT/README.md"
+sed -i.bak -E "s#${LINK_PATTERN}#./${gif_rel}#" "$ROOT/README.md"
 rm -f "$ROOT/README.md.bak"
 grep -q "(./${gif_rel})" "$ROOT/README.md" || die "the README.md link was not rewritten."
 

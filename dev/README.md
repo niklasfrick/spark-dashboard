@@ -78,26 +78,27 @@ Records the demo at the top of the repo README from `spark-dashboard --demo`,
 entirely on this machine — no remote host, GPU or `.env` needed:
 
 ```bash
-./dev/record-demo.sh                      # stamps the files with Cargo.toml's version
-DEMO_VERSION=0.18.0 ./dev/record-demo.sh  # stamps them for the release they ship in
+./dev/record-demo.sh                      # docs/spark-dashboard-demo.gif and .mp4
+DEMO_VERSION=0.18.0 ./dev/record-demo.sh  # stamps the names with the release they ship in
 ```
 
 It builds the frontend and the release backend, starts a demo server on
 `127.0.0.1:3001` with a throwaway state dir, and drives it with Playwright
 (`frontend/scripts/record-demo.mjs`): the default page, a new page named and made
-from the Standard layout, a layout edit (remove two panels to make room, add
-one, drag it and resize it flush with its neighbour), a panel's chart type and time
-window, and back. Capture starts 100 s after the server does, so the charts open on
-well-developed waveforms; with the 49 s clip, recording takes about two and a
-half minutes on top of the builds. ffmpeg turns the capture into
-`docs/spark-dashboard-demo-X-Y-Z.gif` and `.mp4` (1280×800, 15 fps); the older
+from the Standard layout, two color presets tried and discarded, a layout edit
+(remove two panels to make room, add one, drag it and resize it flush with its
+neighbour), a panel's chart type and time window, and back. Capture starts 100 s
+after the server does, so the charts open on well-developed waveforms; recording
+takes about two and a half minutes on top of the builds. ffmpeg turns the capture into
+`docs/spark-dashboard-demo.gif` and `.mp4` (1280×800, 15 fps); the older
 demo files in `docs/` are deleted and the README's image link is rewritten. A
 GIF over 10 MB fails the run and leaves `docs/` untouched.
 
 Prerequisites: `ffmpeg` on the `PATH`, Playwright's chromium (`cd frontend &&
 npx playwright install chromium`, the same one the browser tests use), port
 3001 free, and internet access — the model avatars are loaded from Hugging
-Face. Commit the new files and the README change yourself.
+Face. Commit the new GIF and the README change yourself; the MP4 is not kept in
+the repo.
 
 ## Required environment variables
 
