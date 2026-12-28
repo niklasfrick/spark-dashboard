@@ -4,9 +4,10 @@ import { act, render, waitFor } from '@testing-library/react'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { FOLLOW } from '@/lib/dashboard/bindings'
 import type { PanelGeometry } from '@/lib/dashboard/grid'
+import { defaultDashboardDocument } from '@/lib/dashboard/preset'
 import { DEFAULT_TIME_WINDOW, type DashboardPage } from '@/lib/dashboard/schema'
 import type { PanelType } from '@/lib/dashboard/panels'
-import { dragPanelBy, measuredPanel, resizePanelBy } from '@/test/gridEngine'
+import { dragPanelBy, measuredPanel, panelGeometry, resizePanelBy } from '@/test/gridEngine'
 import { EditorUnderHeader } from '@/test/EditorUnderHeader'
 
 // Out of room, in a real layout engine (#83). Everything about this is
@@ -170,6 +171,55 @@ describe('a removed panel', () => {
     } finally {
       await browserPage.viewport(restore.width, restore.height)
     }
+  })
+})
+
+describe('Discard', () => {
+  const cellsOf = (container: HTMLElement) => Object.fromEntries(panelGeometry(container))
+
+  it('puts the shipped page back after two of its panels changed places', async () => {
+    const [preset] = defaultDashboardDocument().pages
+    const stored = Object.fromEntries(preset.panels.map(({ id, geometry }) => [id, geometry]))
+    const { container, getByRole } = render(<Harness content={preset} />)
+
+    await waitFor(() => expect(cellsOf(container)).toEqual(stored))
+    act(() => getByRole('button', { name: 'Edit layout' }).click())
+    const latency = await measuredPanel(container, 'latency')
+    act(() => dragPanelBy(latency, latency.offsetWidth, 0))
+    await waitFor(() =>
+      expect(cellsOf(container)).toEqual({
+        ...stored,
+        latency: stored.requests,
+        requests: stored.latency,
+      }),
+    )
+
+    await act(async () => getByRole('button', { name: 'Discard' }).click())
+    await act(async () => getByRole('button', { name: 'Discard changes' }).click())
+
+    await waitFor(() => expect(cellsOf(container)).toEqual(stored))
+  })
+
+  it('and a removal leave two panels stored on the same cells where the grid put them', async () => {
+    const content = page([
+      ['left', 'cpu-utilization', { x: 0, y: 0, w: 6, h: 4 }],
+      ['over', 'memory', { x: 3, y: 0, w: 6, h: 4 }],
+      ['corner', 'network-io', { x: 9, y: 6, w: 3, h: 2 }],
+    ])
+    const { container, getByRole } = render(<Harness content={content} />)
+
+    await waitFor(() => expect(container.querySelectorAll('.grid-stack-item')).toHaveLength(3))
+    const { corner, ...apart } = cellsOf(container)
+    // One above the other: the page is stored with both in the first row.
+    expect([apart.left.y, apart.over.y].sort()).toEqual([0, 4])
+
+    act(() => getByRole('button', { name: 'Edit layout' }).click())
+    await act(async () => getByRole('button', { name: 'Remove Network' }).click())
+    await waitFor(() => expect(cellsOf(container)).toEqual(apart))
+
+    await act(async () => getByRole('button', { name: 'Discard' }).click())
+    await act(async () => getByRole('button', { name: 'Discard changes' }).click())
+    await waitFor(() => expect(cellsOf(container)).toEqual({ ...apart, corner }))
   })
 })
 

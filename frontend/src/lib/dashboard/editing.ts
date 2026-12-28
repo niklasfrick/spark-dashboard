@@ -492,7 +492,8 @@ function mapPanel(
   return panels.map((panel) => (panel.id === panelId ? edit(panel) : panel))
 }
 
-function overlaps(a: PanelGeometry, b: PanelGeometry): boolean {
+/** Whether two panels share a cell. */
+export function overlaps(a: PanelGeometry, b: PanelGeometry): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 

@@ -5,6 +5,7 @@ import {
   GridStack,
   GridStackItem,
   type GridItemHTMLElement,
+  type GridStackHandle,
   type GridStackNode,
   type GridStackOptions,
 } from 'gridstack/dist/react'
@@ -12,6 +13,7 @@ import { useElementSize } from '@/hooks/useElementSize'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import {
   judgeDrop,
+  overlaps,
   requestedCells,
   type Gesture,
   type LayoutChange,
@@ -118,6 +120,29 @@ export function GridPage({
   // is the order they are read and tabbed through in.
   const panels = useMemo(() => readingOrder(page.panels), [page.panels])
 
+  // The wrapper hands the engine one panel at a time, and the engine refuses a
+  // move that would push another panel past the last row, even one that is about
+  // to move too. So a full page that changes as a whole, as on Discard, is laid
+  // out here at once. The engine has no panels yet while the page opens. A page
+  // stored with two panels on the same cells is left as the engine reflowed it:
+  // loaded, the two would be drawn on top of each other.
+  const gridRef = useRef<GridStackHandle>(null)
+  useLayoutEffect(() => {
+    const grid = gridRef.current?.getGrid()
+    if (!grid?.engine.nodes.length) return
+    const placed = new Map(grid.engine.nodes.map((node) => [node.id, readGeometry(node)]))
+    const settled =
+      placed.size === panels.length &&
+      panels.every(({ id, geometry: { x, y, w, h } }) => {
+        const at = placed.get(id)
+        return at && at.x === x && at.y === y && at.w === w && at.h === h
+      })
+    const overlapping = panels.some((panel, index) =>
+      panels.slice(index + 1).some((other) => overlaps(panel.geometry, other.geometry)),
+    )
+    if (!settled && !overlapping) grid.load(panels.map(({ id, geometry }) => ({ ...geometry, id })))
+  }, [panels])
+
   // The engine puts a panel added later after all the others, which on a phone
   // is the end of the column.
   useLayoutEffect(() => {
@@ -160,7 +185,7 @@ export function GridPage({
       margin: 3,
       // Authored gaps are authored. Without floating, the engine compacts
       // everything upward on load and quietly rewrites the operator's layout.
-      float: true,
+      mode: 'float',
       staticGrid: !draggable,
       resizable: { handles: 'nw,ne,se,sw' },
       // No animation until the measured row height has been painted, which is
@@ -273,6 +298,7 @@ export function GridPage({
           so every following panel here and the header's engine rotation share
           one. */}
       <GridStack
+        ref={gridRef}
         options={options}
         onChange={draggable ? handleChange : undefined}
         onDragStart={draggable ? beginMove : undefined}
