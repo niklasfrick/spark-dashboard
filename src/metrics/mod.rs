@@ -45,9 +45,10 @@ pub async fn metrics_collector(
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     // Persistent sysinfo instances for delta-based metrics
-    let mut sys = sysinfo::System::new();
-    let mut networks = sysinfo::Networks::new_with_refreshed_list();
-    let mut disks = sysinfo::Disks::new_with_refreshed_list();
+    let mut sys = sysinfo::System::new().expect("sysinfo supports this OS");
+    let mut networks =
+        sysinfo::Networks::new_with_refreshed_list().expect("sysinfo supports this OS");
+    let mut disks = sysinfo::Disks::new_with_refreshed_list().expect("sysinfo supports this OS");
     let mut disk_io = disk::DiskIoSampler::new();
     let mut network_refresh: Option<std::time::Instant> = None;
 
@@ -194,9 +195,10 @@ pub async fn metrics_collector(
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     // Persistent sysinfo instances for delta-based metrics
-    let mut sys = sysinfo::System::new();
-    let mut networks = sysinfo::Networks::new_with_refreshed_list();
-    let mut disks = sysinfo::Disks::new_with_refreshed_list();
+    let mut sys = sysinfo::System::new().expect("sysinfo supports this OS");
+    let mut networks =
+        sysinfo::Networks::new_with_refreshed_list().expect("sysinfo supports this OS");
+    let mut disks = sysinfo::Disks::new_with_refreshed_list().expect("sysinfo supports this OS");
     let mut disk_io = disk::DiskIoSampler::new();
     let mut network_refresh: Option<std::time::Instant> = None;
 

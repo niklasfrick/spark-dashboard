@@ -408,7 +408,7 @@ mod tests {
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn collect_memory_metrics_returns_real_values() {
-        let mut sys = sysinfo::System::new();
+        let mut sys = sysinfo::System::new().unwrap();
         sys.refresh_memory();
         let metrics = collect_memory_metrics(&sys);
         assert!(metrics.total_bytes > 0);

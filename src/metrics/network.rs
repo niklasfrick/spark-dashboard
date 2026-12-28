@@ -77,12 +77,15 @@ pub fn collect_network_metrics(
 
     let interfaces: Vec<InterfaceInfo> = networks
         .iter()
-        .map(|(iface, data)| InterfaceInfo {
-            name: iface.to_string(),
-            rx: data.received(),
-            tx: data.transmitted(),
-            has_global_ip: data.ip_networks().iter().any(|n| is_global_ip(&n.addr)),
-            is_virtual: is_virtual_interface(iface),
+        .map(|(iface, data)| {
+            let name = iface.to_string_lossy().into_owned();
+            InterfaceInfo {
+                is_virtual: is_virtual_interface(&name),
+                name,
+                rx: data.received(),
+                tx: data.transmitted(),
+                has_global_ip: data.ip_networks().iter().any(|n| is_global_ip(&n.addr)),
+            }
         })
         .collect();
 
@@ -276,7 +279,7 @@ mod tests {
 
     #[test]
     fn collect_network_metrics_with_fresh_networks_returns_zero_or_valid() {
-        let networks = sysinfo::Networks::new_with_refreshed_list();
+        let networks = sysinfo::Networks::new_with_refreshed_list().unwrap();
         let metrics = collect_network_metrics(&networks, &mut None);
         // First reading has no previous refresh, so it reports zero.
         assert!(metrics.rx_bytes_per_sec < u64::MAX);

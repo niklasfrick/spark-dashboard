@@ -1532,7 +1532,7 @@ pub async fn engine_collector_loop(
     // container address the dashboard cannot reach.
     let probe_client = detector::probe_client();
 
-    let mut sys = sysinfo::System::new();
+    let mut sys = sysinfo::System::new().expect("sysinfo supports this OS");
     let (mut engine_map, pinned) = seed_engines(&overrides, &client, demo_start, &retention);
     let detect = demo_start.is_none();
 

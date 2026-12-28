@@ -172,7 +172,6 @@ fn read_diskstats() -> Option<String> {
 pub fn collect_disk_metrics(disks: &sysinfo::Disks, sampler: &mut DiskIoSampler) -> DiskMetrics {
     // Use the largest disk's name as the primary identifier
     let name = disks
-        .list()
         .iter()
         .max_by_key(|d| d.total_space())
         .map(|d| d.name().to_string_lossy().to_string())
@@ -396,7 +395,7 @@ garbage
 
     #[test]
     fn collect_disk_metrics_with_fresh_disks_returns_zero_rates() {
-        let disks = sysinfo::Disks::new_with_refreshed_list();
+        let disks = sysinfo::Disks::new_with_refreshed_list().unwrap();
         let mut sampler = DiskIoSampler::new();
         let metrics = collect_disk_metrics(&disks, &mut sampler);
         assert_eq!(metrics.read_bytes_per_sec, 0);

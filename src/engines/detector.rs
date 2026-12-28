@@ -3554,7 +3554,7 @@ mod tests {
     /// it has to read them — the plain `refresh_processes` does not.
     #[test]
     fn the_process_table_carries_command_lines() {
-        let mut sys = sysinfo::System::new();
+        let mut sys = sysinfo::System::new().unwrap();
         refresh_process_table(&mut sys);
         let me = sys
             .process(sysinfo::Pid::from_u32(std::process::id()))
@@ -3590,7 +3590,7 @@ mod tests {
             .collect();
         assert!(!threads.is_empty(), "the test process has no other thread");
 
-        let mut sys = sysinfo::System::new();
+        let mut sys = sysinfo::System::new().unwrap();
         refresh_process_table(&mut sys);
 
         let listed: Vec<u32> = threads
