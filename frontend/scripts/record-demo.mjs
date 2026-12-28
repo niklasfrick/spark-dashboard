@@ -34,12 +34,14 @@ const HEIGHT = 800
 
 /** What the new page is called, typed into the dialog in scene 2. */
 const PAGE_NAME = 'Qwen3 serving'
-/** The panel scene 3 adds, drags and resizes, and scene 4 reconfigures. */
+/** The panel scene 4 adds, drags and resizes, and scene 5 reconfigures. */
 const ADDED_PANEL = 'GPU memory'
 /** Where that panel is dragged and resized to. */
 const NEIGHBOUR = 'Latency'
 /** How long after the server started the capture begins. */
 const WARMUP_S = 100
+/** The color presets scene 3 tries on, by their names in the Colors dialog. */
+const PRESETS = ['Dusk', 'Latte and Mocha']
 /** Where the pointer waits while nothing is being done: between the header's
  *  controls and the panels, so that nothing under it reacts. */
 const REST = { x: 700, y: 46 }
@@ -110,7 +112,7 @@ async function main() {
 
   // ── 1. The default page, as shipped: just live data. ───────────────────
   log('scene 1: default page')
-  await pause(9000)
+  await pause(6000)
 
   // ── 2. A new, named page from the Standard starting layout. ────────────
   log('scene 2: new page from a starting layout')
@@ -126,8 +128,23 @@ async function main() {
   await mouse.moveTo(REST.x, REST.y)
   await pause(2000)
 
-  // ── 3. Edit the layout: make room, add a panel, drag it, resize it. ────
-  log('scene 3: edit the layout')
+  // ── 3. Try color presets on the page, then leave them: nothing is saved. ─
+  log('scene 3: color presets')
+  await mouse.click(page.getByRole('button', { name: 'Colors', exact: true }))
+  const colors = page.getByRole('dialog', { name: 'Colors' })
+  await colors.waitFor()
+  await pause(700)
+  for (const preset of PRESETS) {
+    // The radio is transparent and covers its tile.
+    await mouse.click(colors.getByRole('radio', { name: preset, exact: true }))
+    await pause(1800)
+  }
+  await mouse.click(colors.getByRole('button', { name: 'Discard', exact: true }))
+  await mouse.moveTo(REST.x, REST.y)
+  await pause(800)
+
+  // ── 4. Edit the layout: make room, add a panel, drag it, resize it. ────
+  log('scene 4: edit the layout')
   await mouse.click(page.getByRole('button', { name: 'Edit layout' }))
   await pause(700)
   // The starting layout fills the page, so two engine panels go first to make
@@ -156,30 +173,18 @@ async function main() {
   // The new panel lands at the left edge, with a hole between it and the
   // neighbour. The grid floats panels, so the layout is saved as it is left:
   // the panel has to end flush with its neighbour, with no empty columns.
-  //
-  // Drag it right into the hole, by its title bar...
-  let box = await item.boundingBox()
-  let stop = await neighbour.boundingBox()
-  const grab = { x: box.x + box.width * 0.4, y: box.y + 12 }
-  await mouse.drag(grab.x, grab.y, grab.x + (stop.x - (box.x + box.width)), grab.y + 2)
-  await pause(600)
-  // ...then back to the grid's left edge...
   const grid = await page.locator('.grid-stack').first().boundingBox()
-  box = await item.boundingBox()
-  const back = { x: box.x + box.width * 0.4, y: box.y + 12 }
-  await mouse.drag(back.x, back.y, back.x - (box.x - grid.x), back.y + 2)
-  await pause(600)
 
-  // ...and resize it from the bottom-right corner until its right edge meets
-  // the neighbour. The handle only shows while the pointer is over the panel.
-  box = await item.boundingBox()
+  // Resize it from the bottom-right corner until its right edge meets the
+  // neighbour. The handle only shows while the pointer is over the panel.
+  let box = await item.boundingBox()
   await mouse.moveTo(box.x + box.width - 30, box.y + box.height - 30)
   const handle = item.locator('.ui-resizable-se')
   await handle.waitFor()
   const corner = await handle.boundingBox()
   const cx = corner.x + corner.width / 2
   const cy = corner.y + corner.height / 2
-  stop = await neighbour.boundingBox()
+  let stop = await neighbour.boundingBox()
   await mouse.drag(cx, cy, cx + (stop.x - (box.x + box.width)), cy)
   await pause(700)
 
@@ -189,8 +194,8 @@ async function main() {
     throw new Error(`${ADDED_PANEL} did not end flush: x ${box.x}..${box.x + box.width}, ${NEIGHBOUR} at ${stop.x}, grid at ${grid.x}`)
   }
 
-  // ── 4. The new panel's settings: another chart type and a longer window. ─
-  log('scene 4: panel settings')
+  // ── 5. The new panel's settings: another chart type and a longer window. ─
+  log('scene 5: panel settings')
   await mouse.click(page.getByRole('button', { name: `Configure ${ADDED_PANEL}`, exact: true }))
   await pause(600)
   const settings = page.getByRole('dialog', { name: `${ADDED_PANEL} settings` })
@@ -205,8 +210,8 @@ async function main() {
   await mouse.moveTo(REST.x, REST.y)
   await pause(1300)
 
-  // ── 5. Back to the first page. ─────────────────────────────────────────
-  log('scene 5: back to the first page')
+  // ── 6. Back to the first page. ─────────────────────────────────────────
+  log('scene 6: back to the first page')
   await mouse.click(page.getByRole('link', { name: 'Overview', exact: true }))
   await page.getByRole('link', { name: 'Overview', exact: true }).and(page.locator('[aria-current="page"]')).waitFor()
   await mouse.moveTo(REST.x, REST.y)
@@ -262,14 +267,18 @@ async function startCapture(page, dir) {
   }
 }
 
-/** Every <img> on the page has loaded — the Hugging Face org avatars. */
+/** A Hugging Face org avatar is on the page, and every <img> has loaded. */
 async function waitForAvatars(page) {
   log('waiting for model avatars')
   try {
     await page.waitForFunction(
       () => {
         const images = Array.from(document.images)
-        return images.length > 0 && images.every((image) => image.complete && image.naturalWidth > 0)
+        // The engines' own icons come from this server, the avatars do not.
+        return (
+          images.some((image) => new URL(image.src).origin !== location.origin) &&
+          images.every((image) => image.complete && image.naturalWidth > 0)
+        )
       },
       undefined,
       { timeout: 30_000, polling: 250 },

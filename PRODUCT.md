@@ -56,7 +56,7 @@ Use the terms in `CONTEXT.md`. In particular, say **panel**, not card, widget or
 
 ## Evidence on Hand
 
-- `docs/spark-dashboard-demo-0-21-0.gif` and `.mp4` show the interface from before the redesign.
+- `docs/spark-dashboard-demo.gif` and `.mp4` show the interface on simulated data.
 - `--demo` supplies repeatable simulated data. It moves more smoothly than a real host does, so judge noisy traces on real recordings.
 - There are no testimonials, user studies or usage figures. Do not invent any.
 

@@ -10,7 +10,7 @@ a React frontend.
 
 ![Stack](https://img.shields.io/badge/Rust-Axum-orange) ![Stack](https://img.shields.io/badge/React_19-TypeScript-blue) ![Stack](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4) ![Stack](https://img.shields.io/badge/Vite_8-646CFF) ![License](https://img.shields.io/badge/license-MIT-green)
 
-![Spark Dashboard](./docs/spark-dashboard-demo-0-21-0.gif)
+![Spark Dashboard](./docs/spark-dashboard-demo.gif)
 
 ## Quick Start
 
@@ -107,9 +107,11 @@ and go, and one with nothing loaded is running and idle.
   silently showing a different one
 - With several engines on a host, each panel names the one it is showing and
   marks the provider of the model it is serving
-- The Engine panel shows each model's official name and its provider's Hugging Face
-  logo beside the name the engine serves it under, whatever the engine (see
-  [Model names and logos](#model-names-and-logos))
+- The Engine panel shows each model's provider logo from Hugging Face, its
+  official name and, under *Model ID*, the id the engine serves it under, which a
+  request has to name. Beside them are the status, provider, engine, device and
+  what is known of the weights. The engine's own icon stands in for a logo that
+  is unknown or fails to load (see [Model names and logos](#model-names-and-logos))
 
 **Dashboard** (arranged by you, stored on the server)
 
@@ -122,8 +124,9 @@ page is whatever set of panels you choose to put on it.
   still add, remove, retitle and save; moving and resizing wait for a wider
   screen
 - **A palette of every metric** — click a type and it lands in the first free
-  slot; in edit mode, the bin on a panel's frame takes it off the page again, and
-  *Undo* in the edit bar puts the last one removed back
+  slot. In edit mode, the bin on a panel's frame, or *Remove panel* in its
+  settings on a narrow panel, takes it off the page again, and *Undo* in the edit
+  bar puts the last one removed back
 - **Named pages, each with its own URL** — a training view and an idle health
   view kept side by side rather than one compromise. Point a wall display at a
   page's URL and it returns to that page after a reboot
@@ -141,13 +144,20 @@ page is whatever set of panels you choose to put on it.
   area, heatmap, cells or table. The panel's settings offer the types its data can
   fill, and *Auto* is the one recommended for it. See
   [Choosing how a panel is drawn](#choosing-how-a-panel-is-drawn)
-- **Per-panel settings** — choose which series it shows and its time window
-  (5, 10 or 15 min), retitle it, or pin it to a specific GPU or engine instead of
-  following the page
+- **Per-panel settings** — choose which series it shows, their colors and its
+  time window (5, 10 or 15 min), retitle it, or pin it to a specific GPU or
+  engine instead of following the page
+- **Latency statistic** — average, p50, p95 or p99, chosen in a latency panel.
+  One choice holds for every panel, and your browser keeps it
 - **Alarms in the header** — every panel of the page with a value above its limit
   now, worst first. Click one to go to its panel
-- **Colors of your own** — a preset for the whole dashboard, your own background,
-  accent and series colors, or one color for one series. See
+- **A status dot beside the clock** — green while values arrive and none is over
+  a limit, a ring while nothing is known, and a warning or critical icon once
+  a value is over a limit or the connection is lost. Click it for the limits of
+  the page, the connection and the dashboard's version
+- **Colors of your own** — Classic, the plain default, or another preset for the
+  whole dashboard, your own background, accent and series colors, or one color
+  for one series. See
   [Choosing colors](#choosing-colors)
 - **Day and Night themes** — the dashboard follows your system until you pick one
   in the header, and your browser keeps the choice
@@ -791,10 +801,10 @@ A configuration holds any number of named **pages** — separate arrangements of
 panels, kept side by side rather than one being chosen permanently. They are
 switched between from the tabs in the header and added from the **+** after the
 last tab; tabs that do not fit the header move into an overflow menu rather than
-pushing it out of shape. On a screen 640 px wide or less the header is only the
-page's name, the time and a menu button; the pages, **Add page** and the page's
-own controls are in the menu, and the alarms or a lost connection stand below the
-header. While a layout is being edited the header is the edit bar. The page in
+pushing it out of shape. On a screen 640 px wide or less the header is only a
+menu button, the page's name, the status dot and the time; the pages,
+**Add page** and the page's own controls are in the menu, and the alarms or a
+lost connection stand below the header. While a layout is being edited the header is the edit bar. The page in
 view is renamed, moved and deleted from its **Page config**, beside *Edit
 layout*. **Move left** and **Move right** swap it with the tab beside it and
 store the new order at once; the page keeps its URL.
@@ -858,7 +868,7 @@ You choose that answer from **Page config**, beside *Edit layout* in the header:
 
 | Choice | What following panels show |
 | --- | --- |
-| **Automatic** | Whatever the host is serving — the first running engine. What every page starts as, and what the shipped preset uses |
+| **Automatic** | Whatever the host is serving — the first running engine that reports metrics, otherwise the first running engine. What every page starts as, and what the shipped preset uses |
 | **One model** | That engine, named by its endpoint, for as long as the page exists — a *Qwen page* that opens on Qwen for every colleague and every kiosk |
 | **All models** | Every engine at once, combined: throughput and counters sum, latencies are weighted means, by requests or, for the inter-token latency, by generated tokens, so an engine that counts no requests (llama.cpp) still enters it. A panel rendering the combination says so, since a combined figure wearing one engine's name would misread |
 
@@ -942,8 +952,9 @@ settings say so. The amber and red of a crossed limit cannot be changed.
 As with every save, the last one wins, for the whole dashboard. If two browsers have it
 open, reload before you save in the second one, or it puts back what it loaded.
 
-The presets are Classic, Terra, Dusk, Linen, Garden, Harbor, Slate and the four flavors
-of [Catppuccin](https://catppuccin.com). Classic is the default. A preset has a Day and a Night side. With
+The presets are Classic, Terra, Dusk, Linen, Garden, Harbor, Slate and three pairs of
+[Catppuccin](https://catppuccin.com) flavors. Classic is the default and the plain one:
+neutral grays with green in the lead. A preset has a Day and a Night side. With
 Catppuccin, Day is Latte, and you pick Frappé, Macchiato or Mocha for Night.
 
 ### Rotating between engines
