@@ -17,12 +17,13 @@ export function ConnectionBadge({
   isStale: boolean
 }) {
   if (status === 'connected' && !isStale) return null
-  return <Lost status={status} />
-}
-
-function Lost({ status }: { status: ConnectionStatus }) {
-  const last = useLatestSnapshot()?.timestamp_ms
-  if (status === 'disconnected') return <p className="text-ink-2">Connecting.</p>
+  if (status === 'disconnected') {
+    return (
+      <p className="text-ink-2">
+        <ConnectionWords status={status} />
+      </p>
+    )
+  }
 
   return (
     <p
@@ -31,12 +32,20 @@ function Lost({ status }: { status: ConnectionStatus }) {
     >
       <StateIcon level="critical" />
       <span className="truncate phone:whitespace-normal">
-        {status === 'connected'
-          ? `No new values since ${last === undefined ? 'the page opened' : formatClock(last)}.`
-          : last === undefined
-            ? 'Connection lost. Reconnecting.'
-            : `Connection lost. Values are from ${formatClock(last)}. Reconnecting.`}
+        <ConnectionWords status={status} />
       </span>
     </p>
   )
+}
+
+/** What is wrong with a connection that brings no values. */
+export function ConnectionWords({ status }: { status: ConnectionStatus }) {
+  const last = useLatestSnapshot()?.timestamp_ms
+  if (status === 'disconnected') return 'Connecting.'
+  if (status === 'connected') {
+    return `No new values since ${last === undefined ? 'the page opened' : formatClock(last)}.`
+  }
+  return last === undefined
+    ? 'Connection lost. Reconnecting.'
+    : `Connection lost. Values are from ${formatClock(last)}. Reconnecting.`
 }

@@ -15,10 +15,11 @@ const cache: Alarm = { id: 'cache', panelId: 'cache', level: 'critical', label: 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('the alarms in the header', () => {
-  it('says that nothing is wrong when nothing is', () => {
+  it('says that nothing is wrong when nothing is, to a screen reader alone', () => {
     render(<AlarmList alarms={[]} onJump={() => {}} />)
 
     expect(screen.getByRole('status')).toHaveTextContent('No limit exceeded')
+    expect(screen.getByRole('status')).toHaveClass('sr-only')
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 

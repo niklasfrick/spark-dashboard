@@ -5,13 +5,15 @@
       "warn": "#EFA000",
       "on-warn": "#171C1F",
       "crit": "#C0142C",
-      "on-crit": "#FFFFFF"
+      "on-crit": "#FFFFFF",
+      "ok": "#176E32"
     },
     "night": {
       "warn": "#CE910E",
       "on-warn": "#15191C",
       "crit": "#D42C3C",
-      "on-crit": "#FFFFFF"
+      "on-crit": "#FFFFFF",
+      "ok": "#4AC26B"
     }
   },
   "presets": {

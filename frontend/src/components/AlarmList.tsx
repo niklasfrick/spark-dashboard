@@ -37,7 +37,7 @@ const PHONE_LINES = 2
  *
  * A screen reader hears a value leave or enter its limits. It does not hear
  * every new reading of one that is already outside, so the live region holds no
- * values.
+ * values. That nothing is outside is in view as the status dot.
  */
 export function AlarmList({
   alarms,
@@ -77,7 +77,7 @@ export function AlarmList({
       }}
       className="relative flex phone:w-full phone:flex-wrap"
     >
-      <p role="status" className={alarms.length > 0 ? 'sr-only' : 'text-ink-2 phone:px-3 phone:py-1'}>
+      <p role="status" className="sr-only">
         {alarms.length > 0
           ? worstFirst.map(({ level, label }) => `${label} ${level}.`).join(' ')
           : 'No limit exceeded'}

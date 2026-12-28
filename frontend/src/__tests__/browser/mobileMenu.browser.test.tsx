@@ -34,6 +34,7 @@ function renderHeader() {
     <MetricsStoreProvider>
       <AppHeader
         status={null}
+        statusDot={null}
         editing={false}
         controlsRef={null}
         pages={(closeMenu) => (

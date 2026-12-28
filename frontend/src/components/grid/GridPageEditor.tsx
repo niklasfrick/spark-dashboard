@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { PageAlarms } from '@/components/PageAlarms'
+import type { LimitsSummary } from '@/components/StatusDot'
 import { ColorsContext, useColors } from '@/hooks/useColors'
 import { useConnectionLost } from '@/hooks/useConnectionLost'
 import { useEngineRotation } from '@/hooks/useEngineRotation'
@@ -82,6 +83,8 @@ interface GridPageEditorProps {
   alarmSlot?: Element | null
   /** What the edit bar says in place of the alarms once the connection is lost. */
   connection?: ReactNode
+  /** What the alarms come to: see `PageAlarms`. */
+  onLimitsChange?: (limits: LimitsSummary | null) => void
   onSave: (
     panels: DashboardPanel[],
     colors: DashboardColors | undefined,
@@ -121,6 +124,7 @@ export function GridPageEditor({
   controls,
   alarmSlot,
   connection,
+  onLimitsChange,
   onSave,
   tools,
   onEditingChange,
@@ -338,7 +342,11 @@ export function GridPageEditor({
   const status = (
     <MetricsStoreContext.Provider value={store}>
       <LiveMotionContext.Provider value={true}>
-        {lost ? connection : <PageAlarms panels={shown.panels} onJump={jumpTo} />}
+        {lost ? (
+          connection
+        ) : (
+          <PageAlarms panels={shown.panels} onJump={jumpTo} onLimitsChange={onLimitsChange} />
+        )}
       </LiveMotionContext.Provider>
     </MetricsStoreContext.Provider>
   )

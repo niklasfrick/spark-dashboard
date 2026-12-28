@@ -2,11 +2,15 @@ import '@/index.css'
 import { afterEach, describe, expect, it } from 'vitest'
 import { page as browserPage } from 'vitest/browser'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { useEffect } from 'react'
 import { AlarmList, type Alarm } from '@/components/AlarmList'
 import { AppHeader } from '@/components/AppHeader'
 import { ConnectionBadge } from '@/components/ConnectionBadge'
 import { PageTabs } from '@/components/pages/PageTabs'
+import { StatusDot, type LimitsSummary } from '@/components/StatusDot'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
+import { useMetricsStore } from '@/hooks/useMetricsStore'
+import { snapshotAt } from '@/test/snapshot'
 
 const desktop = { width: window.innerWidth, height: window.innerHeight }
 afterEach(() => browserPage.viewport(desktop.width, desktop.height))
@@ -28,6 +32,7 @@ describe('a lost connection in the header', () => {
             <PageTabs pages={PAGES} activePageId="Engines" locked={false} onSelect={() => {}} />
           )}
           status={<ConnectionBadge status="reconnecting" isStale />}
+          statusDot={dotOf(null)}
           editing={false}
           controlsRef={(slot) => {
             if (slot && !slot.firstChild) slot.append(controlsOf(400))
@@ -75,6 +80,7 @@ describe('alarms beside the page tabs', () => {
             <PageTabs pages={pages} activePageId={last} locked={false} onSelect={() => {}} />
           )}
           status={<AlarmList alarms={ALARMS.slice(0, shown)} onJump={() => {}} />}
+          statusDot={dotOf({ outside: shown, worst: shown > 0 ? 'warning' : null })}
           editing={false}
           controlsRef={(slot) => {
             if (slot && !slot.firstChild) slot.append(controlsOf(390))
@@ -101,6 +107,66 @@ describe('alarms beside the page tabs', () => {
     if (alarms > 0) expect(plates.length).toBeGreaterThan(0)
   })
 })
+
+// Where it is is a question of layout, and so is a line that takes room for
+// words that nobody sees.
+describe('the status dot', () => {
+  function Received() {
+    const store = useMetricsStore()
+    useEffect(() => store.ingest(snapshotAt(1_700_000_000_000)), [store])
+    return null
+  }
+  const header = (alarms: Alarm[]) => (
+    <MetricsStoreProvider>
+      <AppHeader
+        pageName="Overview"
+        status={<AlarmList alarms={alarms} onJump={() => {}} />}
+        statusDot={dotOf({ outside: alarms.length, worst: alarms.length > 0 ? 'warning' : null })}
+        editing={false}
+        controlsRef={null}
+      />
+      <main>Panels</main>
+      <Received />
+    </MetricsStoreProvider>
+  )
+  const alarm: Alarm = { id: 'a', panelId: 'a', level: 'warning', label: 'Power', value: '96 W' }
+  const boxOf = (element: Element) => element.getBoundingClientRect()
+
+  it.each([
+    [1920, 28],
+    [1199, 28],
+    [390, 44],
+  ])('is beside the clock at %i px, %i px large, over no empty line', async (width, size) => {
+    await browserPage.viewport(width, 800)
+    const { rerender } = render(header([]))
+    await settled()
+
+    const dot = boxOf(screen.getByRole('button', { name: /^Status:/ }))
+    const clock = boxOf(document.querySelector('time')!)
+    expect([dot.width, dot.height]).toEqual([size, size])
+    // Room for the focus ring, and no more.
+    expect(clock.left - dot.right).toBeCloseTo(4, 0)
+    expect(dot.top + dot.height / 2).toBeCloseTo(clock.top + clock.height / 2, 0)
+    expect(clock.right).toBeLessThanOrEqual(width)
+
+    const said = boxOf(screen.getByText('No limit exceeded'))
+    expect(Math.max(said.width, said.height)).toBeLessThanOrEqual(1)
+    const row = boxOf(screen.getByRole('banner'))
+    const panels = () => boxOf(screen.getByRole('main'))
+    expect(panels().top).toBe(row.bottom)
+
+    // The line is there for an alarm, with room below it, where it has no place in the row.
+    rerender(header([alarm]))
+    await settled()
+    const plate = boxOf(screen.getByRole('button', { name: /Power/ }))
+    if (width < 1200) expect(panels().top).toBe(plate.bottom + 8)
+    else expect(panels().top).toBe(row.bottom)
+  })
+})
+
+const dotOf = (limits: LimitsSummary | null) => (
+  <StatusDot status={limits ? 'connected' : 'reconnecting'} isStale={false} limits={limits} />
+)
 
 /** The row measured, and drawn by what it measured. */
 const settled = () =>

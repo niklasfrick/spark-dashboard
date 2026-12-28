@@ -15,6 +15,7 @@ import { ConnectionBadge } from './components/ConnectionBadge'
 import { ConfigurationNotices } from './components/ConfigurationNotices'
 import { GridPageEditor } from './components/grid/GridPageEditor'
 import { PageConfig } from './components/grid/PageConfig'
+import { StatusDot, type LimitsSummary } from './components/StatusDot'
 import { ThemeSwitch } from './components/ThemeSwitch'
 import { PageBar } from './components/pages/PageBar'
 import { withPagePanels } from './lib/dashboard/editing'
@@ -42,6 +43,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   const [editing, setEditing] = useState(false)
   const [controls, setControls] = useState<HTMLDivElement | null>(null)
   const [alarmSlot, setAlarmSlot] = useState<HTMLDivElement | null>(null)
+  const [limits, setLimits] = useState<LimitsSummary | null>(null)
   // The colors are the whole dashboard's, so their dialog is out here: it stays
   // from one page to the next, and out of an edit session.
   const [coloring, setColoring] = useState(false)
@@ -100,6 +102,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
       <AppHeader
         pageName={page?.name}
         status={page && !lost ? <div ref={setAlarmSlot} className="contents" /> : connection}
+        statusDot={<StatusDot status={connectionStatus} isStale={isStale} limits={limits} />}
         editing={editing}
         controlsRef={setControls}
         menuGivesWay={coloring}
@@ -133,6 +136,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
               controls={controls}
               alarmSlot={alarmSlot}
               connection={connection}
+              onLimitsChange={setLimits}
               onSave={savePanels}
               tools={
                 <>

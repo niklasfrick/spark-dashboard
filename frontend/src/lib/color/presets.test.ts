@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { PANEL_DESCRIPTIONS, type PanelDescription } from '@/lib/dashboard/descriptions'
 import { defaultSeries, hasHistory } from '@/lib/dashboard/forms'
 import { overlaid } from '@/lib/dashboard/readings'
-import { contrast, difference, fromLinear, toLch, toLinear, type Hex, type Theme } from './oklch'
+import {
+  contrast,
+  difference,
+  fromLch,
+  fromLinear,
+  toLch,
+  toLinear,
+  type Hex,
+  type Theme,
+} from './oklch'
 import { PRESET_IDS, PRESETS, SLOTS, type PresetId, type Slot } from './presets'
 import { paint, resolveTheme, type ResolvedTheme } from './resolve'
 
@@ -119,6 +128,20 @@ describe('every preset', () => {
     expect(lowest(tokens['on-warn'], [tokens.warn])).toBeGreaterThanOrEqual(4.5)
     expect(lowest(tokens['on-crit'], [tokens.crit])).toBeGreaterThanOrEqual(4.5)
     expect(lowest(tokens.crit, [panel])).toBeGreaterThanOrEqual(least(id).crit)
+  })
+})
+
+describe('the green of the status dot', () => {
+  const hues = Array.from({ length: 24 }, (_, i) =>
+    fromLch({ lightness: 0.6, chroma: 0.1, hue: i * 15 }),
+  )
+  it.each(presets)('has 3:1 on %s by %s, also on a ground of the operator’s own', (preset, name) => {
+    for (const ground of [undefined, '#777777' as const, ...hues]) {
+      const { ok, page, hover, press } = resolveTheme({ preset, ground }, name).tokens
+      for (const under of [page, hover, press]) {
+        expect(contrast(ok, under), `on ${under}`).toBeGreaterThanOrEqual(3)
+      }
+    }
   })
 })
 
