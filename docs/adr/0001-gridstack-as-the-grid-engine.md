@@ -54,7 +54,7 @@ precisely what the derived mobile layout requires — on the same
   second outlives the first. At adoption the newest line did not hold npm's
   `latest` dist-tag — `13.0.2` did — so a range or a bare `npm i gridstack`
   resolved *backwards*, to a line the spike never covered. That has since
-  resolved (`latest` is `13.2.0`, the pinned version), but the standing reason
+  resolved (`latest` is `14.1.2`, the pinned version), but the standing reason
   has not: gridstack declares no React peer dependency at all, so npm will never
   warn on a React major bump. Re-run the browser-mode suite on any React or
   gridstack upgrade; that suite (`*.browser.test.tsx`, the `frontend-browser` CI
