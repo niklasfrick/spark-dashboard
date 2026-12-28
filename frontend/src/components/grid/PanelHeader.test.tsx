@@ -91,6 +91,16 @@ describe('PanelHeader', () => {
     expect(screen.getByText('MB/s')).toBeInTheDocument()
     expect(screen.getByText('KB/s')).toBeInTheDocument()
   })
+
+  it('has a row with the name, the value and the unit of each that does not fit beside the others', () => {
+    const readings = ['Live', 'Avg', 'Per request'].map((id, i) =>
+      makeReading({ id, label: id, unit: 'tokens-per-sec', max: null, now: { state: 'value', value: 74_222 + i } }),
+    )
+    show({ source: 'vLLM', figures: 'rows', readings }, { width: 232, height: 270 })
+    const rows = screen.getAllByRole('term').map((name) => name.parentElement!.textContent)
+    expect(rows).toEqual(['Live74,222tok/s', 'Avg74,223tok/s', 'Per request74,224tok/s'])
+  })
+
   it('shrinks several values rather than push the title out', () => {
     const wide = (id: string) =>
       makeReading({ id, label: id, unit: 'tokens-per-sec', max: null, now: { state: 'value', value: 12_345 } })
