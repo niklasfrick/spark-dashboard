@@ -111,6 +111,61 @@ describe('the grid page in a real layout engine', () => {
   })
 })
 
+describe('a full page put back as it was, as Discard does', () => {
+  const stored = {
+    left: { x: 0, y: 0, w: 6, h: 5 },
+    right: { x: 6, y: 0, w: 6, h: 5 },
+    under: { x: 0, y: 5, w: 12, h: 3 },
+  }
+  const pageOf = (cells: typeof stored) =>
+    page([
+      ['left', 'cpu-utilization', cells.left],
+      ['right', 'memory', cells.right],
+      ['under', 'network-io', cells.under],
+    ])
+  const cellsOf = (container: HTMLElement) => Object.fromEntries(panelGeometry(container))
+
+  it.each([
+    ['two panels side by side changed places', { ...stored, left: stored.right, right: stored.left }],
+    [
+      'a wide panel went over the two',
+      {
+        left: { ...stored.left, y: 3 },
+        right: { ...stored.right, y: 3 },
+        under: { ...stored.under, y: 0 },
+      },
+    ],
+    [
+      'the panels took cells of each other',
+      {
+        left: { x: 0, y: 0, w: 4, h: 8 },
+        right: { x: 4, y: 0, w: 8, h: 2 },
+        under: { x: 4, y: 2, w: 8, h: 6 },
+      },
+    ],
+  ])('has every panel in its cells after %s', async (_, moved) => {
+    const { container, rerender } = render(<Harness height={480} content={pageOf(moved)} />)
+    await waitFor(() => expect(cellsOf(container)).toEqual(moved))
+
+    rerender(<Harness height={480} content={pageOf(stored)} />)
+
+    expect(cellsOf(container)).toEqual(stored)
+  })
+
+  it('has every panel in its cells after one was made smaller for a new one', async () => {
+    const smaller = pageOf({ ...stored, left: { ...stored.left, h: 2 } })
+    const [added] = page([['added', 'disk-io', { x: 0, y: 2, w: 6, h: 3 }]]).panels
+    const { container, rerender } = render(
+      <Harness height={480} content={{ ...smaller, panels: [...smaller.panels, added] }} />,
+    )
+    await waitFor(() => expect(cellsOf(container)).toHaveProperty('added', added.geometry))
+
+    rerender(<Harness height={480} content={pageOf(stored)} />)
+
+    await waitFor(() => expect(cellsOf(container)).toEqual(stored))
+  })
+})
+
 describe('a page on a phone', () => {
   it('is stacked in reading order from the first frame, however it is stored', async () => {
     await windowOf(390)
