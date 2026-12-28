@@ -31,7 +31,7 @@ rate-limit pushback from `huggingface.co`.
 
 - Docker 24+
 - [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
-  configured (`docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi`
+  configured (`docker run --rm --gpus all nvidia/cuda:13.5.1-base-ubuntu26.04 nvidia-smi`
   should succeed)
 - ~20 GB free disk for the weights (stored in a shared Docker named volume
   so each model downloads once even if you tear the stack down and up again)
