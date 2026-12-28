@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.1](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.22.0...spark-dashboard-v0.22.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **frontend:** show the engine card's details beside the model name at any height ([@niklasfrick](https://github.com/niklasfrick)) ([c0100bc](https://github.com/niklasfrick/spark-dashboard/commit/c0100bc26a89d247825689fc0df3209c1a585225))
+
 ## [0.22.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.21.1...spark-dashboard-v0.22.0) (2026-12-28)
 
 
