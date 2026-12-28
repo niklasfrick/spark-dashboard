@@ -79,9 +79,9 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
   const lists = loaded != null && loaded.length !== 1
   const only = lists ? null : (loaded?.[0] ?? model)
   const listed = lists && !small ? loaded : []
-  // The facts stand beside the headline where there is no height for them below
-  // it, or a list to keep it for.
-  const beside = size.width >= FACTS_FROM_PX && (small || lists)
+  const beside = size.width >= FACTS_FROM_PX
+  // With no list to keep the height for, that one row is all there is.
+  const alone = beside && (small || !lists)
   const roomy = beside || (!small && (!lists || !isShort(size.height)))
   const warning = modelMetadataWarning(engine.model_metadata_error)
   const failure = engine.status.type === 'Error' ? engine.status.message : null
@@ -116,7 +116,7 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
   const room = (beside ? Math.max(inner / 3, BESIDE_MIN_PX) - 24 : inner) - (compact ? 44 : 68)
   const fits = (px: number) => size.width === 0 || textWidth(headline, true, px) <= room
   const nameSize =
-    beside && small && fits(24)
+    alone && fits(24)
       ? 'text-2xl leading-7'
       : !compact && fits(18)
         ? 'text-lg'
@@ -139,7 +139,7 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
       ref={bodyRef}
       className={cn(
         'flex h-full min-h-0 flex-col gap-2.5 overflow-y-auto',
-        beside && small && 'justify-center-safe',
+        alone && 'justify-center-safe',
       )}
     >
       {/* A panel as wide as the page and one row tall is the Standard layout's
@@ -173,7 +173,7 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
               <p
                 className={cn(
                   'text-xs text-ink-2',
-                  beside ? 'truncate' : 'line-clamp-2 wrap-anywhere',
+                  beside && small ? 'truncate' : 'line-clamp-2 wrap-anywhere',
                 )}
                 title={id}
               >
