@@ -1036,7 +1036,7 @@ split frames don't produce partial lines.
 
 ### Prerequisites
 
-- **Local machine** (macOS or Linux): Node.js 20.19+, 22.13+ or 24+, npm, rsync, ssh
+- **Local machine** (macOS or Linux): Node.js 22.22.2+, 24.15+ or 26+, npm, rsync, ssh
 - **Remote host**: Linux + NVIDIA drivers, Rust 1.95+, SSH access with key-based auth (no password prompts)
 - Optional: `brew install fswatch` for instant file-change detection (the
   watcher falls back to 2s polling without it)
