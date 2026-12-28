@@ -6,7 +6,7 @@ import { MobileMenu } from './MobileMenu'
 
 /**
  * The one row above the panels. It reads: what this is, which page, what is
- * wrong, and then the controls and the time of the values.
+ * wrong, and then the controls, the status dot and the time of the values.
  *
  * While a page is being edited the row is that page's edit bar and nothing
  * else. The page draws its own controls, in either mode, into the element
@@ -14,14 +14,16 @@ import { MobileMenu } from './MobileMenu'
  * and there is only one row to put them in. The status is in the edit bar too,
  * except on a phone, where the bar stays at the top and has to stay low.
  *
- * On a phone everything but the page's name and the time is in the menu. There,
- * and in a window too narrow for it beside the pages and the controls, the
- * status takes a line of its own below the row.
+ * On a phone everything but the page's name, the dot and the time is in the menu.
+ * There, and in a window too narrow for it beside the pages and the controls, the
+ * status takes a line of its own below the row, for as long as there is one to
+ * see.
  */
 export function AppHeader({
   pageName,
   pages,
   status,
+  statusDot,
   editing,
   controlsRef,
   menuGivesWay,
@@ -32,6 +34,7 @@ export function AppHeader({
   pages?: (closeMenu?: () => void) => ReactNode
   /** What is outside its limits, or that the connection is gone. */
   status: ReactNode
+  statusDot: ReactNode
   editing: boolean
   controlsRef: Ref<HTMLDivElement>
   /** See `MobileMenu`. */
@@ -39,7 +42,14 @@ export function AppHeader({
 }) {
   const phone = useMediaQuery(PHONE)
   const narrow = useMediaQuery(NARROW)
-  const statusLine = <div className="mx-2 mb-2 empty:hidden">{status}</div>
+  const statusLine = <div className="mx-2 has-[button,p:not(.sr-only)]:mb-2">{status}</div>
+  const time = (
+    // The dot's focus ring has to stay clear of the digits.
+    <div className="flex shrink-0 items-center gap-1">
+      {statusDot}
+      <Clock />
+    </div>
+  )
 
   if (editing) {
     return (
@@ -58,9 +68,7 @@ export function AppHeader({
         <header className={ROW}>
           <MobileMenu pages={pages} controlsRef={controlsRef} givesWay={menuGivesWay} />
           <h1 className="min-w-0 truncate text-[15px] font-bold">{pageName ?? 'Spark Dashboard'}</h1>
-          <span className="ml-auto">
-            <Clock />
-          </span>
+          <div className="ml-auto">{time}</div>
         </header>
         {statusLine}
       </>
@@ -75,7 +83,7 @@ export function AppHeader({
         {pages?.()}
         {!narrow && status}
         <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2" />
-        <Clock />
+        {time}
       </header>
       {narrow && statusLine}
     </>

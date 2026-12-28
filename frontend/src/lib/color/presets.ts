@@ -33,7 +33,8 @@ export type GroundToken =
   | 'ink'
   | 'ink-2'
 export type PresetToken = GroundToken | 'select' | 'on-select'
-export type AlarmToken = 'warn' | 'on-warn' | 'crit' | 'on-crit'
+/** `ok` is for the status dot alone. */
+export type AlarmToken = 'warn' | 'on-warn' | 'crit' | 'on-crit' | 'ok'
 
 export type Tint = Record<'plot' | 'band', number>
 

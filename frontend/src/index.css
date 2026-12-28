@@ -93,6 +93,7 @@
   --color-on-warn: var(--on-warn);
   --color-crit: var(--crit);
   --color-on-crit: var(--on-crit);
+  --color-ok: var(--ok);
   --color-select: var(--select);
   --color-chosen-hover: var(--chosen-hover);
   --color-chosen-press: var(--chosen-press);

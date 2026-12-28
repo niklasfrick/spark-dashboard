@@ -16,6 +16,7 @@ colors:
   on-warn: "#171C1F"
   crit: "#C0142C"
   on-crit: "#FFFFFF"
+  ok: "#176E32"
   select: "#4A7A00"
   on-select: "#FFFFFF"
   c1: "#5D9300"
@@ -40,6 +41,7 @@ colors:
   night-on-warn: "#15191C"
   night-crit: "#D42C3C"
   night-on-crit: "#FFFFFF"
+  night-ok: "#4AC26B"
   night-select: "#69BC05"
   night-on-select: "#08080A"
   night-c1: "#76B900"
@@ -135,7 +137,7 @@ The operator looks at this page for hours and needs it for seconds. For the hour
 
 These rules decide arguments. When two of them conflict, the lower number wins.
 
-1. **Amber and red mean out of limits, now.** Nothing else is given them: not a brand, a button, a delete action, or an excursion that has ended. No preset gives a series the alarm colors themselves, and only an alarm fills a plate or a header. The one exception is a lost connection. Every other color says what is measured, and the operator may change it.
+1. **Amber and red mean out of limits, now.** Nothing else is given them: not a brand, a button, a delete action, or an excursion that has ended. No preset gives a series the alarm colors themselves, and only an alarm fills a plate or a header. The one exception is a lost connection. Every other color says what is measured, and the operator may change it. Only the green of the status dot does neither.
 2. **Draw no range that is not a real limit.** The light band is a claim that values inside it are fine. No limit, no band.
 3. **The value is part of every form.** It can be read across a desk, and it sits with the scale that explains it.
 4. **State is never color alone.** It also has an icon, a word and a filled shape.
@@ -175,6 +177,7 @@ All values are in `frontend/src/lib/color/presets.json`. These are Classic's:
 | `select` / `on-select` | #4A7A00 / #FFFFFF | #69BC05 / #08080A | The accent: primary button, chosen option, current page tab, text selection |
 | `warn` / `on-warn` | #EFA000 / #171C1F | #CE910E / #15191C | Above the warning limit, now |
 | `crit` / `on-crit` | #C0142C / #FFFFFF | #D42C3C / #FFFFFF | Above the critical limit, now |
+| `ok` | #176E32 | #4AC26B | The status dot while nothing is wrong, and nothing else |
 
 - **Grounds**, `page` to `edge`, are one hue. A preset fixes how light each is, and a ground color of the operator's own never changes that, so text reads as well on it.
 - **Ink** is all text. Text never wears a series color, the accent, amber or red.
@@ -227,13 +230,14 @@ A series wears one of the eight by what it measures. `descriptions.ts` says whic
 
 ### The operator's own colors
 
-The operator may pick another preset, a ground, an accent, any of the eight, and a color for one series, in one panel or everywhere. The most specific choice wins: the panel's, then the series' everywhere, then the slot. Alarm colors are not a choice.
+The operator may pick another preset, a ground, an accent, any of the eight, and a color for one series, in one panel or everywhere. The most specific choice wins: the panel's, then the series' everywhere, then the slot. Alarm colors and `ok` are not a choice, and are the same in every preset.
 
 A choice is stored as it was picked. What is drawn has at least 3:1 on every plot, band and panel, in any tint: a color that has less is darkened by day or lightened by night, no further than that takes, and keeps its hue. The settings say so. A color close to amber or red is allowed, with a note, because an alarm never relies on its color alone.
 
 ### State
 
-- **In range:** no amber or red, no icon, no "OK" badge. The header says "No limit exceeded".
+- **In range:** no amber or red, no icon, no "OK" badge. The status dot is green, and the words "No limit exceeded" are behind it.
+- **The status dot** stands beside the clock, 10 px in a button of 28 px, 44 on a phone. It is a green dot while values arrive and none is outside its limits, a ring in `ink-2` while nothing is known, the icon of the worst state on the page, and the octagon once the connection is lost or no new values come. So its shape says the state too. Choosing it opens three lines, which stay live: the limits of this page, the connection, and the version of the dashboard.
 - **Warning:** the value sits on a `warn` plate, with a 1.5 px `on-warn` outline in Day. The subtitle becomes a triangle icon and "Above 70 °C for 1 min 31 s".
 - **Critical:** the whole panel header is filled `crit`. The subtitle becomes an octagon icon and "Critical, above 90 % for 4 s". Critical is larger than warning, so the two differ without color. In a figure, gauge or level the value also has a `crit` plate.
 - The header lists every panel with a value outside its limits, worst first. A panel has one entry, for the worst of its values, and a value that two panels show has one too. Each entry is a button that takes the operator to its panel.
@@ -283,7 +287,7 @@ Nunito Sans sits a little high in its line box, so move a figure down by 2.5 % o
 ## Layout
 
 - The page is a 12 by 8 grid that fills the viewport. Gap 6 px. Page margin 8 px. Header 48 px.
-- The header reads: the product, the page tabs, the alarms, the controls, the clock. **The tabs come before the alarms.** The current page's tab is always whole. Where the row is short, the alarms fold first, into "5 more" and at last into "6 alarms", with the state of the worst one. Then the other tabs fold into "4 more". Under 1200 px wide the alarms have a line of their own. Under 1024 px the product's name goes.
+- The header reads: the product, the page tabs, the alarms, the controls, the status dot, the clock. **The tabs come before the alarms.** The current page's tab is always whole. Where the row is short, the alarms fold first, into "5 more" and at last into "6 alarms", with the state of the worst one. Then the other tabs fold into "4 more". Under 1200 px wide the alarms have a line of their own, and without an alarm there is no line. Under 1024 px the product's name goes.
 - Panel padding is 10/12 px. Small: 8/10. Large: 14/16.
 - Header to plot is 10 px, 5 when small, 14 when large.
 - Line weights: 1 px for rules, borders and gridlines, 1.5 px for limits and ticks, 2.25 px for the first line of a plot, 1.75 px for the others, 2 px for focus, selection and popover borders.
@@ -303,7 +307,7 @@ A panel's own controls stand beside the titles, never higher than those: the lat
 
 ### Phone
 
-At 640 px wide or less, the page is one scrolling column in reading order. The header is 56 px and stays at the top. Alarms are 44 px buttons below it, in two lines at the most: the worst one, then the next one beside a button that counts the rest. Controls are at least 44 px. Panels are 220 px high, 116 for a one-row panel, 300 for four rows of small multiples. A panel uses the same size rules, so it needs no phone version.
+At 640 px wide or less, the page is one scrolling column in reading order. The header is 56 px and stays at the top. It has the menu, the page's name, the status dot and the clock. Alarms are 44 px buttons below it, in two lines at the most: the worst one, then the next one beside a button that counts the rest. Without an alarm the panels start right under the header. Controls are at least 44 px. Panels are 220 px high, 116 for a one-row panel, 300 for four rows of small multiples. A panel uses the same size rules, so it needs no phone version.
 
 ## Elevation & Depth
 
@@ -448,7 +452,7 @@ Lines never animate in, and nothing moves on page load. While a page is edited i
 - Three things are below 3:1 on purpose. Amber by day has a dark edge, a word and an icon. Low heatmap steps have a key and a table. A critical header on a panel of Frappé, 2.5:1, or Macchiato, 2.96:1, has its words and its icon in white.
 - Color is never the only sign of which series is which. Its name is at its line, on its part or beside its key.
 - Every chart has a text name with the metric, window and current value. Table is offered for every panel.
-- Alarms are a live region. Announce a change of state, not each value.
+- Alarms are a live region. Announce a change of state, not each value. "No limit exceeded" is announced and not shown.
 - A thin mark is never the hover target. The whole plot is.
 
 ## Do's and Don'ts
@@ -460,7 +464,7 @@ Lines never animate in, and nothing moves on page load. While a page is edited i
 - **Do** check both themes. A token needs a value in each.
 
 ### Don't:
-- **Don't** draw a "usual" range, a trend arrow or a green "healthy" mark.
+- **Don't** draw a "usual" range, a trend arrow or a green "healthy" mark. The status dot is the only one, because it stands for the whole page.
 - **Don't** color by engine, GPU, page or rank. Show provider pictures in gray.
 - **Don't** give a series with limits a warm color. Don't make the accent warm.
 - **Don't** use a legend box where a name fits on the line.

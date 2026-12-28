@@ -16,6 +16,7 @@
   --on-warn: #171C1F;
   --crit: #C0142C;
   --on-crit: #FFFFFF;
+  --ok: #176E32;
 }
 
 [data-theme='night'] {
@@ -35,4 +36,5 @@
   --on-warn: #15191C;
   --crit: #D42C3C;
   --on-crit: #FFFFFF;
+  --ok: #4AC26B;
 }

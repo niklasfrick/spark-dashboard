@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { version } from '../../package.json'
 import App from '../App'
 import { configurationResponse, serveConfiguration } from '../test/configurationServer'
 import { gridSubstitute } from '../test/gridSubstitute'
@@ -157,6 +158,97 @@ describe('the values outside their limits', () => {
     act(() => MockWebSocket.instances.at(-1)!.onclose?.(new CloseEvent('close')))
     expect(alarms()).toEqual([])
     expect(screen.getByRole('alert')).toHaveTextContent('Connection lost')
+  })
+})
+
+describe('the status dot', () => {
+  const dot = () => screen.getByRole('button', { name: /^Status:/ })
+  const lines = () =>
+    [...screen.getByRole('dialog', { name: 'Status' }).querySelectorAll('p')].map(
+      (line) => line.textContent,
+    )
+  const lose = () =>
+    act(() => MockWebSocket.instances.at(-1)!.onclose?.(new CloseEvent('close')))
+
+  it('is green only once there are values, and all are within their limits', async () => {
+    await openPage([temperature])
+    expect(dot()).toHaveAccessibleName('Status: no current values')
+    expect(dot().querySelector('.fill-ok')).toBeNull()
+
+    receive({})
+    expect(dot()).toHaveAccessibleName('Status: no limit exceeded')
+    expect(dot().querySelector('.fill-ok')).not.toBeNull()
+  })
+
+  it('is the icon of the worst state on the page, and of a lost connection', async () => {
+    await openPage([temperature, cpu])
+    receive({ temp: 75 })
+    expect(dot()).toHaveAccessibleName('Status: warning, 1 value outside its limits')
+    expect(dot().querySelector('.fill-warn')).not.toBeNull()
+
+    receive({ temp: 75, cpu: 97 })
+    expect(dot()).toHaveAccessibleName('Status: critical, 2 values outside their limits')
+    expect(dot().querySelector('.fill-crit')).not.toBeNull()
+
+    receive({})
+    expect(dot().querySelector('.fill-ok')).not.toBeNull()
+
+    lose()
+    expect(dot()).toHaveAccessibleName('Status: connection lost')
+    expect(dot().querySelector('.fill-crit')).not.toBeNull()
+    expect(dot().querySelector('.fill-ok')).toBeNull()
+  })
+
+  it('opens on the state in words, the connection and the version, and follows them', async () => {
+    await openPage([temperature])
+    receive({})
+    // Until then only a screen reader is told.
+    expect(screen.getByText(/No limit exceeded/)).toHaveClass('sr-only')
+
+    await userEvent.click(dot())
+    const product = `Spark Dashboard ${version}`
+    expect(version).toMatch(/^\d+\.\d+\.\d+/)
+    expect(lines()).toEqual(['No limit exceeded on this page', 'Connected', product])
+
+    receive({ temp: 75 })
+    expect(lines()).toEqual(['1 value outside its limits on this page', 'Connected', product])
+
+    lose()
+    expect(lines()).toEqual([
+      'No current values on this page',
+      screen.getByRole('alert').textContent,
+      product,
+    ])
+    expect(lines()[1]).toMatch(/^Connection lost\. Values are from/)
+  })
+
+  it('opens from the keyboard, and has the focus again after Escape', async () => {
+    await openPage([temperature])
+    receive({})
+    act(() => dot().focus())
+    await userEvent.keyboard('{Enter}')
+    expect(screen.getByRole('dialog', { name: 'Status' })).toHaveFocus()
+
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(dot()).toHaveFocus()
+  })
+
+  it('leaves it to the live region to say what changed', async () => {
+    await openPage([temperature])
+    receive({})
+    expect(screen.getByRole('status')).toHaveTextContent('No limit exceeded')
+    receive({ temp: 75 })
+    expect(screen.getByRole('status')).toHaveTextContent('GPU temperature warning.')
+    receive({})
+    expect(screen.getByRole('status')).toHaveTextContent('No limit exceeded')
+  })
+
+  it('gives way to the edit bar, which has no clock either', async () => {
+    await openPage([temperature])
+    receive({})
+    await editLayout()
+    expect(screen.queryByRole('button', { name: /^Status:/ })).toBeNull()
   })
 })
 

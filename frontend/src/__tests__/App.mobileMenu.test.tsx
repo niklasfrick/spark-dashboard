@@ -70,11 +70,14 @@ afterEach(() => {
 })
 
 describe('the mobile menu', () => {
-  it('leaves only the name of the page and the burger in the header while it is closed', async () => {
+  it('leaves only the burger, the name of the page and the status in the header while it is closed', async () => {
     await openApp()
 
     expect(within(header()).getByRole('heading')).toHaveTextContent('Watch')
-    expect(within(header()).getAllByRole('button')).toEqual([burger()])
+    expect(within(header()).getAllByRole('button')).toEqual([
+      burger(),
+      screen.getByRole('button', { name: /^Status:/ }),
+    ])
     expect(within(header()).queryByRole('link')).not.toBeInTheDocument()
   })
 
