@@ -28,7 +28,7 @@ export interface PanelContentProps {
   panel: DashboardPanel
 }
 
-const PANEL_CONTENT: Partial<Record<PanelType, ComponentType<PanelContentProps>>> = {
+const panelContent: Partial<Record<PanelType, ComponentType<PanelContentProps>>> = {
   'gpu-utilization': DescribedPanel,
   'gpu-temperature': DescribedPanel,
   'gpu-power': DescribedPanel,
@@ -62,7 +62,7 @@ const PANEL_CONTENT: Partial<Record<PanelType, ComponentType<PanelContentProps>>
  * renders is a gap an operator only finds by adding an empty box (#110).
  */
 export function implementedPanelTypes(): PanelType[] {
-  return Object.keys(PANEL_CONTENT) as PanelType[]
+  return Object.keys(panelContent) as PanelType[]
 }
 
 /**
@@ -72,6 +72,6 @@ export function implementedPanelTypes(): PanelType[] {
  * component identities involved.
  */
 export function renderPanelContent(panel: DashboardPanel): ReactElement | null {
-  const Content = isKnownPanelType(panel.type) ? PANEL_CONTENT[panel.type] : undefined
+  const Content = isKnownPanelType(panel.type) ? panelContent[panel.type] : undefined
   return Content ? <Content panel={panel} /> : null
 }
