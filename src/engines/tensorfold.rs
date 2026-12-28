@@ -548,12 +548,6 @@ impl TensorFoldAdapter {
         }
     }
 
-    /// The adapter for a launch that loaded HF repo `hf_repo`.
-    pub fn with_hf_repo(mut self, hf_repo: Option<String>) -> Self {
-        self.model.hf_repo = hf_repo;
-        self
-    }
-
     fn seen(&self) -> std::sync::MutexGuard<'_, Seen> {
         self.seen
             .lock()

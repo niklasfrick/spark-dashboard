@@ -371,12 +371,6 @@ impl TrtllmAdapter {
         }
     }
 
-    /// The adapter for a launch that loaded HF repo `hf_repo`.
-    pub fn with_hf_repo(mut self, hf_repo: Option<String>) -> Self {
-        self.model.hf_repo = hf_repo;
-        self
-    }
-
     /// Read `/version` again. An answer without a version is an unknown
     /// version; a server that could not be reached changes nothing.
     async fn read_version(&self) {

@@ -3,7 +3,7 @@
 //! A vLLM serving `Qwen/Qwen3-32B` and an Ollama with two models loaded,
 //! seeded and pinned like `--engine-url` overrides and polled through the
 //! normal `EngineState` path — so `reported_only`, the model cache and the
-//! Hugging Face avatar lookup treat them as they treat real engines. Each
+//! Hugging Face lookups treat them as they treat real engines. Each
 //! reports exactly what a real adapter of its type can: the vLLM every metric
 //! group, the Ollama none, only its loaded models.
 //!
@@ -15,7 +15,6 @@
 
 use super::common::{spec_acceptance_rate, spec_mean_acceptance_length};
 use super::histogram::{goodput_pct, percentiles_ms, wire_buckets};
-use super::model_info::hf_org_of;
 use super::ollama::{self, hf_org_of_name};
 use super::prometheus::ParsedMetrics;
 use super::retention::RetentionScope;
@@ -148,7 +147,8 @@ fn vllm_model() -> ModelInfo {
         tensor_type: Some("BF16".into()),
         model_type: Some("qwen3".into()),
         pipeline_tag: Some("text-generation".into()),
-        hf_org: hf_org_of(VLLM_MODEL),
+        served_name: Some(VLLM_MODEL.into()),
+        root: Some(VLLM_MODEL.into()),
         ..ModelInfo::named(VLLM_MODEL)
     }
 }
@@ -158,6 +158,7 @@ fn vllm_model() -> ModelInfo {
 fn ollama_models() -> Vec<LoadedModel> {
     let model = |name: &str, params: &str, size_bytes: u64, context_length: u32| LoadedModel {
         name: name.into(),
+        official_name: None,
         parameter_size: Some(params.into()),
         quantization: Some("Q4_K_M".into()),
         size_bytes,
@@ -524,8 +525,8 @@ mod tests {
     async fn the_vllm_serves_a_qwen_model() {
         let model = adapter(Kind::Vllm).get_model_info().await.model.unwrap();
         assert_eq!(model.name, "Qwen/Qwen3-32B");
-        assert_eq!(model.hf_org.as_deref(), Some("Qwen"));
-        assert_eq!(model.avatar_url, None, "the avatar cache fills it");
+        assert_eq!(model.served_name.as_deref(), Some("Qwen/Qwen3-32B"));
+        assert_eq!(model.official_name, None, "looked up on poll");
     }
 
     /// Through the real poll: both engines run, the vLLM's metrics survive

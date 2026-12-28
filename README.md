@@ -107,6 +107,9 @@ and go, and one with nothing loaded is running and idle.
   silently showing a different one
 - With several engines on a host, each panel names the one it is showing and
   marks the provider of the model it is serving
+- The Engine panel shows each model's official name and its provider's Hugging Face
+  logo beside the name the engine serves it under, whatever the engine (see
+  [Model names and logos](#model-names-and-logos))
 
 **Dashboard** (arranged by you, stored on the server)
 
@@ -276,7 +279,7 @@ sudo spark-dashboard service status       # same as `systemctl status`
 Optional overrides live in `/etc/spark-dashboard/config.env` — set
 `SPARK_DASHBOARD_PORT`, `SPARK_DASHBOARD_BIND`, `SPARK_DASHBOARD_POLL_INTERVAL`,
 `SPARK_DASHBOARD_GPU_INDEX`, `SPARK_DASHBOARD_STATE_DIR`,
-`SPARK_DASHBOARD_PROVIDER_API_KEY`, `RUST_LOG`, or any other variable listed
+`SPARK_DASHBOARD_PROVIDER_API_KEY`, `HF_HUB_OFFLINE`, `RUST_LOG`, or any other variable listed
 under [CLI options](#cli-options), then `sudo systemctl restart spark-dashboard`.
 
 ### Upgrade
@@ -438,8 +441,7 @@ for `Qwen4ExpForCausalLM`, `Qwen3_5ForCausalLM` and `Qwen3_5MoeForCausalLM` it
 counts the evictable pages, which are taken off; for `Inkling2LoopForCausalLM`
 it leaves them out already. For any other architecture, and until the
 dashboard has read it, KV cache utilization stays blank. The model name comes
-from `/v1/models`; the provider avatar appears only when the model is loaded
-from a Hugging Face hub-cache path. infernix has no `--demo` simulator.
+from `/v1/models`. infernix has no `--demo` simulator.
 
 Hibana (`hibana serve`) is detected with no configuration: a host process
 running `hibana serve` (or `sharar serve`, its former name) — on its own or
@@ -642,6 +644,34 @@ For auth-gated deployments (e.g. vLLM started with `--api-key`), pass
 engines too. Model info is resolved from `/v1/models` once and cached —
 re-resolved only on engine restart or every 10 minutes — so an auth-gated
 engine is no longer hit on every poll tick.
+
+### Model names and logos
+
+The dashboard shows which published model an engine serves and who made it, for
+every engine type: an infernix that serves `qwen4-35b-a3b` from
+`Qwen4-35B-A3B-NVFP4-FastQ-RHT16-Infernix.infernix` shows Qwen4-35B-A3B and Qwen's
+logo. It asks Hugging Face, with these clues, best first:
+
+1. a repo: the one on the engine's command line or in its hub-cache path, what
+   vLLM says it loaded, an Ollama model from `hf.co/`, or a served name that is a repo
+2. the name of the model file or directory on the engine's command line
+3. the name the engine serves the model under, such as Ollama's `qwen3:8b`
+
+A quantized copy or a re-upload counts as the model it is a copy of, and a
+finetune as its own maker's model. A name must equal the published one, but for
+case, separators, quantization endings, and words commonly left out, such as
+`instruct`. A name with no equal stays as it is served, and so does one without
+a digit, such as the alias `spark-local-small`.
+
+**A model's name or file name is sent to huggingface.co to find it**, private
+ones too. Of a path only the last part is sent, never its directories. The one
+exception is a model directory given as a relative path of two parts
+(`models/my-model`), which looks like a repo and is sent whole. A model file
+(`models/my-model.gguf`) never is. Each clue is asked once per dashboard start,
+and again after a minute if that failed. To send nothing at all, set
+`HF_HUB_OFFLINE=1` in the dashboard's own environment (not the engine's). The
+official names, the logos and the model details from Hugging Face then stay
+empty, and everything else works.
 
 ### Dashboard configuration API
 
@@ -950,8 +980,8 @@ memory, disk and network. Nothing is read from the host: NVML and engine
 detection are off, and `--engine`/`--engine-url` are ignored. The values move
 smoothly but are a pure function of the time since start, and the clock starts
 at 2026-01-01 12:00 UTC, so every run looks the same. The demo clock restarts at 12:00 on every server
-start, so reload an open tab after restarting. The models' Hugging Face
-avatars are still fetched, so they need internet access.
+start, so reload an open tab after restarting. The models are still looked up on
+Hugging Face, so their official names and logos need internet access.
 
 ```bash
 spark-dashboard --demo --port 3001 --state-dir "$(mktemp -d)"
