@@ -276,8 +276,8 @@ function isExempt(el: Element): boolean {
   if (el.closest('.sr-only, option')) return true
   // The name of what a panel is read from, which ends in dots.
   if (el.closest('[data-panel-header] p .truncate')) return isOnHover(el)
-  // The name of a model, but not the words where there is none.
-  if (el.closest('td .truncate, td .line-clamp-3, p.font-bold')) {
+  // The name or the id of a model, but not the words where there is none.
+  if (el.closest('td .truncate, td .line-clamp-3, p.font-bold, .select-all')) {
     return !/^(No model|Model name)/.test(el.textContent!) && isOnHover(el)
   }
   // A title in a panel one column wide. DESIGN.md promises it whole from two.
@@ -367,17 +367,19 @@ const engine = (of: Partial<EngineSnapshot>, base = BUSY): EngineSnapshot => ({
 })
 const NAMED = {
   name: 'nvidia/Llama-3.3-Nemotron-Super-49B-v1.5-FP8-Instruct',
+  served_name: 'nvidia/Llama-3.3-Nemotron-Super-49B-v1.5-FP8-Instruct',
+  official_name: 'Llama-3.3-Nemotron-Super-49B-v1.5',
   parameter_size: '1000.5B params',
   precision: 'bfloat16',
   quantization: 'compressed-tensors',
   tensor_type: 'BF16, F8_E4M3',
   model_type: 'nemotron_h_moe',
   pipeline_tag: 'image-text-to-text',
-  hf_org: null,
+  hf_org: 'nvidia',
   avatar_url: null,
 }
 const REFUSED = { type: 'Error', message: 'error sending request for url (http://localhost:8000/health): client error (Connect): tcp connect error: Connection refused (os error 111)' } as const
-const SPLIT = { ...HF_QWEN, name: 'hf.co/Qwen/Qwen3-Coder-480B-A35B-GGUF:Q4_K_M', parameter_size: '480.2B', size_bytes: 999.9 * GB, vram_bytes: 888.8 * GB, context_length: 1_048_576, avatar_url: null }
+const SPLIT = { ...HF_QWEN, name: 'hf.co/Qwen/Qwen3-Coder-480B-A35B-GGUF:Q4_K_M', official_name: 'Qwen3-Coder-480B-A35B', parameter_size: '480.2B', size_bytes: 999.9 * GB, vram_bytes: 888.8 * GB, context_length: 1_048_576, avatar_url: null }
 /** Holds nothing, one model, and more than there is room for. */
 const LOADED = [[], [SPLIT], Array.from({ length: 9 }, (_, i) => (i % 2 ? SPLIT : TINYLLAMA)).map((model, i) => ({ ...model, name: `${i}/${model.name}` }))]
 

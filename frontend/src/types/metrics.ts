@@ -155,14 +155,21 @@ export type MetricsError = 'AuthRequired'
 
 export interface ModelInfo {
   name: string
+  /** The id the engine's API lists, as it is; null when the API did not say.
+   *  Absent from an older backend. */
+  served_name?: string | null
+  /** The model's name as its provider publishes it on Hugging Face, without the
+   *  organization (`Qwen4-35B-A3B`); null when no repo was found for it. Absent
+   *  from an older backend. */
+  official_name?: string | null
   parameter_size: string | null
   quantization: string | null
   precision: string | null
   tensor_type: string | null
   model_type: string | null
   pipeline_tag: string | null
-  /** The Hugging Face organization (or user) owning the repo the engine
-   *  loaded — from its launch, never its served name; null when unknown. */
+  /** The Hugging Face organization (or user) that publishes the model; null
+   *  when unknown. */
   hf_org: string | null
   /** `hf_org`'s avatar picture on Hugging Face's CDN; null when it has none
    *  or it could not be read. */
@@ -190,8 +197,10 @@ export interface LoadedModel {
   /** When the engine unloads the model if it stays idle, RFC 3339 as the
    *  engine served it; null when it does not say. */
   expires_at: string | null
-  /** The Hugging Face organization of a model pulled as
-   *  `hf.co/org/repo:tag`; null for a library model (`qwen3:8b`). */
+  /** As on `ModelInfo`. `name` is the id. */
+  official_name?: string | null
+  /** The Hugging Face organization (or user) that publishes the model; null
+   *  when unknown. */
   hf_org: string | null
   /** `hf_org`'s avatar URL, as on `ModelInfo`. */
   avatar_url: string | null

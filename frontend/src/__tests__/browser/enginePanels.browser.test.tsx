@@ -449,3 +449,65 @@ describe('the engines of a host in a panel one column wide', () => {
     }
   })
 })
+
+describe('the model an engine serves', () => {
+  const PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>')}`
+  const LONG = {
+    name: 'nvidia/Llama-3.3-Nemotron-Super-49B-v1.5-FP8',
+    served_name: 'nvidia/Llama-3.3-Nemotron-Super-49B-v1.5-FP8',
+    official_name: 'Llama-3.3-Nemotron-Super-49B-v1.5',
+    hf_org: 'nvidia',
+    avatar_url: PICTURE,
+  }
+  const serving = (ts: number): MetricsSnapshot => {
+    const host = snapshot(ts)
+    const one = host.engines[0]
+    return { ...host, engines: [{ ...one, gpu_indexes: [0], model: { ...one.model!, ...LONG } }] }
+  }
+
+  // The header of the Standard layout on a 13-inch screen, and on a phone.
+  it.each([
+    [1424, 86],
+    [1454, 92],
+    [1904, 122],
+    [374, 116],
+    [374, 220],
+  ])('has its picture, both names and the status whole at %i x %i', async (width, height) => {
+    const { container } = await show('engine-status', width, height, {}, serving)
+    const panel = container.querySelector('section')!
+    const name = screen.getByText(LONG.official_name)
+    const id = screen.getByText(LONG.served_name).parentElement!
+    const status = screen.getByText('Serving')
+    const parts = [
+      screen.getByRole('img', { name: 'nvidia' }),
+      name,
+      id,
+      status,
+      ...[...container.querySelectorAll('dl > div')].filter((fact) => !fact.contains(status)),
+    ]
+
+    for (const line of [name, id]) {
+      expect(line.scrollWidth, line.textContent!).toBeLessThanOrEqual(line.clientWidth)
+      // Room under the letters may be missing, and never a line.
+      expect(line.scrollHeight, line.textContent!).toBeLessThan(line.clientHeight + 4)
+    }
+    expect(screen.getAllByText(/^(, provider )?nvidia$/)).toHaveLength(1)
+    const body = panel.querySelector('.overflow-y-auto')!
+    expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight)
+    const card = panel.getBoundingClientRect()
+    const boxes = parts.map((part) => part.getBoundingClientRect())
+    for (const [i, box] of boxes.entries()) {
+      const what = parts[i].textContent || 'the picture'
+      expect(box.width, what).toBeGreaterThan(0)
+      expect(box.left, what).toBeGreaterThanOrEqual(card.left)
+      expect(box.right, what).toBeLessThanOrEqual(card.right)
+      expect(box.top, what).toBeGreaterThanOrEqual(card.top)
+      expect(box.bottom, what).toBeLessThanOrEqual(card.bottom)
+      for (const other of boxes.slice(i + 1)) {
+        const across = Math.min(box.right, other.right) - Math.max(box.left, other.left)
+        const down = Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top)
+        expect(Math.min(across, down), what).toBeLessThanOrEqual(0.5)
+      }
+    }
+  })
+})

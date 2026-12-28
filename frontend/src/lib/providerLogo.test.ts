@@ -10,7 +10,7 @@ describe('modelAvatar', () => {
     })
   })
 
-  it('is nothing without an avatar — never a guess from the name (#132)', () => {
+  it('is nothing without an avatar — never a guess from the name here', () => {
     expect(modelAvatar({ hf_org: 'some-org', avatar_url: null })).toBeNull()
     expect(modelAvatar({ hf_org: null, avatar_url: null })).toBeNull()
     expect(modelAvatar(null)).toBeNull()

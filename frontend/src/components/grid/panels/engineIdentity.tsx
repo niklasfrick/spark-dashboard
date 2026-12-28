@@ -1,23 +1,43 @@
+import { useState, type ReactNode } from 'react'
+import { engineIconPath } from '@/lib/format'
 import type { ProviderLogo } from '@/lib/providerLogo'
 import { cn } from '@/lib/utils'
+import type { EngineType } from '@/types/metrics'
 
 /**
- * A provider's or an engine's picture, in grey: a brand is not a state, and
- * only a state has a colour here.
+ * A provider's picture, in its own colours. On white in both themes, since many
+ * are dark lines on nothing.
  *
- * One that fails to load hides itself rather than leaving a broken image, so an
- * operator sees the name alone, not a gap.
+ * Without one, or with one that fails to load, `fallback` stands in its place,
+ * and otherwise nothing: an operator never sees a broken image.
  */
-export function ProviderMark({ logo, large = false }: { logo: ProviderLogo; large?: boolean }) {
+export function ProviderMark({
+  logo,
+  fallback = null,
+  className = 'size-4',
+}: {
+  logo: ProviderLogo | null | undefined
+  fallback?: ReactNode
+  className?: string
+}) {
+  const [seen, setSeen] = useState<{ url: string; whole: boolean } | null>(null)
+  const whole = seen?.url === logo?.url ? seen?.whole : undefined
+  if (!logo || whole === false) return fallback
   return (
     <img
       src={logo.url}
       alt={logo.alt}
       referrerPolicy="no-referrer"
-      className={cn('shrink-0 rounded-[2px] object-cover grayscale', large ? 'size-8' : 'size-4')}
-      onError={(event) => {
-        event.currentTarget.style.display = 'none'
-      }}
+      // The ground comes with the picture, not as an empty tile before it.
+      className={cn('shrink-0 rounded-sm object-cover', whole && 'provider-ground', className)}
+      onLoad={() => setSeen({ url: logo.url, whole: true })}
+      onError={() => setSeen({ url: logo.url, whole: false })}
     />
   )
+}
+
+/** An engine's own icon, without the empty edge its file has, a twelfth of it on
+ *  each side. */
+export function EngineMark({ type, className = 'size-4' }: { type: EngineType; className?: string }) {
+  return <img src={engineIconPath(type)} alt="" className={cn('shrink-0 scale-120', className)} />
 }

@@ -13,7 +13,7 @@ import type { EngineSnapshot, MetricGroup } from '@/types/metrics'
 import { longestText } from '../forms/figure'
 import { Words } from '../forms/Value'
 import { usePanelHeader, usePanelSize } from '../panelFrame'
-import { ProviderMark } from './engineIdentity'
+import { EngineMark, ProviderMark } from './engineIdentity'
 import { TABLE_HEAD_PX, TABLE_ROW_PX, bodyBox, panelDensity } from './mode'
 import { NoEngineNotice, WaitingNotice } from './PanelNotice'
 import { PanelTable, type Column } from './PanelTable'
@@ -233,11 +233,13 @@ const NARROW_COLUMNS: Column<Row>[] = [
 function Name({ engine }: { engine: EngineSnapshot | null }) {
   const { width } = usePanelSize()
   if (!engine) return <b>All engines</b>
-  const logo = engineProviderLogo(engine)
   const model = engineModelLabel(engine)
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      {logo && <ProviderMark logo={logo} />}
+      <ProviderMark
+        logo={engineProviderLogo(engine)}
+        fallback={<EngineMark type={engine.engine_type} />}
+      />
       <span className="truncate">{model ?? engineDescription(engine)}</span>
       {model && (width === 0 || width >= ENDPOINT_FROM_PX) && (
         <span className="truncate text-xs text-ink-2">{engineDescription(engine)}</span>
