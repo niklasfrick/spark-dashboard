@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.22.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.21.1...spark-dashboard-v0.22.0) (2026-12-28)
+
+
+### Features
+
+* **engines:** find every model's official name and its maker on Hugging Face ([@niklasfrick](https://github.com/niklasfrick)) ([a1566b1](https://github.com/niklasfrick/spark-dashboard/commit/a1566b103014ec3b327b367f5e1b6704dc72d536))
+* **frontend:** add a Day and a Night theme and serve the font from the app ([@niklasfrick](https://github.com/niklasfrick)) ([32f51b6](https://github.com/niklasfrick/spark-dashboard/commit/32f51b634839541444d27df17d94000e4ccece89))
+* **frontend:** add the four Catppuccin flavors as color presets ([@niklasfrick](https://github.com/niklasfrick)) ([83da1b5](https://github.com/niklasfrick/spark-dashboard/commit/83da1b5dfd0cf9181ded71bb336d6fd7921993d3))
+* **frontend:** choose a panel's chart type and series ([@niklasfrick](https://github.com/niklasfrick)) ([3c0bbfe](https://github.com/niklasfrick/spark-dashboard/commit/3c0bbfe06901d166ec0d03e9b5583951f8b2d113))
+* **frontend:** draw every engine panel from its description, without Recharts ([@niklasfrick](https://github.com/niklasfrick)) ([70d6aab](https://github.com/niklasfrick/spark-dashboard/commit/70d6aab4f6afbd01ecf103e1ded8648552fd43c5))
+* **frontend:** draw every series in its color ([@niklasfrick](https://github.com/niklasfrick)) ([4823df5](https://github.com/niklasfrick/spark-dashboard/commit/4823df532059d304bd0a64f3f0ebefbecddf79bf))
+* **frontend:** draw series over time in one plot and current values in five forms ([@niklasfrick](https://github.com/niklasfrick)) ([5c1240b](https://github.com/niklasfrick/spark-dashboard/commit/5c1240b2b2b7c2b1da9cad04635ee6beec4c8d1c))
+* **frontend:** give the page and every panel one header, and lists one table ([@niklasfrick](https://github.com/niklasfrick)) ([8082d51](https://github.com/niklasfrick/spark-dashboard/commit/8082d51a3ee93154f832040ddd916160d464e6db))
+* **frontend:** keep a panel's layout still and its words whole at any value ([@niklasfrick](https://github.com/niklasfrick)) ([be6de95](https://github.com/niklasfrick/spark-dashboard/commit/be6de9545dd767d88dc37900840a89a9877aea4d))
+* **frontend:** keep the graph of the throughput panels on a 13-inch screen ([@niklasfrick](https://github.com/niklasfrick)) ([1284940](https://github.com/niklasfrick/spark-dashboard/commit/1284940953a775642f48208a055a1fb3a65a4148))
+* **frontend:** list the page's values outside their limits in the header ([@niklasfrick](https://github.com/niklasfrick)) ([60a30a5](https://github.com/niklasfrick/spark-dashboard/commit/60a30a5bb64e0a6c00bd3deef7c930c49451d2a3))
+* **frontend:** make the plain color preset Classic the default ([@niklasfrick](https://github.com/niklasfrick)) ([c70f4fb](https://github.com/niklasfrick/spark-dashboard/commit/c70f4fb529196722630771df2cea015d903905e9))
+* **frontend:** move every mark of a chart smoothly ([@niklasfrick](https://github.com/niklasfrick)) ([3c1b98f](https://github.com/niklasfrick/spark-dashboard/commit/3c1b98f6554740bb25cf5e23db718f81741ec70d))
+* **frontend:** pick the dashboard's colors from presets or your own ([@niklasfrick](https://github.com/niklasfrick)) ([144adc0](https://github.com/niklasfrick/spark-dashboard/commit/144adc0293d7c357de46e88b2fbf4491b777afd2))
+* **frontend:** put the header in a burger menu on phones ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([52eb8c5](https://github.com/niklasfrick/spark-dashboard/commit/52eb8c5ba57d94153a759cd577da005695520a65))
+* **frontend:** set all text in Nunito Sans ([@niklasfrick](https://github.com/niklasfrick)) ([011302e](https://github.com/niklasfrick/spark-dashboard/commit/011302ed94b541ea4fde3da7cc5a86bff064ddd5))
+* **frontend:** show the model's official name, id and logo on the engine card ([@niklasfrick](https://github.com/niklasfrick)) ([20bb377](https://github.com/niklasfrick/spark-dashboard/commit/20bb377b80ce468d07ec66ebe65258726c3123f0))
+* **frontend:** show the status as a dot beside the clock ([@niklasfrick](https://github.com/niklasfrick)) ([8ecba43](https://github.com/niklasfrick/spark-dashboard/commit/8ecba436e0c7dd81ccc02d23bbcdf8b8b1da7c31))
+* **frontend:** store a chart type and a series choice per panel ([@niklasfrick](https://github.com/niklasfrick)) ([812aae0](https://github.com/niklasfrick/spark-dashboard/commit/812aae046447738f7680ae6d1de48c2fcf8013f3))
+* **frontend:** tell when a value has been outside its limits, and since when ([@niklasfrick](https://github.com/niklasfrick)) ([9107ff1](https://github.com/niklasfrick/spark-dashboard/commit/9107ff173ac71f2d424606f9507e4c557d8a53ec))
+
+
+### Bug Fixes
+
+* **frontend:** keep popovers whole on a phone screen and above its keyboard ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([6e7f0d2](https://github.com/niklasfrick/spark-dashboard/commit/6e7f0d24985b39d9e3df07fb2755d794a976477f))
+* **frontend:** open the rotation choices from the whole button on touch ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([aa04afc](https://github.com/niklasfrick/spark-dashboard/commit/aa04afcd2bd532dd0d71fb1ad8ad8f9e84428948))
+* **frontend:** stop iOS zooming into fields when they take focus ([@949x-gilfoyle](https://github.com/949x-gilfoyle)) ([2c60ed8](https://github.com/niklasfrick/spark-dashboard/commit/2c60ed8a39034a483620cdfb7d933fb8beef2e33))
+
 ## [0.21.1](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.21.0...spark-dashboard-v0.21.1) (2026-12-25)
 
 
