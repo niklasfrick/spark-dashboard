@@ -4,34 +4,23 @@ import { usePaint } from '@/hooks/usePaint'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { cn } from '@/lib/utils'
 import type { TimeWindow } from '@/types/events'
-import {
-  FIGURES_MIN_PX,
-  FIGURE_CELL_GAP_PX,
-  SERIES_KEY_GAP_PX,
-  SERIES_KEY_PX,
-  figureGrid,
-  panelDensity,
-} from '../panels/mode'
+import { FIGURE_CELL_GAP_PX, SERIES_KEY_GAP_PX, SERIES_KEY_PX } from '../panels/mode'
 import { SeriesKey } from '../PanelHeader'
 import { Value } from './Value'
 import {
-  FIGURE_MIN_PX,
   changesUnit,
-  figureFits,
-  figureThatFits,
   hasKeys,
   inUnitOf,
   levelOf,
   longestDetail,
   longestText,
-  withFullTotals,
   type ValueFormProps,
 } from './figure'
+import { oneFigure, severalFigures } from './figureLayout'
 import { useWindowStats } from './windowStats'
 
-/** The low, peak and average under a figure, and the space over them. */
-const STATS = { px: 36, gap: 0.06, minPanelHeight: 150, averageMinWidth: 260 }
-const LARGE_STATS_PX = 48
+/** The panel width from which the average stands beside the low and the peak. */
+const AVERAGE_MIN_WIDTH = 260
 
 /** One value read from far away, or a tile per reading. */
 export function FigureForm(props: ValueFormProps) {
@@ -39,35 +28,23 @@ export function FigureForm(props: ValueFormProps) {
   if (readings.length > 1) return <Figures {...props} />
 
   const [reading] = readings
-  const large = panelDensity(panel) === 'large'
-  const gap = Math.round(panel.height * STATS.gap)
-  const stats =
-    reading.history !== null && panel.height >= STATS.minPanelHeight
-  const room = size.height - (stats ? (large ? LARGE_STATS_PX : STATS.px) + gap : 0)
-  const figure = figureThatFits(
-    reading,
-    // Six pixels of a plate, above and below the digits.
-    { width: size.width, height: Math.min(Math.max(FIGURE_MIN_PX, panel.height * 0.44), room - 6) },
-    0.28,
-  )
-  const [shown] = withFullTotals([reading], ([longer]) =>
-    figureFits(longer, figure, size.width, 0.28),
-  )
+  const { figure, unitShare, large, gap, statsPx } = oneFigure(props)
   return (
     <div className="flex h-full flex-col justify-center" style={{ gap }}>
       <Value
-        reading={shown}
+        reading={reading}
         size={figure}
-        unitShare={0.28}
+        unitShare={unitShare}
         level={levelOf(outside, reading)}
       />
-      {stats && (
+      {statsPx > 0 && (
         <Stats
           reading={reading}
           window={window}
           large={large}
-          average={panel.width >= STATS.averageMinWidth}
+          average={panel.width >= AVERAGE_MIN_WIDTH}
           room={size.width}
+          height={statsPx}
         />
       )}
     </div>
@@ -83,12 +60,14 @@ function Stats({
   large,
   average,
   room,
+  height,
 }: {
   reading: SeriesReading
   window: TimeWindow
   large: boolean
   average: boolean
   room: number
+  height: number
 }) {
   const lost = useConnectionLost()
   const stats = useWindowStats(reading, window)
@@ -108,7 +87,7 @@ function Stats({
     // As high without a history as with one, so the figure over it stays put.
     <dl
       className="flex whitespace-nowrap tabular-nums"
-      style={{ gap, height: large ? LARGE_STATS_PX : STATS.px }}
+      style={{ gap, height }}
     >
       {stats &&
         names.map((name) => {
@@ -138,23 +117,7 @@ function Stats({
 
 function Figures({ readings, size, outside }: ValueFormProps) {
   const paintOf = usePaint()
-  const grid = figureGrid(readings, size) ?? { columns: 1, rows: 1 }
-  const width = size.width / grid.columns - FIGURE_CELL_GAP_PX
-  const height = size.height / grid.rows
-  // One size for all of them: a larger figure would read as a larger value.
-  const figure = Math.max(
-    FIGURES_MIN_PX,
-    Math.min(
-      ...readings
-        .filter(({ now }) => now.state !== 'not-reported')
-        .map((reading) =>
-          figureThatFits(reading, { width, height: height * 0.5 }, 0.36),
-        ),
-    ),
-  )
-  const shown = withFullTotals(readings, (longer) =>
-    longer.every((reading) => figureFits(reading, figure, width, 0.36)),
-  )
+  const { columns, rows, width, figure, unitShare } = severalFigures({ readings, size })
   // The marks go before a name is cut short.
   const key = SERIES_KEY_PX + SERIES_KEY_GAP_PX
   const keyed =
@@ -166,11 +129,11 @@ function Figures({ readings, size, outside }: ValueFormProps) {
     <dl
       className="grid h-full"
       style={{
-        gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))`,
-        gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))`,
+        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
       }}
     >
-      {shown.map((reading) => (
+      {readings.map((reading) => (
         <div key={reading.id} className="flex min-w-0 flex-col justify-center gap-1" style={{ paddingRight: FIGURE_CELL_GAP_PX }}>
           {!reading.quiet && (
             <>
@@ -182,7 +145,12 @@ function Figures({ readings, size, outside }: ValueFormProps) {
                 {detailed(reading) && <span>, {reading.detail}</span>}
               </dt>
               <dd>
-                <Value reading={reading} size={figure} level={levelOf(outside, reading)} />
+                <Value
+                  reading={reading}
+                  size={figure}
+                  unitShare={unitShare}
+                  level={levelOf(outside, reading)}
+                />
               </dd>
             </>
           )}

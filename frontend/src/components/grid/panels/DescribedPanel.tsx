@@ -42,6 +42,7 @@ import type { EngineSnapshot, MetricsSnapshot } from '@/types/metrics'
 import { CellsForm } from '../forms/CellsForm'
 import { CountsLine } from '../forms/CountsLine'
 import { FigureForm } from '../forms/FigureForm'
+import { countsInFull, valuesInFull } from '../forms/fullTotals'
 import { GaugeForm } from '../forms/GaugeForm'
 import { LevelForm } from '../forms/LevelForm'
 import { TableForm } from '../forms/TableForm'
@@ -402,7 +403,7 @@ function DrawnReadings({
       <div className="flex h-full flex-col">
         <div className="min-h-0 flex-1">{unreadNotice(described.subject as EngineSubject)}</div>
         {totals.length > 0 && density !== 'small' && (
-          <CountsLine readings={totals} width={body.width} outside={outside} />
+          <CountsLine readings={countsInFull(totals, body.width)} outside={outside} />
         )}
       </div>
     )
@@ -423,7 +424,7 @@ function DrawnReadings({
         <DrawnSource value={target}>
           {Form ? (
             <Form
-              readings={drawn}
+              readings={valuesInFull(form, { readings: drawn, size, panel: panelBox })}
               size={size}
               panel={panelBox}
               window={panel.window}
@@ -444,7 +445,9 @@ function DrawnReadings({
           )}
         </DrawnSource>
       </div>
-      {counts.length > 0 && <CountsLine readings={counts} width={size.width} outside={outside} />}
+      {counts.length > 0 && (
+        <CountsLine readings={countsInFull(counts, size.width)} outside={outside} />
+      )}
       {sentence && (
         <p className="pt-2 text-xs text-ink-2" style={{ height: NOTE_PX }}>
           {sentence}
