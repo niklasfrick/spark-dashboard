@@ -15,6 +15,7 @@ import {
   longestDetail,
   longestText,
   reservedWidth,
+  withFullTotals,
   wordsWidth,
   type Level,
   type ValueFormProps,
@@ -136,19 +137,19 @@ export function TableForm(props: ValueFormProps) {
     reservedWidth(reading, figure) + plateOf(reading) > box.width
   const spare = box.width - size.gap - values
   const detailed = ruled && details <= spare
-  const kept =
-    ruled &&
-    (detailed ? details : names) + 2 * (size.gap + stats) <= spare &&
-    readings.some(({ history }) => history !== null)
-  // The marks take what the words leave.
-  const keyed =
-    !stacked &&
-    hasKeys(readings) &&
-    (detailed ? details : names) +
-      SERIES_KEY_PX +
-      SERIES_KEY_GAP_PX +
-      (kept ? 2 * (size.gap + stats) : 0) <=
-      spare
+  const besideNames = spare - (detailed ? details : names)
+  const keptPx = 2 * (size.gap + stats)
+  const kept = ruled && keptPx <= besideNames && readings.some(({ history }) => history !== null)
+  // The marks take what the words leave, and totals in full what the marks do.
+  const besideWords = besideNames - (kept ? keptPx : 0)
+  const keyPx = SERIES_KEY_PX + SERIES_KEY_GAP_PX
+  const keyed = !stacked && hasKeys(readings) && keyPx <= besideWords
+  const empty = besideWords - (keyed ? keyPx : 0)
+  const shown = withFullTotals(readings, (longer) =>
+    stacked
+      ? longer.every((reading) => reservedWidth(reading, figure) + plateOf(reading) <= box.width)
+      : needs(longer, size).values <= values + empty,
+  )
   // Whole rows: one cut through the middle reads as a fault.
   const above = ruled ? size.head : PLATE_PX
   const leadOf = ({ limits }: SeriesReading) => (stacked && limits ? PLATE_LEAD_PX : 0)
@@ -202,7 +203,7 @@ export function TableForm(props: ValueFormProps) {
           </tr>
         </thead>
         <tbody className={stacked ? 'block' : undefined}>
-          {readings.map((reading, i) => (
+          {shown.map((reading, i) => (
             <Row
               key={reading.id}
               reading={reading}
@@ -213,7 +214,7 @@ export function TableForm(props: ValueFormProps) {
               lead={nameless ? 0 : leadOf(reading)}
               nameless={nameless}
               figure={figure}
-              widths={stacked ? null : { values, units, stats }}
+              widths={stacked ? null : { values: needs(shown, size).values, units, stats }}
               unitless={unitless(reading)}
               detailed={detailed}
               kept={kept}

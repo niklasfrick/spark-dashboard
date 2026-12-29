@@ -4,7 +4,7 @@ import type { ElementSize } from '@/hooks/useElementSize'
 import type { Excursion, LimitState } from '@/lib/dashboard/limits'
 import type { Unit } from '@/lib/dashboard/descriptions'
 import type { SeriesReading } from '@/lib/dashboard/readings'
-import { NOT_REPORTED, NO_READING, formatReading, noReading } from '@/lib/format'
+import { NOT_REPORTED, NO_READING, formatNumber, formatReading, noReading } from '@/lib/format'
 import type { TimeWindow } from '@/types/events'
 
 /** What every form of current values draws from. */
@@ -32,8 +32,12 @@ export function readingText({
   now,
   unit,
   max,
-}: Pick<SeriesReading, 'now' | 'unit' | 'max'>): { value: string; unit: string } {
-  if (now.state === 'value') return formatReading(now.value, unit, max)
+  fullTo,
+}: Pick<SeriesReading, 'now' | 'unit' | 'max' | 'fullTo'>): { value: string; unit: string } {
+  if (now.state === 'value') {
+    const text = formatReading(now.value, unit, max)
+    return fullTo && now.value <= fullTo ? { ...text, value: formatNumber(now.value) } : text
+  }
   return { value: now.state === 'pending' ? noReading(now.served) : NOT_REPORTED, unit: '' }
 }
 
@@ -83,8 +87,10 @@ export function longestText({
   unit,
   max,
   charted,
-}: Pick<SeriesReading, 'unit' | 'max' | 'charted'>): { value: string; unit: string } {
+  fullTo,
+}: Pick<SeriesReading, 'unit' | 'max' | 'charted' | 'fullTo'>): { value: string; unit: string } {
   const [value, symbol] = LONGEST[unit]
+  if (fullTo) return { value: formatNumber(fullTo), unit: symbol }
   if (max === null) return { value: unit === 'count' && !charted ? LONGEST_TOTAL : value, unit: symbol }
   // A power draw is read against the highest one seen, where there is no limit.
   if (unit === 'watts') return { value: max < 1000 ? value : LONGEST.mhz[0], unit: symbol }
@@ -129,21 +135,52 @@ export function reservedWidth(reading: SeriesReading, size: number, unitShare = 
   )
 }
 
+/** The largest total a form keeps room for in full, the most digits first. */
+const FULL_TOTALS = [999_999_999_999, 99_999_999_999, 9_999_999_999, 999_999_999]
+
+/**
+ * The readings, their token totals written in full where the form has the room:
+ * 4.6M stands still for 100,000 tokens, 4,589,351 for none. `fits` is whether
+ * the form, laid out as it is for 4.6M, holds all of these at their longest. So
+ * a full total only takes empty room, and as much of it whatever it reads.
+ */
+export function withFullTotals(
+  readings: readonly SeriesReading[],
+  fits: (longer: readonly SeriesReading[]) => boolean,
+): readonly SeriesReading[] {
+  for (const fullTo of FULL_TOTALS) {
+    const longer = readings.map((reading) =>
+      reading.unit === 'tokens' ? { ...reading, fullTo } : reading,
+    )
+    if (fits(longer)) return longer
+  }
+  return readings
+}
+
 /** From a number to its unit. */
 export const UNIT_GAP_PX = 5
 
 /** No figure that has the body to itself is smaller, where the box holds it. */
 export const FIGURE_MIN_PX = 28
 
+/** Whether the longest value of a figure of this size fits `width`, plate and
+ *  all. */
+export const figureFits = (
+  reading: SeriesReading,
+  size: number,
+  width: number,
+  unitShare: number,
+) => reservedWidth(reading, size, unitShare) <= width - 20
+
 /** The largest figure, in steps of 4 px, that is at most `height` high and
- *  whose longest value fits `width`, plate and all. */
+ *  whose longest value fits `width`. */
 export function figureThatFits(
   reading: SeriesReading,
   { width, height }: ElementSize,
   unitShare: number,
 ): number {
   let size = Math.max(12, Math.floor(height / 4) * 4)
-  while (size > 12 && reservedWidth(reading, size, unitShare) > width - 20) size -= 4
+  while (size > 12 && !figureFits(reading, size, width, unitShare)) size -= 4
   return size
 }
 

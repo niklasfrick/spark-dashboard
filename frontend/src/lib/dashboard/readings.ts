@@ -56,6 +56,9 @@ export interface SeriesReading {
   id: string
   label: string
   unit: Unit
+  /** Of a token total: the largest its form has room for in full. A larger one
+   *  is written compact, and so is every one where this is missing. */
+  fullTo?: number
   now: Reading
   /** Full scale on this target. Null when it has none here. */
   max: number | null
