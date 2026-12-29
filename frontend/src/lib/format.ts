@@ -106,9 +106,12 @@ export function formatCompactTokens(n: number | null): string {
   ]
   const unit = units.find(u => n >= u.value)
   if (!unit) return String(Math.round(n))
-  const scaled = n / unit.value
+  const unitIndex = units.indexOf(unit)
+  const rounded = Number((n / unit.value).toFixed(1))
+  const displayUnit = rounded >= 1000 && unitIndex > 0 ? units[unitIndex - 1] ?? unit : unit
+  const scaled = n / displayUnit.value
   const text = scaled.toFixed(1).replace(/\.0$/, '')
-  return `${text}${unit.suffix}`
+  return `${text}${displayUnit.suffix}`
 }
 
 /** Format mean acceptance length (accepted tokens per draft attempt): two
