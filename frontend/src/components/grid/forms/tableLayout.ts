@@ -24,7 +24,7 @@ export type TableSize = (typeof SIZES)[number]
 
 export const NAMES_HEAD = 'Metric'
 
-export const plateOf = ({ limits }: SeriesReading) => (limits ? PLATE_PX : 0)
+const plateOf = ({ limits }: SeriesReading) => (limits ? PLATE_PX : 0)
 
 /** The width of each column at a size, for the longest words it can have. */
 export function needs(readings: readonly SeriesReading[], { px, figure, head }: TableSize) {

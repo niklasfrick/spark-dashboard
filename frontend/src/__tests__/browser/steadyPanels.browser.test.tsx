@@ -253,23 +253,24 @@ describe('a total that counts', () => {
     ['engine-decode-throughput', 0, 0, 6, 3],
     ['engine-decode-throughput', 6, 0, 2, 3],
     ['engine-decode-throughput', 8, 0, 4, 3, 'table'],
-    // The figures and the two columns after a value take their room first.
-    ['engine-decode-throughput', 0, 3, 4, 3, 'figure'],
-    ['engine-decode-throughput', 4, 3, 1, 3, 'table'],
+    // Four figures that can get smaller for it, and four that would be too small.
+    ['engine-decode-throughput', 0, 3, 6, 3, 'figure'],
+    ['engine-decode-throughput', 6, 3, 4, 3, 'figure'],
+    ['engine-decode-throughput', 10, 3, 1, 3, 'table'],
   ]
   const totals = () =>
     screen.getAllByRole('region').map((panel) => within(panel).getByText(/^4[.,\d]+M?$/).textContent)
 
   it.each([
-    [1280, 800, ['4,589,351', '4,589,351', '4,589,351', '4.6M', '4.6M'], ['4,589,391', '4,589,391', '4,589,391', '4.6M', '4.6M']],
-    [390, 844, ['4,589,351', '4,589,351', '4.6M', '4.6M', '4.6M'], ['4,589,391', '4,589,391', '4.6M', '4.6M', '4.6M']],
-  ])('moves where a panel has room, and nothing else does: %i x %i', async (width, height, now, next) => {
+    [1280, 800, ['4,589,351', '4,589,351', '4,589,351', '4,589,351', '4.6M', '4.6M']],
+    [390, 844, ['4,589,351', '4,589,351', '4.6M', '4.6M', '4.6M', '4.6M']],
+  ])('moves where a panel has room, and nothing else does: %i x %i', async (width, height, now) => {
     await show(placed(page), width, height, snapshotOf(1000, USUAL))
     expect(totals()).toEqual(now)
     const before = boxes()
 
     receive(snapshotOf(2000, { ...USUAL, total: USUAL.total + 40 }))
-    expect(totals()).toEqual(next)
+    expect(totals()).toEqual(now.map((total) => total.replace('351', '391')))
     expect(boxes()).toEqual(before)
   })
 })
