@@ -81,6 +81,7 @@ function engineMetrics(): EngineMetrics {
     experts_on_gpu: null,
     expert_gpu_cache_mib: null,
     expert_host_ram_mib: null,
+    expert_activity: null,
   }
 }
 

@@ -187,6 +187,16 @@ export const PANEL_TYPES = {
     title: 'Experts',
     metricGroups: ['ExpertPlacement'],
   },
+  // How often those experts are used now, drawn as a map of them. A map has no
+  // history, so it has no window to cover.
+  'engine-expert-activity': {
+    group: 'engine',
+    binds: 'engine',
+    title: 'Expert activity',
+    windowed: false,
+    bespoke: true,
+    metricGroups: ['ExpertActivity'],
+  },
   // Windowed for the same reason as `gpu-events`, and it needs the window
   // twice over: the requests are filtered by it, and the timeline draws each
   // one against it as the axis it is positioned on.

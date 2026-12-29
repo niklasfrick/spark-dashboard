@@ -35,6 +35,7 @@ import {
   METRIC_GROUPS,
   type EngineMetrics,
   type EngineSnapshot,
+  type ExpertActivity,
   type InferenceRequestData,
   type LatencyPercentiles,
   type LoadedModel,
@@ -58,12 +59,12 @@ const UNIFIED_NOTE = 'Unified memory: GPU cache and host RAM are separate parts 
 const ALPHA = 'http://localhost:8000'
 const BETA = 'http://localhost:8001'
 
-/** Every panel type that shows an engine's metrics, two to a row. */
+/** Every panel type that shows an engine's metrics, three to a row. */
 const metricPanels = PANEL_TYPE_IDS.filter((type) => panelMetricGroups(type).length > 0).map(
   (type, i) => ({
     id: type,
     type,
-    geometry: { x: (i % 2) * 6, y: Math.floor(i / 2) * 2, w: 6, h: 2 },
+    geometry: { x: (i % 3) * 4, y: Math.floor(i / 3) * 2, w: 4, h: 2 },
   }),
 )
 
@@ -153,6 +154,7 @@ function engineMetrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
     experts_on_gpu: null,
     expert_gpu_cache_mib: null,
     expert_host_ram_mib: null,
+    expert_activity: null,
     ...overrides,
   }
 }
@@ -1115,6 +1117,7 @@ describe('an engine that does not report a panel’s metric group', () => {
     'engine-cache': 'vLLM localhost:8000 does not report KV cache or prefix cache.',
     'engine-spec-decode': 'vLLM localhost:8000 does not report speculative decoding.',
     'engine-experts': 'vLLM localhost:8000 does not report expert placement.',
+    'engine-expert-activity': 'vLLM localhost:8000 does not report expert activity.',
   }
 
   beforeEach(() => gridSubstitute.reset())
@@ -1127,7 +1130,7 @@ describe('an engine that does not report a panel’s metric group', () => {
     const fetchMock = serveConfiguration({
       document: storedDocument([
         ...metricPanels,
-        { id: 'who', type: 'engine-status', geometry: { x: 0, y: 8, w: 6, h: 2 } },
+        { id: 'who', type: 'engine-status', geometry: { x: 0, y: 6, w: 6, h: 2 } },
       ]),
     })
 
@@ -2698,6 +2701,77 @@ describe('a mixture of experts and its request slots', () => {
   })
 })
 
+describe('how busy the experts of a mixture of experts are', () => {
+  beforeEach(() => gridSubstitute.reset())
+
+  const SAMPLE: ExpertActivity = {
+    total: 10_240,
+    cells: 'Sampled',
+    routed: [1.9, 0, 0.6, 0],
+    recent: [10.3, 1, 4, 0],
+  }
+
+  function basalt(activity: ExpertActivity | null, endpoint = ALPHA): EngineSnapshot {
+    return {
+      ...declaring(endpoint, BASALT_GROUPS, { expert_activity: activity }),
+      engine_type: 'Basalt',
+    }
+  }
+
+  async function show(engines: EngineSnapshot[], page: object = {}) {
+    const fetchMock = serveConfiguration({
+      document: storedDocument(
+        [{ id: 'map', type: 'engine-expert-activity', geometry: { x: 0, y: 0, w: 6, h: 4 } }],
+        page,
+      ),
+    })
+    render(<App />)
+    await configurationSettles(fetchMock)
+    receive(makeSnapshot(1000, engines))
+    return region('Expert activity')
+  }
+
+  const map = (panel: HTMLElement) => within(panel).getByRole('img')
+
+  it('says what a cell is and how often the experts shown are looked up', async () => {
+    const panel = await show([basalt(SAMPLE)])
+
+    expect(within(panel).getByText('4 of 10,240')).toBeInTheDocument()
+    expect(within(panel).getByText('1 expert')).toBeInTheDocument()
+    expect(within(panel).getByText('2.5/s')).toBeInTheDocument()
+    expect(map(panel)).toHaveAccessibleName(/4 of 10,240 experts.*2 of 4 cells in use/)
+  })
+
+  it('says that a cell of sums has many experts, and follows the engine to idle', async () => {
+    const sums: ExpertActivity = { ...SAMPLE, cells: 'Summed', routed: [900, 0, 100, 200] }
+    const panel = await show([basalt(sums)])
+    expect(within(panel).getByText('2560 experts')).toBeInTheDocument()
+    expect(within(panel).getByText('1,200/s')).toBeInTheDocument()
+
+    receive(makeSnapshot(1500, [basalt({ ...sums, routed: [0, 0, 0, 0] })]))
+    expect(within(panel).getByText('None now')).toBeInTheDocument()
+    expect(map(panel)).toHaveAccessibleName(/No lookups now/)
+  })
+
+  it('says so when the engine reports no map, as for a dense model', async () => {
+    const dense = BASALT_GROUPS.filter((g) => g !== 'ExpertPlacement' && g !== 'ExpertActivity')
+    const panel = await show([{ ...basalt(null), metric_groups: dense }])
+
+    expect(within(panel).getByText('Not reported')).toBeInTheDocument()
+    expect(
+      within(panel).getByText('Basalt localhost:8000 does not report expert activity.'),
+    ).toBeInTheDocument()
+    expect(within(panel).queryByRole('img')).not.toBeInTheDocument()
+  })
+
+  it('maps no experts on a page of all models', async () => {
+    const panel = await show([basalt(SAMPLE), basalt(SAMPLE, BETA)], { source: { kind: 'all' } })
+
+    expect(within(panel).getByText('All models')).toBeInTheDocument()
+    expect(within(panel).queryByRole('img')).not.toBeInTheDocument()
+  })
+})
+
 describe('speculative decoding on an engine that reports gauges instead of counters', () => {
   it('shows the acceptance figures an SGLang drafter reports — no counters exist there', async () => {
     const fetchMock = serveConfiguration({
@@ -3163,6 +3237,7 @@ describe('metric panels bound to an Ollama engine', () => {
     'engine-cache': 'Ollama localhost:11434 does not report KV cache or prefix cache.',
     'engine-spec-decode': 'Ollama localhost:11434 does not report speculative decoding.',
     'engine-experts': 'Ollama localhost:11434 does not report expert placement.',
+    'engine-expert-activity': 'Ollama localhost:11434 does not report expert activity.',
   }
 
   const NOTHING_LOADED: LoadedModel[] = []
@@ -3315,6 +3390,7 @@ describe('a llama.cpp router', () => {
     'engine-cache': 'llama.cpp localhost:8000 does not report KV cache or prefix cache.',
     'engine-spec-decode': 'llama.cpp localhost:8000 does not report speculative decoding.',
     'engine-experts': 'llama.cpp localhost:8000 does not report expert placement.',
+    'engine-expert-activity': 'llama.cpp localhost:8000 does not report expert activity.',
   }
 
   it('says every metric panel is not reported, not that metrics are off', async () => {

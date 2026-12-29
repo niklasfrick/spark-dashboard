@@ -149,6 +149,8 @@ export const METRIC_FIELD_GROUP = {
   experts_on_gpu: 'ExpertPlacement',
   expert_gpu_cache_mib: 'ExpertPlacement',
   expert_host_ram_mib: 'ExpertPlacement',
+
+  expert_activity: 'ExpertActivity',
 } as const satisfies Record<EngineMetric, MetricGroup>
 
 /** The metric group an engine metric belongs to. */

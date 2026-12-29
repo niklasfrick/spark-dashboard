@@ -3,6 +3,7 @@ import {
   aggregateCoverage,
   aggregateEngineMetrics,
   aggregateEngines,
+  asEngineMetrics,
   includedIn,
   panelCoverage,
 } from './engineAggregate'
@@ -64,6 +65,7 @@ function fullMetrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
     experts_on_gpu: null,
     expert_gpu_cache_mib: null,
     expert_host_ram_mib: null,
+    expert_activity: null,
     ...overrides,
   }
 }
@@ -137,9 +139,25 @@ describe('aggregateEngines', () => {
     expect(snap.expert_host_ram_mib).toBe(35_938)
   })
 
+  it('has no map of experts, which are another model’s in each engine', () => {
+    const mapped = (endpoint: string) =>
+      engine(
+        'Running',
+        fullMetrics({
+          expert_activity: { total: 2, cells: 'Summed', routed: [1, 2], recent: [3, 4] },
+        }),
+        endpoint,
+        { metric_groups: ['ExpertActivity'] },
+      )
+    const combined = asEngineMetrics(aggregateEngines([mapped('http://a'), mapped('http://b')]))
+    expect(combined?.expert_activity).toBeNull()
+  })
+
   describe('request slots', () => {
-    /** What vLLM declares: every group but request slots and expert placement. */
-    const VLLM = METRIC_GROUPS.filter((g) => g !== 'RequestSlots' && g !== 'ExpertPlacement')
+    /** What vLLM declares: every group but request slots and the experts' two. */
+    const VLLM = METRIC_GROUPS.filter(
+      (g) => !['RequestSlots', 'ExpertPlacement', 'ExpertActivity'].includes(g),
+    )
     const slotted = (active: number, slots: number, endpoint: string) =>
       engine('Running', fullMetrics({ active_requests: active, request_slots: slots }), endpoint, {
         metric_groups: ['ActiveRequests', 'RequestSlots'],

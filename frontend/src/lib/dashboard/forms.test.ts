@@ -51,6 +51,7 @@ const OFFERED: Record<string, PanelForm[]> = {
   'engine-cache': SCALE_AND_TREND,
   'engine-spec-decode': SCALE_AND_TREND,
   'engine-experts': SCALE_AND_TREND,
+  'engine-expert-activity': [],
   'gpu-events': [],
   'engines-overview': [],
   'engine-status': [],

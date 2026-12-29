@@ -42,6 +42,7 @@ describe('the panel type vocabulary', () => {
       'engine-cache',
       'engine-spec-decode',
       'engine-experts',
+      'engine-expert-activity',
       'inference-timeline',
       'logs',
     ])
@@ -138,6 +139,10 @@ describe('isWindowedType', () => {
     expect(isWindowedType('engine-status')).toBe(false)
   })
 
+  it('is false for the map of the experts, which has no history', () => {
+    expect(isWindowedType('engine-expert-activity')).toBe(false)
+  })
+
   it('reports an unimplemented panel as not covering one', () => {
     expect(isWindowedType('gpu-voltage')).toBe(false)
   })
@@ -188,6 +193,7 @@ describe('panelMetricGroups', () => {
       'engine-cache': ['KvCache', 'PrefixCache'],
       'engine-spec-decode': ['SpeculativeDecoding'],
       'engine-experts': ['ExpertPlacement'],
+      'engine-expert-activity': ['ExpertActivity'],
     })
   })
 

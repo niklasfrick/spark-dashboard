@@ -71,6 +71,12 @@ function engine(endpoint: string, name: string): EngineSnapshot {
       experts_on_gpu: 1791,
       expert_gpu_cache_mib: 41_984,
       expert_host_ram_mib: 70_963,
+      expert_activity: {
+        total: 10_240,
+        cells: 'Summed',
+        routed: Array.from({ length: 576 }, (_, i) => i % 70),
+        recent: Array.from({ length: 576 }, (_, i) => i % 90),
+      },
     } as EngineMetrics,
     retained_since: 1,
     recent_requests: [],
@@ -196,7 +202,7 @@ const SIZES = [
 ] as const
 
 describe('an engine panel in the product stylesheet', () => {
-  it.each(TYPES)('keeps the names and values of %s whole at every size', async (type) => {
+  it.each([...TYPES, 'engine-expert-activity'] as const)('keeps the names and values of %s whole at every size', async (type) => {
     for (const [width, height] of SIZES) {
       const { container, unmount } = await show(type, width, height)
       const box = container.querySelector('section')!.getBoundingClientRect()

@@ -218,6 +218,7 @@ const METRIC_GROUP_NAMES: Record<MetricGroup, string> = {
   TpotPercentiles: 'TPOT percentiles',
   RequestSlots: 'request slots',
   ExpertPlacement: 'expert placement',
+  ExpertActivity: 'expert activity',
 }
 
 /** A metric group as it reads in running text: "latency percentiles". */
@@ -252,6 +253,7 @@ const PHRASE_FAMILY = {
   TpotPercentiles: 'latency percentiles',
   RequestSlots: null,
   ExpertPlacement: null,
+  ExpertActivity: null,
 } as const satisfies Record<MetricGroup, PhraseFamily | null>
 
 /**
