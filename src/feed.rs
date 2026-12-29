@@ -3,6 +3,7 @@
 //! client connecting later can ask for first (`/ws?since=`), so its charts
 //! open full rather than empty.
 
+use crate::engines::EngineMetrics;
 use crate::metrics::MetricsSnapshot;
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
@@ -15,7 +16,8 @@ const HISTORY_SPAN: Duration = Duration::from_secs(15 * 60 + 10);
 
 /// The most snapshots the history keeps, whatever the poll interval: the
 /// span at 250 ms. A snapshot is a few kilobytes of JSON (6.3 KB on the
-/// Spark with one engine serving), so this caps the history at a few tens of
+/// Spark with one engine serving, its expert activity left out: see
+/// [`without_expert_activity`]), so this caps the history at a few tens of
 /// megabytes.
 const MAX_HISTORY: usize = 3640;
 
@@ -23,11 +25,45 @@ const MAX_HISTORY: usize = 3640;
 /// at the default interval, time enough to send it the whole history first.
 const LIVE_BACKLOG: usize = 64;
 
+/// One snapshot of the history.
+struct Kept {
+    /// Its `timestamp_ms`.
+    at: u64,
+    json: String,
+    /// The JSON to keep once a newer snapshot is there, where that is smaller:
+    /// see [`without_expert_activity`].
+    aged: Option<String>,
+}
+
 pub struct MetricsFeed {
     live: broadcast::Sender<String>,
-    /// Each kept snapshot's `timestamp_ms` and its JSON, oldest first.
-    history: Mutex<VecDeque<(u64, String)>>,
+    /// Oldest first.
+    history: Mutex<VecDeque<Kept>>,
     capacity: usize,
+}
+
+/// `snapshot` as JSON without its engines' expert activity, or `None` when it
+/// has none. A map of the experts is about 5 KB, nearly as much as the rest of
+/// a snapshot, and only the newest map is of use: the history keeps that one,
+/// for a client to open with, and drops it from every older snapshot.
+fn without_expert_activity(snapshot: &MetricsSnapshot) -> Option<String> {
+    let has_activity = |metrics: &EngineMetrics| metrics.expert_activity.is_some();
+    if !snapshot
+        .engines
+        .iter()
+        .any(|engine| engine.metrics.as_ref().is_some_and(has_activity))
+    {
+        return None;
+    }
+    let mut lighter = snapshot.clone();
+    for metrics in lighter
+        .engines
+        .iter_mut()
+        .filter_map(|e| e.metrics.as_mut())
+    {
+        metrics.expert_activity = None;
+    }
+    serde_json::to_string(&lighter).ok()
 }
 
 impl MetricsFeed {
@@ -54,12 +90,22 @@ impl MetricsFeed {
                 return;
             }
         };
+        let kept = Kept {
+            at: snapshot.timestamp_ms,
+            json: json.clone(),
+            aged: without_expert_activity(snapshot),
+        };
         {
             let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
             if history.len() == self.capacity {
                 history.pop_front();
             }
-            history.push_back((snapshot.timestamp_ms, json.clone()));
+            if let Some(last) = history.back_mut() {
+                if let Some(aged) = last.aged.take() {
+                    last.json = aged;
+                }
+            }
+            history.push_back(kept);
         }
         // No client connected is normal.
         let _ = self.live.send(json);
@@ -76,15 +122,15 @@ impl MetricsFeed {
     /// epoch), oldest first, as one JSON array.
     pub fn history_since(&self, since: u64) -> String {
         let history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
-        let newer = || history.iter().filter(|(at, _)| *at > since);
+        let newer = || history.iter().filter(|kept| kept.at > since);
         let mut array =
-            String::with_capacity(2 + newer().map(|(_, json)| json.len() + 1).sum::<usize>());
+            String::with_capacity(2 + newer().map(|kept| kept.json.len() + 1).sum::<usize>());
         array.push('[');
-        for (i, (_, json)) in newer().enumerate() {
+        for (i, kept) in newer().enumerate() {
             if i > 0 {
                 array.push(',');
             }
-            array.push_str(json);
+            array.push_str(&kept.json);
         }
         array.push(']');
         array
@@ -94,6 +140,11 @@ impl MetricsFeed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engines::demo::vllm_metrics;
+    use crate::engines::{
+        DeploymentMode, EngineSnapshot, EngineStatus, EngineType, ExpertActivity, ExpertCells,
+        MetricGroup,
+    };
     use crate::metrics::demo;
 
     /// The demo's snapshot `at` milliseconds into a demo: a real snapshot
@@ -154,5 +205,63 @@ mod tests {
         feed.publish(&snapshot(0));
         let sent = live.recv().await.expect("a snapshot");
         assert_eq!(feed.history_since(0), format!("[{sent}]"));
+    }
+
+    /// The demo's snapshot with an engine that maps its experts' activity.
+    fn snapshot_with_experts(at: u64) -> MetricsSnapshot {
+        let mut metrics = vllm_metrics(at);
+        metrics.expert_activity = Some(ExpertActivity {
+            total: 10_240,
+            cells: ExpertCells::Summed,
+            routed: vec![4.0, 0.5],
+            recent: vec![9.0, 1.5],
+        });
+        let engine = EngineSnapshot {
+            engine_type: EngineType::Basalt,
+            endpoint: "http://127.0.0.1:8080".to_string(),
+            status: EngineStatus::Running,
+            model: None,
+            model_metadata_error: None,
+            loaded_models: None,
+            metric_groups: MetricGroup::all(),
+            metrics_off: None,
+            metrics_error: None,
+            metrics: Some(metrics),
+            retained_since: None,
+            sampled_at_ms: 0,
+            recent_requests: Vec::new(),
+            deployment_mode: DeploymentMode::Native,
+            gpu_indexes: Vec::new(),
+            pids: Vec::new(),
+            container_id: None,
+        };
+        demo::snapshot(at, 1, vec![engine])
+    }
+
+    /// Every client sees the experts move, and one that connects later opens
+    /// on the newest map: fifteen minutes of maps are not kept for it.
+    #[tokio::test]
+    async fn expert_activity_goes_live_and_only_the_newest_stays_in_the_history() {
+        let feed = MetricsFeed::new(Duration::from_millis(500));
+        let mut live = feed.subscribe();
+        let activity = |snapshot: &serde_json::Value| {
+            snapshot["engines"][0]["metrics"]["expert_activity"].clone()
+        };
+        let map = serde_json::json!({
+            "total": 10_240, "cells": "Summed", "routed": [4.0, 0.5], "recent": [9.0, 1.5],
+        });
+        for at in [0, 500, 1_000] {
+            feed.publish(&snapshot_with_experts(at));
+            let sent = live.recv().await.expect("a snapshot");
+            assert_eq!(activity(&serde_json::from_str(&sent).unwrap()), map);
+        }
+        let kept: Vec<serde_json::Value> =
+            serde_json::from_str(&feed.history_since(0)).expect("a JSON array");
+        assert_eq!(
+            kept.iter().map(activity).collect::<Vec<_>>(),
+            [serde_json::Value::Null, serde_json::Value::Null, map]
+        );
+        // The rest of an older snapshot stays: its charts are drawn from it.
+        assert!(kept[0]["engines"][0]["metrics"]["tokens_per_sec"].is_number());
     }
 }
