@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.23.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.22.1...spark-dashboard-v0.23.0) (2026-12-29)
+
+
+### Features
+
+* **frontend:** move panels up and down the page on a phone ([@niklasfrick](https://github.com/niklasfrick)) ([403e75a](https://github.com/niklasfrick/spark-dashboard/commit/403e75ac4d1cce3455c6881bde6148916c85c607))
+
+
+### Bug Fixes
+
+* **deps:** update Rust crates and clear their security advisories ([@niklasfrick](https://github.com/niklasfrick)) ([d43a732](https://github.com/niklasfrick/spark-dashboard/commit/d43a732ef13815dcbfea9fc24cc317f92df3fdc6))
+* **frontend:** restore the page on Discard, with the panel grid on gridstack 14 ([@niklasfrick](https://github.com/niklasfrick)) ([6807a2e](https://github.com/niklasfrick/spark-dashboard/commit/6807a2e9d7d3a1f640e9bb02728da296f39c23e9))
+
+
+### Dependencies & Chores
+
+* **deps:** build the image with Node 26 and Rust 1.100 ([@niklasfrick](https://github.com/niklasfrick)) ([1ce6a1d](https://github.com/niklasfrick/spark-dashboard/commit/1ce6a1d70190761a3d857f4168739da47a0b909e))
+* **deps:** build the image with Rust 1.101 ([@niklasfrick](https://github.com/niklasfrick)) ([19a93df](https://github.com/niklasfrick/spark-dashboard/commit/19a93dfdda3812c1a626a54ab740c1633d77888c))
+* **deps:** drop procfs's default features to remove chrono ([@niklasfrick](https://github.com/niklasfrick)) ([61cd1e6](https://github.com/niklasfrick/spark-dashboard/commit/61cd1e6ad03ab53001e3c7cd15c5ac7c18708231))
+* **deps:** move the frontend tests to vitest 5 and jest-dom 8 ([@niklasfrick](https://github.com/niklasfrick)) ([b0d12bf](https://github.com/niklasfrick/spark-dashboard/commit/b0d12bfd80f04141afaa56c43ba866d652d1f645))
+* **deps:** move the unit specs to jsdom 31 ([@niklasfrick](https://github.com/niklasfrick)) ([ef0ef6f](https://github.com/niklasfrick/spark-dashboard/commit/ef0ef6f60ad4b4a9c00c6e361fb7f5cd535beca8))
+* **deps:** refresh the frontend packages to their latest in-range releases ([@niklasfrick](https://github.com/niklasfrick)) ([d06ba09](https://github.com/niklasfrick/spark-dashboard/commit/d06ba0974b0de0d126c19c97ce9c16860059799d))
+* **deps:** take the types of Node 26 ([@niklasfrick](https://github.com/niklasfrick)) ([07e8730](https://github.com/niklasfrick/spark-dashboard/commit/07e87304d996ee909056708cacf41ecf7c3a2f72))
+* **deps:** type-check the frontend with TypeScript 7 ([@niklasfrick](https://github.com/niklasfrick)) ([21b9986](https://github.com/niklasfrick/spark-dashboard/commit/21b998627ece9e98e8186d30b74a93257cf249ce))
+* **deps:** update bollard to 0.22.0 ([@niklasfrick](https://github.com/niklasfrick)) ([bee4f7b](https://github.com/niklasfrick/spark-dashboard/commit/bee4f7baf322125f7c44c196df8c3601a92e35f7))
+* **deps:** update data-encoding to 2.12.0 ([@niklasfrick](https://github.com/niklasfrick)) ([ed70d76](https://github.com/niklasfrick/spark-dashboard/commit/ed70d76287f3650435c716f7ecd9fc6a6030dea3))
+* **deps:** update nvml-wrapper to 0.13.0 ([@niklasfrick](https://github.com/niklasfrick)) ([317cdba](https://github.com/niklasfrick/spark-dashboard/commit/317cdba5c09e3b78a8135fdb15574beab064feeb))
+* **deps:** update prometheus-parse to 0.3.0 ([@niklasfrick](https://github.com/niklasfrick)) ([93d85a8](https://github.com/niklasfrick/spark-dashboard/commit/93d85a82ac1cd0969d5545b0141295042d934605))
+* **deps:** update sysinfo to 0.40.5 ([@niklasfrick](https://github.com/niklasfrick)) ([0a46cdf](https://github.com/niklasfrick/spark-dashboard/commit/0a46cdfe9b34b8174a7de25b58c0443e7942c63b))
+
 ## [0.22.1](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.22.0...spark-dashboard-v0.22.1) (2026-12-28)
 
 
