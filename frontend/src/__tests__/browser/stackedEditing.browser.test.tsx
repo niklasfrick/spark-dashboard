@@ -123,16 +123,17 @@ describe('editing a page stacked on a 390 px screen', () => {
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth)
   })
 
-  it('offers nothing to drag or resize', async () => {
+  it('offers nothing to resize, and nothing the grid engine would drag', async () => {
     const { container, getByText } = await editStacked()
 
-    getByText('Move and resize on a wider screen.')
+    getByText('Hold a header to move it. Resize on a wider screen.')
     const visibleHandles = [...container.querySelectorAll('.ui-resizable-handle')].filter(
       (handle) => getComputedStyle(handle).display !== 'none',
     )
     expect(visibleHandles).toEqual([])
 
-    // And a drag goes nowhere.
+    // The mouse events that drag a panel on a desktop go nowhere. The column's
+    // own drag is `phoneOrder.browser.test.tsx`.
     const item = container.querySelector<HTMLElement>('[gs-id="disk"]')!
     dragPanelBy(item, 0, -200)
     expectReadingOrderStack(container, CONTENT)
@@ -165,7 +166,13 @@ describe('editing a page stacked on a 390 px screen', () => {
   it('closes the gap a removed panel leaves, and Undo puts it back in its turn', async () => {
     const { container, getByRole } = await editStacked()
 
-    await userEvent.click(getByRole('button', { name: 'Remove Memory' }))
+    // The header has no room for a bin here, so the settings have the way out.
+    await userEvent.click(getByRole('button', { name: 'Configure Memory' }))
+    await userEvent.click(
+      within(getByRole('dialog', { name: 'Memory settings' })).getByRole('button', {
+        name: 'Remove panel',
+      }),
+    )
     await waitFor(() =>
       expectReadingOrderStack(container, {
         ...CONTENT,

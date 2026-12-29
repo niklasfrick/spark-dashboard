@@ -37,9 +37,9 @@ interface EditModeBarProps {
   /** A save is in flight, so the session must not be written twice. */
   saving: boolean
   /**
-   * The page is stacked into one column. A session edits the desktop
-   * arrangement there like anywhere else, but a drag would author cells in a
-   * column derived from it, so moving and resizing wait for a wider screen.
+   * The page is stacked into one column. A session edits the desktop arrangement
+   * there like anywhere else, but every panel is as wide as the page, so moving
+   * one changes its turn in the column and resizing waits for a wider screen.
    */
   narrow: boolean
   /** What the page would not take, or null when nothing stands refused. */
@@ -125,8 +125,7 @@ export function EditModeBar({
 
       <div className="ml-auto flex shrink-0 items-center gap-2 phone:w-full phone:shrink phone:flex-wrap phone:justify-end">
         {/* Offered at any width: the palette chooses the slot by the same rule
-            wherever it is opened, in the desktop arrangement being edited, so
-            adding on the stacked column places nothing by hand. */}
+            wherever it is opened, in the desktop arrangement being edited. */}
         <PanelPalette onAdd={onAdd} initiallyOpen={paletteOpen} />
         {/* A session with nothing in it ends in one click. One that would lose
             work asks first, in place, because the bar is where the operator is
@@ -148,8 +147,7 @@ export function EditModeBar({
           </Button>
         )}
         {/* Saving is safe on the stacked column too: the session holds the
-            desktop arrangement, and nothing the column does is recorded into
-            it. */}
+            desktop arrangement, and the order of the column beside it. */}
         <Button kind="primary" onClick={onSave} disabled={readOnly || saving}>
           {saving ? 'Saving…' : 'Save layout'}
         </Button>
@@ -230,12 +228,12 @@ function Said({
   }
 
   return (
-    <p className="min-w-0 truncate text-ink-2">
+    <p className="min-w-0 truncate text-ink-2 phone:whitespace-normal">
       {readOnly ? (
         'This dashboard is read-only, so a rearranged layout cannot be saved.'
       ) : narrow ? (
-        // The one thing that works differently here, and where to go for it.
-        'Move and resize on a wider screen.'
+        // The one thing that nothing on the page shows, and the one it lacks.
+        'Hold a header to move it. Resize on a wider screen.'
       ) : (
         <>
           Charts are paused at <Clock />

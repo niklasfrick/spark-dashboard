@@ -1,6 +1,7 @@
 import 'gridstack/dist/gridstack.css'
 import './grid.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { flushSync } from 'react-dom'
 import {
   GridStack,
   GridStackItem,
@@ -19,8 +20,10 @@ import {
   type LayoutChange,
 } from '@/lib/dashboard/editing'
 import { readGeometry, GRID_COLUMNS, GRID_MAX_ROWS, type PanelGeometry } from '@/lib/dashboard/grid'
+import { columnOrder, readingOrder } from '@/lib/dashboard/phoneOrder'
 import type { DashboardPage, DashboardPanel } from '@/lib/dashboard/schema'
 import { PHONE } from './breakpoint'
+import { arrangeColumn, dragInColumn, stepInColumn } from './column'
 import { GridPanel } from './GridPanel'
 import type { PanelEdits } from './PanelSettings'
 
@@ -30,13 +33,6 @@ import type { PanelEdits } from './PanelSettings'
  * because the measured layout replaces it on the first ResizeObserver tick.
  */
 const FALLBACK_CELL_HEIGHT = 80
-
-/** The panels as they are read: by row, then across. */
-function readingOrder(panels: readonly DashboardPanel[]): DashboardPanel[] {
-  return [...panels].sort(
-    ({ geometry: a }, { geometry: b }) => a.y - b.y || a.x - b.x,
-  )
-}
 
 /** DESIGN.md, "Phone": how tall a panel is in the column, in px. */
 function stackedHeight({ type, geometry }: DashboardPanel): number {
@@ -69,6 +65,9 @@ export interface GridEditing {
   onGestureStart: () => void
   /** The named panel asked for a placement the page had no room for. */
   onOutOfRoom: (panelId: string) => void
+  /** On a phone: the named panel was moved to this place in the column, counted
+   *  from zero. */
+  onColumnMove: (panelId: string, to: number) => void
 }
 
 /**
@@ -111,14 +110,17 @@ export function GridPage({
   // about rows.
   const cellHeight =
     measured && !phone ? Math.floor(height / GRID_MAX_ROWS) : FALLBACK_CELL_HEIGHT
-  // A session edits the same authored layout at any width, but nothing may be
-  // rearranged in the column: it is derived from that layout, so there is no
-  // cell to drop a panel on.
+  // The engine moves panels between cells, and the column has none: there a
+  // panel changes its turn, which is this page's own business (`column.ts`).
   const draggable = Boolean(editing) && !phone
+  const orderable = Boolean(editing) && phone
 
   // Sorted, because the engine adds the panels to the page in this order and it
   // is the order they are read and tabbed through in.
-  const panels = useMemo(() => readingOrder(page.panels), [page.panels])
+  const panels = useMemo(
+    () => (phone ? columnOrder(page.panels, page.phoneOrder) : readingOrder(page.panels)),
+    [phone, page.panels, page.phoneOrder],
+  )
 
   // The wrapper hands the engine one panel at a time, and the engine refuses a
   // move that would push another panel past the last row, even one that is about
@@ -143,16 +145,44 @@ export function GridPage({
     if (!settled && !overlapping) grid.load(panels.map(({ id, geometry }) => ({ ...geometry, id })))
   }, [panels])
 
-  // The engine puts a panel added later after all the others, which on a phone
-  // is the end of the column.
+  // On a phone the elements are in the order of the column. The engine sorts them
+  // by their cells after every change of its own, such as a panel that comes or
+  // goes, so they are put back each time, before that is painted. A window that
+  // widens has them in reading order again, and the engine keeps them there.
+  const stacked = useRef(false)
+  const columnElement = useCallback(
+    () => containerRef.current?.querySelector<HTMLElement>('.grid-stack') ?? null,
+    [containerRef],
+  )
   useLayoutEffect(() => {
+    const column = columnElement()
+    if (!column) return
+    const arrange = () => arrangeColumn(column, panels.map(({ id }) => id))
+    if (phone || stacked.current) arrange()
+    stacked.current = phone
     if (!phone) return
-    const grid = containerRef.current?.querySelector('.grid-stack')
-    if (!grid) return
-    const drawn = [...grid.querySelectorAll<HTMLElement>(':scope > .grid-stack-item')]
-    const inOrder = panels.flatMap(({ id }) => drawn.find((el) => el.getAttribute('gs-id') === id) ?? [])
-    if (inOrder.some((el, index) => el !== drawn[index])) grid.append(...inOrder)
-  }, [phone, panels, containerRef])
+    const observer = new MutationObserver(arrange)
+    observer.observe(column, { childList: true })
+    return () => observer.disconnect()
+  }, [phone, panels, columnElement])
+
+  const onColumnMove = editing?.onColumnMove
+  // At once, because whoever asks measures where that puts the panels.
+  const moveInColumn = useCallback(
+    (panelId: string, to: number) => flushSync(() => onColumnMove?.(panelId, to)),
+    [onColumnMove],
+  )
+  useEffect(() => {
+    const column = columnElement()
+    if (orderable && column) return dragInColumn(column, moveInColumn)
+  }, [orderable, moveInColumn, columnElement])
+
+  const step = (panelId: string, to: number) => {
+    const move = () => moveInColumn(panelId, to)
+    const column = columnElement()
+    if (column) stepInColumn(column, panelId, move)
+    else move()
+  }
 
   // Whether the grid animates yet: not until the measured row height has been
   // painted. The page arriving is not a layout change.
@@ -293,7 +323,7 @@ export function GridPage({
 
   return (
     // Inline: the height is what the row height is computed from.
-    <div ref={containerRef} style={{ height: '100%' }}>
+    <div ref={containerRef} data-orderable={orderable || undefined} style={{ height: '100%' }}>
       {/* No page selection of its own: the editor around the grid provides it,
           so every following panel here and the header's engine rotation share
           one. */}
@@ -307,7 +337,7 @@ export function GridPage({
         onResizeStop={draggable ? endGesture : undefined}
         onRemoved={onRemoved}
       >
-        {panels.map((panel) => (
+        {panels.map((panel, turn) => (
           <GridStackItem key={panel.id} id={panel.id} options={panel.geometry}>
             <div
               className="grid-panel"
@@ -317,6 +347,11 @@ export function GridPage({
                 panel={panel}
                 editing={Boolean(editing)}
                 movable={draggable}
+                turn={
+                  orderable
+                    ? { at: turn, of: panels.length, onStep: (to) => step(panel.id, to) }
+                    : undefined
+                }
                 edits={chrome?.(panel.id)}
               />
             </div>

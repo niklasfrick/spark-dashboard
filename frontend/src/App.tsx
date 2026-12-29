@@ -75,9 +75,13 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
   // configuration, and a save has to carry the pages the operator was not
   // editing along with the one they were.
   const savePanels = useCallback(
-    (panels: DashboardPanel[], colors: DashboardColors | undefined) =>
+    (
+      panels: DashboardPanel[],
+      colors: DashboardColors | undefined,
+      phoneOrder: string[] | undefined,
+    ) =>
       document && page
-        ? save({ ...withPagePanels(document, page.id, panels), colors })
+        ? save({ ...withPagePanels(document, page.id, panels, phoneOrder), colors })
         : Promise.resolve<SaveOutcome['status']>('failed'),
     [document, page, save],
   )

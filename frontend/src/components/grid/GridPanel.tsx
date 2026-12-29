@@ -1,5 +1,12 @@
-import { Settings2, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
+import { ArrowDown, ArrowUp, Settings2, Trash2 } from 'lucide-react'
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  type MouseEvent,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { ANCHORED_POPOVER, useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { useDismissablePopover } from '@/hooks/useDismissablePopover'
@@ -17,7 +24,25 @@ import { PanelHeader } from './PanelHeader'
 import { PanelSettings, type PanelEdits } from './PanelSettings'
 import { renderPanelContent } from './panelRegistry'
 import { PanelNotice } from './panels/PanelNotice'
-import { CONTROLS_GAP_PX, CONTROL_PX, FRAME, hasBin, panelDensity } from './panels/mode'
+import {
+  CONTROLS_GAP_PX,
+  CONTROL_PX,
+  FRAME,
+  THUMB_PX,
+  hasBin,
+  hasThumbBin,
+  panelDensity,
+  thumbControlsWidth,
+  type Density,
+} from './panels/mode'
+
+/** Where a panel stands in the stacked column while it is being edited, counted
+ *  from zero, and the way to another place. */
+export interface ColumnTurn {
+  at: number
+  of: number
+  onStep: (to: number) => void
+}
 
 /**
  * One panel on the grid: the product's card chrome around whatever the type's
@@ -29,10 +54,13 @@ import { CONTROLS_GAP_PX, CONTROL_PX, FRAME, hasBin, panelDensity } from './pane
  * In edit mode its contents stop taking the pointer — a drag would start either
  * way, since the grid listens on the frame and the event bubbles, but a chart
  * that pops a tooltip under a panel in flight is noise the operator did not ask
- * for. The frame says it is draggable only where it is: the stacked column on a
- * phone is edited too, but nothing on it moves. The header keeps its pointer,
- * because that is where the panel's own settings and removal live; the grid
- * library declines to start a drag on a button, so the two do not fight.
+ * for. The header keeps its pointer, because that is where the panel's own
+ * settings and removal live; the grid library declines to start a drag on a
+ * button, so the two do not fight.
+ *
+ * In the stacked column on a phone the header is also what the panel is dragged
+ * by (`column.ts`), and it has two more buttons, which move the panel one place
+ * up or down. All of its buttons are as large as a thumb needs there.
  *
  * The gear opens the panel's settings in a dialog beside it, rendered into the
  * body and placed against the viewport like every popover here: the panel, its
@@ -46,19 +74,23 @@ export function GridPanel({
   panel,
   editing = false,
   movable = false,
+  turn,
   edits,
 }: {
   panel: DashboardPanel
   editing?: boolean
   /** The grid will drag and resize this panel. */
   movable?: boolean
+  /** The panel is in the stacked column, where it can be moved up and down. */
+  turn?: ColumnTurn
   /** What the operator can change from the frame: the settings the gear opens,
    *  and the removal. Absent, the frame offers neither. */
   edits?: PanelEdits
 }) {
   const title = panelTitle(panel)
   const [frameRef, size] = useElementSize<HTMLElement>()
-  const frame = FRAME[panelDensity(size)]
+  const density = panelDensity(size)
+  const frame = FRAME[density]
   // Reported up by the content, which is the only thing that knows what its
   // binding resolved to, and read against the size reported down: `panelFrame`.
   const [header, report] = useState<Header | null>(null)
@@ -123,36 +155,37 @@ export function GridPanel({
           title={title}
           header={header}
           size={size}
+          controlsPx={turn && thumbControlsWidth(size)}
           controls={
             editing &&
             edits && (
-              // Inline rather than Tailwind: the hit areas are what the browser
-              // test measures, and that project runs no Tailwind build.
-              <span style={FRAME_CONTROLS}>
-                <button
+              <span style={turn ? thumbControls(density) : FRAME_CONTROLS}>
+                {turn && (
+                  <>
+                    <StepButton title={title} direction="up" turn={turn} density={density} />
+                    <StepButton title={title} direction="down" turn={turn} density={density} />
+                  </>
+                )}
+                <FrameButton
                   ref={gearRef}
-                  type="button"
+                  thumb={turn && density}
                   aria-label={`Configure ${title}`}
                   title="Chart type and settings"
                   aria-haspopup="dialog"
                   aria-expanded={configuring}
                   onClick={toggle}
-                  style={FRAME_BUTTON}
-                  className="rounded-sm transition-colors hover:bg-hover active:bg-press"
                 >
                   <Settings2 aria-hidden="true" />
-                </button>
-                {hasBin(size) && (
-                  <button
-                    type="button"
+                </FrameButton>
+                {(turn ? hasThumbBin(size) : hasBin(size)) && (
+                  <FrameButton
+                    thumb={turn && density}
                     aria-label={`Remove ${title}`}
                     title="Remove panel"
                     onClick={edits.onRemove}
-                    style={FRAME_BUTTON}
-                    className="rounded-sm transition-colors hover:bg-hover active:bg-press"
                   >
                     <Trash2 aria-hidden="true" />
-                  </button>
+                  </FrameButton>
                 )}
               </span>
             )
@@ -178,7 +211,8 @@ export function GridPanel({
               if (event.key === 'Escape') gearRef.current?.focus()
             }}
             style={{ ...ANCHORED_POPOVER, width: phone ? 'calc(100vw - 16px)' : 344 }}
-            className={cn(POPOVER, 'p-3.5')}
+            // The last row stays over the end of what scrolls: `PanelSettings`.
+            className={cn(POPOVER, 'p-3.5 phone:scroll-pb-20')}
           >
             <PanelSettings panel={panel} drawn={header} {...edits} onClose={close} />
           </div>,
@@ -195,17 +229,120 @@ const FRAME_CONTROLS: CSSProperties = {
   flexShrink: 0,
 }
 
+/** The row in the panel's top right corner. Over its padding, and with no height
+ *  of its own, for the same reason as `FRAME_BUTTON`. */
+const thumbControls = (density: Density): CSSProperties => {
+  const { padX, padY } = FRAME[density]
+  return {
+    display: 'flex',
+    flexShrink: 0,
+    height: THUMB_PX,
+    margin: `-${padY}px -${padX}px -${THUMB_PX - padY}px auto`,
+  }
+}
+
+const FLEX_CENTER: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+}
+
 /**
  * A 24 px target around a 16 px icon. The negative margin keeps the header as
  * tall as the title, so entering edit mode does not shrink what the panel draws.
  */
 const FRAME_BUTTON: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
+  ...FLEX_CENTER,
   width: CONTROL_PX,
   height: CONTROL_PX,
   margin: '-4px 0',
+}
+
+/** What is seen of a thumb's target when it is pressed. */
+const THUMB_GROUND_PX = 30
+
+/**
+ * One of the frame's own buttons. Its size is inline rather than Tailwind: the
+ * hit area is what the browser test measures, and most of that project runs no
+ * Tailwind build.
+ */
+function FrameButton({
+  thumb,
+  children,
+  ...props
+}: ComponentProps<'button'> & {
+  /** On a phone the target is larger than what is seen of it, which stands
+   *  beside the titles. */
+  thumb?: Density
+}) {
+  if (!thumb) {
+    return (
+      <button
+        type="button"
+        {...props}
+        style={FRAME_BUTTON}
+        className="rounded-sm transition-colors hover:bg-hover active:bg-press"
+      >
+        {children}
+      </button>
+    )
+  }
+  const { padY, title, subtitle } = FRAME[thumb]
+  const off = props['aria-disabled'] === true
+  return (
+    <button
+      type="button"
+      {...props}
+      className={cn('group rounded-sm', off && 'cursor-not-allowed')}
+      style={{ ...FLEX_CENTER, alignItems: 'start', width: THUMB_PX, height: THUMB_PX }}
+    >
+      <span
+        className={cn(
+          'rounded-sm transition-colors',
+          off ? 'opacity-45' : 'group-hover:bg-hover group-active:bg-press',
+        )}
+        style={{
+          ...FLEX_CENTER,
+          width: THUMB_GROUND_PX,
+          height: THUMB_GROUND_PX,
+          marginTop: padY + (title + subtitle - THUMB_GROUND_PX) / 2,
+        }}
+      >
+        {children}
+      </span>
+    </button>
+  )
+}
+
+/** Moves the panel one place. At the end of the column it is marked unavailable
+ *  rather than `disabled`, so it keeps the focus of whoever walked it there. */
+function StepButton({
+  title,
+  direction,
+  turn,
+  density,
+}: {
+  title: string
+  direction: 'up' | 'down'
+  turn: ColumnTurn
+  density: Density
+}) {
+  const to = turn.at + (direction === 'up' ? -1 : 1)
+  const off = to < 0 || to >= turn.of
+  const Icon = direction === 'up' ? ArrowUp : ArrowDown
+  return (
+    <FrameButton
+      thumb={density}
+      aria-label={`Move ${title} ${direction}`}
+      title={`Move ${direction}`}
+      aria-disabled={off}
+      onClick={() => {
+        if (!off) turn.onStep(to)
+      }}
+    >
+      <Icon aria-hidden="true" />
+    </FrameButton>
+  )
 }
 
 /**

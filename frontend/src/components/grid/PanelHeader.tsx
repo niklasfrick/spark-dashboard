@@ -60,13 +60,15 @@ export function PanelHeader({
   header,
   size,
   controls,
+  controlsPx = controlsWidth(size),
 }: {
   title: string
   /** Null while the content has nothing to say. */
   header: Header | null
   size: ElementSize
-  /** The frame's own buttons, in edit mode. */
+  /** The frame's own buttons, in edit mode, and the width they take. */
   controls?: ReactNode
+  controlsPx?: number
 }) {
   const density = panelDensity(size)
   const frame = FRAME[density]
@@ -77,7 +79,7 @@ export function PanelHeader({
   const critical = worst?.state.level === 'critical'
 
   const roomy = size.width === 0 || size.width >= DURATION_MIN_PX
-  const frameButtons = controls ? controlsWidth(size) + HEADER_GAP_PX : 0
+  const frameButtons = controls ? controlsPx + HEADER_GAP_PX : 0
   // A small panel has none.
   const actions = (!small && header?.actionsWidth) || 0
   const one =

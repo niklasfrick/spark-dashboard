@@ -85,7 +85,9 @@ function Dashboard() {
           <EditorUnderHeader
             page={page}
             readOnly={readOnly}
-            onSave={(panels) => save(withPagePanels(stored, page.id, panels))}
+            onSave={(panels, _colors, phoneOrder) =>
+              save(withPagePanels(stored, page.id, panels, phoneOrder))
+            }
           />
         )}
       </div>

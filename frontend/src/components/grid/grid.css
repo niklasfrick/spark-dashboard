@@ -54,10 +54,10 @@
 
 .grid-panel { height: 100%; }
 
-/* DESIGN.md, "Phone": one column in reading order, which is the order the page
-   holds its panels in. The engine keeps the operator's own cells the whole
-   time, and only the drawing of them is set aside, so there is nothing to
-   restore when the window widens. The width is `PHONE` in `breakpoint.ts`. */
+/* DESIGN.md, "Phone": one column, in the order the page holds its panels in. The
+   engine keeps the operator's own cells the whole time, and only the drawing of
+   them is set aside, so there is nothing to restore when the window widens. The
+   width is `PHONE` in `breakpoint.ts`. */
 @media (width <= 640px) {
   .grid-stack {
     display: flex;
@@ -65,6 +65,8 @@
     gap: 6px;
     height: auto !important;
     margin: 3px;
+    /* `column.ts` scrolls the page itself when a panel changes places. */
+    overflow-anchor: none;
   }
   .grid-stack > .grid-stack-item {
     position: relative;
@@ -80,4 +82,20 @@
   .grid-stack:has([aria-label^='Configure '][aria-expanded='true']) {
     padding-bottom: 70dvh;
   }
+
+  /* A panel's header is what it is dragged by: `column.ts`. A long press on one
+     brings up nothing of the phone's own. */
+  [data-orderable] [data-panel-header] {
+    cursor: grab;
+    -webkit-touch-callout: none;
+  }
+  [data-orderable] [data-panel-header] img { pointer-events: none; }
+  .grid-stack[data-dragging],
+  .grid-stack[data-dragging] [data-panel-header] { cursor: grabbing; }
+  .grid-stack[data-dragging] > .grid-stack-item:not([data-held]) {
+    transition: transform 0.2s ease-out;
+  }
+  /* The panel in flight, above the others and as marked as a selected one. */
+  .grid-stack > .grid-stack-item[data-held] { z-index: 1; }
+  .grid-stack > .grid-stack-item[data-held] section { outline: 2px solid var(--ink); outline-offset: -2px; }
 }
