@@ -7,14 +7,18 @@ import type { SeriesReading } from '@/lib/dashboard/readings'
 import { NOT_REPORTED, NO_READING, formatNumber, formatReading, noReading } from '@/lib/format'
 import type { TimeWindow } from '@/types/events'
 
-/** What every form of current values draws from. */
-export interface ValueFormProps {
+/** What decides how a form of current values is laid out. */
+export interface LayoutProps {
   /** The ones this form draws: `readingsFor` has picked them. */
   readings: readonly SeriesReading[]
   /** The room below the header, in px. */
   size: ElementSize
   /** The whole panel, which the figure sizes are a share of. */
   panel: ElementSize
+}
+
+/** What every form of current values draws from. */
+export interface ValueFormProps extends LayoutProps {
   /** What the low, the peak and the average are of. */
   window: TimeWindow
   /** The readings outside their limits. */
@@ -133,28 +137,6 @@ export function reservedWidth(reading: SeriesReading, size: number, unitShare = 
         (unit && unitShare > 0 ? UNIT_GAP_PX + textWidth(unit, false, unitPx) : 0),
     ),
   )
-}
-
-/** The largest total a form keeps room for in full, the most digits first. */
-const FULL_TOTALS = [999_999_999_999, 99_999_999_999, 9_999_999_999, 999_999_999]
-
-/**
- * The readings, their token totals written in full where the form has the room:
- * 4.6M stands still for 100,000 tokens, 4,589,351 for none. `fits` is whether
- * the form, laid out as it is for 4.6M, holds all of these at their longest. So
- * a full total only takes empty room, and as much of it whatever it reads.
- */
-export function withFullTotals(
-  readings: readonly SeriesReading[],
-  fits: (longer: readonly SeriesReading[]) => boolean,
-): readonly SeriesReading[] {
-  for (const fullTo of FULL_TOTALS) {
-    const longer = readings.map((reading) =>
-      reading.unit === 'tokens' ? { ...reading, fullTo } : reading,
-    )
-    if (fits(longer)) return longer
-  }
-  return readings
 }
 
 /** From a number to its unit. */
