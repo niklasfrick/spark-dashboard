@@ -19,7 +19,8 @@
  * the operator can see. Reading is also **lossy for unknown keys** — anything
  * this build does not recognize is dropped on the next save. That is safe
  * precisely because a build that adds a field bumps the version, and a
- * newer-versioned document is never parsed here.
+ * newer-versioned document is never parsed here. A page's phone order is the one
+ * field that came without a bump, see `DASHBOARD_SCHEMA_VERSION`.
  */
 
 import { readBinding, type PanelBinding } from './bindings'
@@ -35,6 +36,7 @@ import { readGeometry, type PanelGeometry } from './grid'
 import { isRecord } from './json'
 import { readPageSource, type PageSource } from './pageSource'
 import { defaultPanelTitle } from './panels'
+import { readPhoneOrder } from './phoneOrder'
 import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
 
 /**
@@ -53,6 +55,11 @@ import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
  * - v3 added the optional per-panel `form` and `series` (`lib/dashboard/forms`).
  * - v4 added the optional `colors`, of the document and of a panel
  *   (`lib/dashboard/colors`).
+ *
+ * The optional per-page `phoneOrder` (`lib/dashboard/phoneOrder`) came later,
+ * still at v4 and on purpose: ADR-0009. An older build ignores it, and a save
+ * there loses the operator's order for phones and nothing else, while a bump
+ * would have that build put the preset in place of every page.
  */
 export const DASHBOARD_SCHEMA_VERSION = 4
 
@@ -81,6 +88,11 @@ export interface DashboardPage {
    * the host's own default — which is where every page starts.
    */
   source?: PageSource
+  /**
+   * The order of the panels in the stacked column, by id. Absent means the
+   * reading order of their geometry. No desktop shows it.
+   */
+  phoneOrder?: string[]
   panels: DashboardPanel[]
 }
 
@@ -162,6 +174,7 @@ export function serializeDashboardDocument(document: DashboardDocument): string 
                 ? { kind: 'engine', endpoint: page.source.endpoint }
                 : { kind: 'all' },
           }),
+      ...(page.phoneOrder === undefined ? {} : { phoneOrder: page.phoneOrder }),
       panels: page.panels.map(writePanel),
     })),
   })
@@ -199,14 +212,19 @@ export function panelTitle(panel: Pick<DashboardPanel, 'type' | 'title'>): strin
 }
 
 function readPage(raw: Record<string, unknown>): DashboardPage {
-  const panels = Array.isArray(raw.panels) ? raw.panels.filter(isRecord).map(readPanel) : []
+  const panels = withUniqueIds(
+    Array.isArray(raw.panels) ? raw.panels.filter(isRecord).map(readPanel) : [],
+    'panel',
+  )
   const source = readPageSource(raw.source)
+  const phoneOrder = readPhoneOrder(raw.phoneOrder, panels)
 
   return {
     id: readId(raw.id),
     name: readText(raw.name) ?? '',
     ...(source === undefined ? {} : { source }),
-    panels: withUniqueIds(panels, 'panel'),
+    ...(phoneOrder === undefined ? {} : { phoneOrder }),
+    panels,
   }
 }
 
