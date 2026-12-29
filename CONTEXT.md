@@ -49,7 +49,7 @@ engine type: throughput, batch size, active requests, request total,
 preemptions, queue time, KV cache, prefix cache, speculative decoding, each
 latency (TTFT, E2E, ITL, TPOT) as a mean and as percentiles, TTFT's tail —
 its p99, histogram buckets and SLO goodput — apart from its p50 and p95, request
-slots and expert placement. An engine
+slots, expert placement and expert activity. An engine
 **reports** a group or does not, and says which on the metrics contract. A panel
 none of whose groups is reported says so and keeps its grid slot; a series whose
 group is not reported keeps its place in the panel and reads "not reported".
@@ -71,6 +71,15 @@ copy takes. The cache and the copy are separate allocations, shown side by side
 and never summed — on a unified-memory host they come out of the same pool. A
 metric group declared only while the served model has routed experts.
 _Avoid_: expert offload, VRAM experts, expert memory (as one sum)
+
+**Expert activity**:
+How often a mixture-of-experts model looks its routed experts up now, as a map of
+cells in the engine's own order. A cell is one expert of a sample, or a run of
+neighbouring experts added up, and the map says which. A metric group of its own,
+declared while the engine sends such a map. It has no history, and the maps of two
+models are never combined. It says how much the experts are used, and **expert
+placement** says where they are.
+_Avoid_: expert heat, expert load, expert utilization (an expert has no full scale)
 
 **Metrics off**:
 A running engine whose engine type can report metrics but whose metrics endpoint
@@ -166,9 +175,9 @@ _Avoid_: card, widget, tile
 Which panel a panel is (`gpu-temperature`, `engine-latency`, `logs`, …). The ids
 are persisted verbatim in the configuration, so renaming one is a migration
 rather than a refactor. `frontend/src/lib/dashboard/panels.ts` is the list. Most types
-are numeric and are drawn from their **series**. Five are not (Engine, All
-engines, GPU events, Inference requests, Logs): each draws itself and offers no
-**form**.
+are numeric and are drawn from their **series**. Six are not (Engine, All
+engines, GPU events, Expert activity, Inference requests, Logs): each draws itself
+and offers no **form**.
 _Avoid_: panel kind, panel variant
 
 **Series**:

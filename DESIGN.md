@@ -377,6 +377,15 @@ The Engine panel says which model runs, and on what. The model comes first: its 
 - **Without a model** the headline says so: "No model loaded", or "Model name unavailable" where the engine refuses to tell.
 - **An engine that loads models on demand** and holds one is shown as any engine with one. With several, the headline has the first and how many more, under the engine's icon, and each row of the list has its picture, official name and id. Its facts stay in one place whether it holds none or several.
 
+### The expert map
+
+Expert activity shows how much a mixture-of-experts model uses its experts, as a honeycomb. It is the one chart that is there to be watched, and not to be read.
+
+- **Cells.** Hexagons with a point at the top, in the engine's order, 2 px apart, and closer where they are small. The number of columns is the one that makes them largest. All of them always show, so an idle engine is an even, quiet map.
+- **Color.** The one of the experts in the Experts panel. A resting cell is a faint tint of it, a warm one the color itself, and the hottest is the last step of a heatmap: darker by day, lighter by night. Never amber or red.
+- **Heat** is against the rest of the map: the usual rate, its 30th percentile, is cold, and the 97th is as hot as it gets. Lookups of the last seconds leave a tint, up to a quarter of the way.
+- **Words.** "Each cell 17 or 18 experts", or "Experts shown 640 of 10,240" for a sample, then the lookups a second and the total. They stand above the map, and beside it in a panel under 240 px high. *Smaller:* the last ones go first, then all of them. The text name of the map says it whole, with the busiest cell.
+
 ### Several series
 
 - **Which ones.** All of a panel's series, until the operator picks. Where some are parts of another, as memory in use is made of GPU, CPU and cache, only the stacked area and the table show them all. Every other form shows the sum alone, and ticking a part adds it. The settings tick what is drawn.
@@ -462,6 +471,8 @@ Motion only shows a change, and a chart never jumps.
 - **At once:** numbers, the color of a state, and the place of anything in a box of a new size. Values never count up, because the numbers between were never measured.
 - **Colors and controls:** ground and border colors change over 150 ms, a state plate and the ground of a cell over 200 ms. A cell's text takes its color at once, or it would fade through that ground. Menus and popovers open in 150 ms. A panel that moves in edit mode takes 200 ms, and so do the ones that make room for it. The one in the operator's hand follows without delay. All use ease-out.
 
+**One exception: the expert map.** It runs a script about 30 times a second on a 60 Hz screen, and its cells light up and fade. The operator asked for a panel that shows the experts at work, and which cells are in use changes many times between two samples. Its sparks are not decoration: they come at random as often as lookups were counted, up to 70 a second on the whole map. A cell heats up fast, two thirds of the way in 0.25 s, and cools down slowly, as far in 1.4 s. Now and then a hot cell sends out a faint ring for 0.9 s. With reduced motion there are no sparks and no rings, and the map changes once per sample. There is no halo around a cell. The script stops when all has cooled down, while the page is edited, in a hidden tab and without a connection. No other panel may take this as its example.
+
 Lines never animate in, and nothing moves on page load. While a page is edited its charts hold still. With `prefers-reduced-motion`, a chart moves on once a sample, marks are in their new place with it, and there are no transitions.
 
 ### Accessibility
@@ -469,7 +480,7 @@ Lines never animate in, and nothing moves on page load. While a page is edited i
 - Text has at least 4.5:1 against its real ground. Lines, fills with meaning and control borders have at least 3:1.
 - Three things are below 3:1 on purpose. Amber by day has a dark edge, a word and an icon. Low heatmap steps have a key and a table. A critical header on a panel of Frappé, 2.5:1, or Macchiato, 2.96:1, has its words and its icon in white.
 - Color is never the only sign of which series is which. Its name is at its line, on its part or beside its key.
-- Every chart has a text name with the metric, window and current value. Table is offered for every panel.
+- Every chart has a text name with the metric, window and current value. Table is offered for every numeric panel. The expert map has none, and its text name has the busiest cell.
 - Alarms are a live region. Announce a change of state, not each value. "No limit exceeded" is announced and not shown.
 - Nothing needs a drag on a phone: the arrows of a panel do the same. Its new place is announced, as "Latency is now 3 of 10."
 - A thin mark is never the hover target. The whole plot is.
@@ -488,4 +499,4 @@ Lines never animate in, and nothing moves on page load. While a page is edited i
 - **Don't** give a series with limits a warm color. Don't make the accent warm.
 - **Don't** use a legend box where a name fits on the line.
 - **Don't** put a panel inside a panel, or a colored stripe on a panel's edge.
-- **Don't** hide the value behind hover, and don't blink, pulse, glow or count up.
+- **Don't** hide the value behind hover, and don't blink, pulse, glow or count up. The expert map alone may spark, see "Motion".
