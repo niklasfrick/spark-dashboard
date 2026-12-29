@@ -284,6 +284,8 @@ The body forms fit their own box and round down to 4 px. **Figure:** up to 44 % 
 
 Nunito Sans sits a little high in its line box, so move a figure down by 2.5 % of its size to centre it. Several figures in one header are 72 % of the ladder step, or 16 px where each has a row of its own, 14 in the narrowest panel. Sentence case everywhere. A space before the unit: `92 %`, `75 °C`, `1,102 tok/s`. From a thousand up every number, in a figure, on a scale, in a note or in a table, has commas and no decimals. A number beside a value leaves the unit to it, unless the unit of the series can change: a peak of `4.20 s` beside `210 ms`. Such a series says its unit with every number, also when two of them are the same. A value with a full scale keeps the unit of that: `0.9 GB` of `128 GB`. A scale without one is compact from 10,000: `15K`.
 
+**A total of tokens is seen to count.** `4.6M` stands still for 100,000 tokens, so the total is written in full where the form has room left: `4,589,351`. That room is what everything else in the panel leaves, and it is measured at the most digits that fit, from twelve down to nine, whatever the total reads. So no figure shrinks and no column goes for it, and nothing moves as it grows. Without room for nine digits, or with more digits than there is room for, it is `4.6M`.
+
 ## Layout
 
 - The page is a 12 by 8 grid that fills the viewport. Gap 6 px. Page margin 8 px. Header 48 px.

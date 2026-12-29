@@ -392,6 +392,9 @@ function DrawnReadings({
     crowd,
   })
 
+  const panelBox = box.width > 0 && box.height > 0 ? box : UNMEASURED_PANEL
+  const body = bodyBox(panelBox, figures, figure, headed.length)
+
   // Only an engine's reading can be one to come.
   if (unread) {
     const totals = readings.filter(({ now }) => now.state === 'value' && now.value > 0)
@@ -399,14 +402,12 @@ function DrawnReadings({
       <div className="flex h-full flex-col">
         <div className="min-h-0 flex-1">{unreadNotice(described.subject as EngineSubject)}</div>
         {totals.length > 0 && density !== 'small' && (
-          <CountsLine readings={totals} outside={outside} />
+          <CountsLine readings={totals} width={body.width} outside={outside} />
         )}
       </div>
     )
   }
 
-  const panelBox = box.width > 0 && box.height > 0 ? box : UNMEASURED_PANEL
-  const body = bodyBox(panelBox, figures, figure, headed.length)
   const sentence =
     note && snapshot && panelBox.width >= NOTE_FROM.width && panelBox.height >= NOTE_FROM.height
       ? note(snapshot, drawn)
@@ -443,7 +444,7 @@ function DrawnReadings({
           )}
         </DrawnSource>
       </div>
-      {counts.length > 0 && <CountsLine readings={counts} outside={outside} />}
+      {counts.length > 0 && <CountsLine readings={counts} width={size.width} outside={outside} />}
       {sentence && (
         <p className="pt-2 text-xs text-ink-2" style={{ height: NOTE_PX }}>
           {sentence}

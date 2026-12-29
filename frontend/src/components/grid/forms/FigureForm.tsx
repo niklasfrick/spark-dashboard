@@ -17,12 +17,14 @@ import { Value } from './Value'
 import {
   FIGURE_MIN_PX,
   changesUnit,
+  figureFits,
   figureThatFits,
   hasKeys,
   inUnitOf,
   levelOf,
   longestDetail,
   longestText,
+  withFullTotals,
   type ValueFormProps,
 } from './figure'
 import { useWindowStats } from './windowStats'
@@ -48,10 +50,13 @@ export function FigureForm(props: ValueFormProps) {
     { width: size.width, height: Math.min(Math.max(FIGURE_MIN_PX, panel.height * 0.44), room - 6) },
     0.28,
   )
+  const [shown] = withFullTotals([reading], ([longer]) =>
+    figureFits(longer, figure, size.width, 0.28),
+  )
   return (
     <div className="flex h-full flex-col justify-center" style={{ gap }}>
       <Value
-        reading={reading}
+        reading={shown}
         size={figure}
         unitShare={0.28}
         level={levelOf(outside, reading)}
@@ -147,6 +152,9 @@ function Figures({ readings, size, outside }: ValueFormProps) {
         ),
     ),
   )
+  const shown = withFullTotals(readings, (longer) =>
+    longer.every((reading) => figureFits(reading, figure, width, 0.36)),
+  )
   // The marks go before a name is cut short.
   const key = SERIES_KEY_PX + SERIES_KEY_GAP_PX
   const keyed =
@@ -162,7 +170,7 @@ function Figures({ readings, size, outside }: ValueFormProps) {
         gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))`,
       }}
     >
-      {readings.map((reading) => (
+      {shown.map((reading) => (
         <div key={reading.id} className="flex min-w-0 flex-col justify-center gap-1" style={{ paddingRight: FIGURE_CELL_GAP_PX }}>
           {!reading.quiet && (
             <>

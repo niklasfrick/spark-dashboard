@@ -1,7 +1,7 @@
 import '@/index.css'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { page as browserPage } from 'vitest/browser'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import App from '@/App'
 import { DASHBOARD_SCHEMA_VERSION } from '@/lib/dashboard/schema'
 import { STANDARD_LAYOUT } from '@/lib/dashboard/startingLayouts'
@@ -43,23 +43,25 @@ interface Moment {
   tps: number | null
   live: number | null
   count: number
+  /** Every total of tokens. */
+  total: number
   pressure: number
 }
 
-const USUAL: Moment = { percent: 42, rate: 4.2 * KB, bytes: 40 * GB, ms: 210, tps: 149.9, live: 38.4, count: 7, pressure: 0 }
+const USUAL: Moment = { percent: 42, rate: 4.2 * KB, bytes: 40 * GB, ms: 210, tps: 149.9, live: 38.4, count: 7, total: 4_589_351, pressure: 0 }
 const SWEEP: Record<string, Moment> = {
-  'an idle host': { ...USUAL, percent: 0, rate: 0, ms: 0, tps: 0, live: 0, count: 0 },
+  'an idle host': { ...USUAL, percent: 0, rate: 0, ms: 0, tps: 0, live: 0, count: 0, total: 4_589_361 },
   'an engine without a live rate': { ...USUAL, live: null },
-  'next to nothing': { ...USUAL, percent: 0.4, rate: 12, bytes: 200 * KB, ms: 0.4, tps: 0.1, live: 9.9, count: 1 },
-  'one digit more': { ...USUAL, percent: 9.6, rate: 10 * KB, bytes: 10 * GB, ms: 1000, tps: 10, live: 10, count: 10 },
-  'the next unit': { ...USUAL, percent: 99.6, rate: 5.3 * MB, bytes: 900 * MB, ms: 59_990, tps: 12_345, live: 1000, count: 100 },
-  'everything at its longest': { ...USUAL, percent: 100, rate: 999.9 * MB, bytes: 121.7 * GB, ms: 5_994_000, tps: 999_999, live: 999_999, count: 9_999 },
+  'next to nothing': { ...USUAL, percent: 0.4, rate: 12, bytes: 200 * KB, ms: 0.4, tps: 0.1, live: 9.9, count: 1, total: 950 },
+  'one digit more': { ...USUAL, percent: 9.6, rate: 10 * KB, bytes: 10 * GB, ms: 1000, tps: 10, live: 10, count: 10, total: 9_999_994 },
+  'the next unit': { ...USUAL, percent: 99.6, rate: 5.3 * MB, bytes: 900 * MB, ms: 59_990, tps: 12_345, live: 1000, count: 100, total: 999_999_994 },
+  'everything at its longest': { ...USUAL, percent: 100, rate: 999.9 * MB, bytes: 121.7 * GB, ms: 5_994_000, tps: 999_999, live: 999_999, count: 9_999, total: 999_900_000_000 },
   'an engine under pressure': { ...USUAL, percent: 97, count: 120, pressure: 3 },
   'nothing to say at all': { ...USUAL, ms: NaN, tps: null, live: null, count: NaN },
 }
 
 function snapshotOf(at: number, moment: Moment): MetricsSnapshot {
-  const { percent, rate, bytes, ms, tps, live, count, pressure } = moment
+  const { percent, rate, bytes, ms, tps, live, count, total, pressure } = moment
   const base = snapshotAt(at, percent)
   // What the engine has no reading of.
   const or = (value: number) => (Number.isNaN(value) ? null : value)
@@ -71,8 +73,8 @@ function snapshotOf(at: number, moment: Moment): MetricsSnapshot {
     prompt_tokens_per_sec: live,
     avg_prompt_tokens_per_sec: tps,
     per_request_prompt_tps: tps,
-    total_prompt_tokens: 20_800_000,
-    total_generation_tokens: 4_200_000,
+    total_prompt_tokens: total,
+    total_generation_tokens: total,
     ttft_ms: or(ms),
     inter_token_latency_ms: or(ms / 10),
     tpot_ms: or(ms / 10),
@@ -90,9 +92,9 @@ function snapshotOf(at: number, moment: Moment): MetricsSnapshot {
     e2e_goodput_pct: share,
     kv_cache_percent: share,
     prefix_cache_hit_rate: share,
-    prefix_cache_queries_total: 20_800_000,
-    spec_decode_draft_tokens_total: 4_200_000,
-    spec_decode_accepted_tokens_total: 2_800_000,
+    prefix_cache_queries_total: total,
+    spec_decode_draft_tokens_total: total,
+    spec_decode_accepted_tokens_total: total,
     spec_decode_drafts_total: 1_400_000,
     spec_decode_acceptance_rate: share,
     spec_decode_acceptance_rate_live: live === null ? null : share,
@@ -243,6 +245,32 @@ describe('a page whose values change', () => {
       const after = boxes()
       expect(before.filter((box) => !after.includes(box)), what).toEqual([])
     }
+  })
+})
+
+describe('a total that counts', () => {
+  const page: Placed[] = [
+    ['engine-decode-throughput', 0, 0, 6, 3],
+    ['engine-decode-throughput', 6, 0, 2, 3],
+    ['engine-decode-throughput', 8, 0, 4, 3, 'table'],
+    // The figures and the two columns after a value take their room first.
+    ['engine-decode-throughput', 0, 3, 4, 3, 'figure'],
+    ['engine-decode-throughput', 4, 3, 1, 3, 'table'],
+  ]
+  const totals = () =>
+    screen.getAllByRole('region').map((panel) => within(panel).getByText(/^4[.,\d]+M?$/).textContent)
+
+  it.each([
+    [1280, 800, ['4,589,351', '4,589,351', '4,589,351', '4.6M', '4.6M'], ['4,589,391', '4,589,391', '4,589,391', '4.6M', '4.6M']],
+    [390, 844, ['4,589,351', '4,589,351', '4.6M', '4.6M', '4.6M'], ['4,589,391', '4,589,391', '4.6M', '4.6M', '4.6M']],
+  ])('moves where a panel has room, and nothing else does: %i x %i', async (width, height, now, next) => {
+    await show(placed(page), width, height, snapshotOf(1000, USUAL))
+    expect(totals()).toEqual(now)
+    const before = boxes()
+
+    receive(snapshotOf(2000, { ...USUAL, total: USUAL.total + 40 }))
+    expect(totals()).toEqual(next)
+    expect(boxes()).toEqual(before)
   })
 })
 

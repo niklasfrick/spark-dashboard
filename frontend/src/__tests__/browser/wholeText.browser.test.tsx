@@ -67,7 +67,7 @@ function snapshotOf(at: number, { temp, load, kv, rate, ms, swapped, waiting }: 
     avg_prompt_tokens_per_sec: or(999_999),
     per_request_prompt_tps: or(999_999),
     total_prompt_tokens: 999_900_000,
-    total_generation_tokens: 999_900_000,
+    total_generation_tokens: 999_900_000_000,
     ttft_ms: or(ms),
     inter_token_latency_ms: or(ms),
     tpot_ms: or(ms),
