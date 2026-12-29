@@ -146,9 +146,9 @@ page is whatever set of panels you choose to put on it.
   area, heatmap, cells or table. The panel's settings offer the types its data can
   fill, and *Auto* is the one recommended for it. See
   [Choosing how a panel is drawn](#choosing-how-a-panel-is-drawn)
-- **Per-panel settings** — choose which series it shows, their colors and its
-  time window (5, 10 or 15 min), retitle it, or pin it to a specific GPU or
-  engine instead of following the page
+- **Per-panel settings** — choose which series it shows, their colors, whether
+  its token totals are shortened and its time window (5, 10 or 15 min), retitle
+  it, or pin it to a specific GPU or engine instead of following the page
 - **Latency statistic** — average, p50, p95 or p99, chosen in a latency panel.
   One choice holds for every panel, and your browser keeps it
 - **Alarms in the header** — every panel of the page with a value above its limit
@@ -924,6 +924,12 @@ say so. The panel goes back to your choice when you enlarge it.
 
 **Series** picks which of the panel's values it shows, for example TTFT alone on
 the Latency panel.
+
+**Shorten token totals** writes the panel's totals as `4.6M`. While it is off, a
+total such as Generated is written in full, `4,598,242`, wherever the panel can hold
+it, so you see it count. A figure gets smaller for the full number. A panel that is
+too small for it shows `4.6M`, and its settings say so. Only panels with a token
+total offer this: the two throughput panels, Cache and Speculative decoding.
 
 **Limits** are built in and cannot be changed:
 
