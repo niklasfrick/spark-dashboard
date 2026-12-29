@@ -60,12 +60,14 @@ impl VllmAdapter {
 /// the group says the engine *can* report it, and the `spec_decode_*`
 /// counters — present only when a draft model is configured — say whether
 /// this one does, which the panel already tells apart ("not using
-/// speculative decoding"). It has no series for its request-slot capacity
-/// or for where a mixture-of-experts model's experts live.
+/// speculative decoding"). It has no series for its request-slot capacity,
+/// for where a mixture-of-experts model's experts live, or for how often each
+/// is used.
 pub(crate) fn vllm_groups() -> BTreeSet<MetricGroup> {
     let mut groups = MetricGroup::all();
     groups.remove(&MetricGroup::RequestSlots);
     groups.remove(&MetricGroup::ExpertPlacement);
+    groups.remove(&MetricGroup::ExpertActivity);
     groups
 }
 
@@ -388,6 +390,7 @@ impl EngineAdapter for VllmAdapter {
             experts_on_gpu: None,
             expert_gpu_cache_mib: None,
             expert_host_ram_mib: None,
+            expert_activity: None,
             warming_up,
         })
     }
@@ -412,6 +415,7 @@ mod tests {
         let mut expected = MetricGroup::all();
         expected.remove(&MetricGroup::RequestSlots);
         expected.remove(&MetricGroup::ExpertPlacement);
+        expected.remove(&MetricGroup::ExpertActivity);
         assert_eq!(adapter.metric_groups(), expected);
     }
 

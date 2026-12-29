@@ -168,11 +168,14 @@ pub enum MetricGroup {
     /// (`experts_on_gpu`), the MiB that cache takes (`expert_gpu_cache_mib`)
     /// and the MiB of their copy in host RAM (`expert_host_ram_mib`).
     ExpertPlacement,
+    /// How often a mixture-of-experts model looks its routed experts up now,
+    /// as a map of them (`expert_activity`).
+    ExpertActivity,
 }
 
 impl MetricGroup {
     /// Every metric group, in wire order — the declaration order above.
-    pub const ALL: [MetricGroup; 20] = [
+    pub const ALL: [MetricGroup; 21] = [
         MetricGroup::Throughput,
         MetricGroup::BatchSize,
         MetricGroup::ActiveRequests,
@@ -193,6 +196,7 @@ impl MetricGroup {
         MetricGroup::TpotPercentiles,
         MetricGroup::RequestSlots,
         MetricGroup::ExpertPlacement,
+        MetricGroup::ExpertActivity,
     ];
 
     /// The set of every group — what an engine reporting everything declares.
@@ -359,6 +363,30 @@ pub struct HistogramBucket {
     pub cumulative_count: f64,
 }
 
+/// What one cell of an [`ExpertActivity`] map stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum ExpertCells {
+    /// One expert each, picked at even steps through all of them. The map
+    /// leaves out the others.
+    Sampled,
+    /// A run of neighbouring experts each, added up. The map holds them all.
+    Summed,
+}
+
+/// How often a mixture-of-experts model looks up each part of its routed
+/// experts: a map of cells, in the engine's own order.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ExpertActivity {
+    /// The model's routed experts, one per (layer, expert) pair.
+    pub total: u64,
+    pub cells: ExpertCells,
+    /// Each cell's lookups a second, over about the last second.
+    pub routed: Vec<f32>,
+    /// Each cell's recent lookups: a count that fades within seconds. As many
+    /// as `routed` has.
+    pub recent: Vec<f32>,
+}
+
 /// One engine's metrics. A field is either live or retained.
 ///
 /// A **live** field is the engine's reading of this poll: a gauge (requests
@@ -483,6 +511,9 @@ pub struct EngineMetrics {
     /// from the GPU cache, also where GPU and host share one memory pool
     /// (GB10): the two are never summed.
     pub expert_host_ram_mib: Option<f64>,
+    // --- Expert activity (mixture-of-experts models) ---
+    /// Live: how often each part of the experts is looked up.
+    pub expert_activity: Option<ExpertActivity>,
     /// True while the engine is still in warmup: its first requests since it
     /// started are not counted, so the first slow inference does not pollute
     /// steady-state metrics. The rates between two polls are `None`
@@ -578,6 +609,7 @@ impl EngineMetrics {
             experts_on_gpu: self.experts_on_gpu.filter(|_| keep(ExpertPlacement)),
             expert_gpu_cache_mib: self.expert_gpu_cache_mib.filter(|_| keep(ExpertPlacement)),
             expert_host_ram_mib: self.expert_host_ram_mib.filter(|_| keep(ExpertPlacement)),
+            expert_activity: self.expert_activity.filter(|_| keep(ExpertActivity)),
             warming_up: self.warming_up,
         }
     }
@@ -3131,6 +3163,7 @@ mod tests {
             MetricGroup::TpotPercentiles => "TpotPercentiles",
             MetricGroup::RequestSlots => "RequestSlots",
             MetricGroup::ExpertPlacement => "ExpertPlacement",
+            MetricGroup::ExpertActivity => "ExpertActivity",
         }
     }
 
@@ -3142,7 +3175,7 @@ mod tests {
                 serde_json::json!(wire_name(group)),
             );
         }
-        // The twenty, in the wire order `METRIC_GROUPS` mirrors.
+        // All of them, in the wire order `METRIC_GROUPS` mirrors.
         assert_eq!(
             serde_json::to_value(MetricGroup::ALL).unwrap(),
             serde_json::json!([
@@ -3166,6 +3199,7 @@ mod tests {
                 "TpotPercentiles",
                 "RequestSlots",
                 "ExpertPlacement",
+                "ExpertActivity",
             ]),
         );
         assert_eq!(
@@ -3249,6 +3283,12 @@ mod tests {
                 "expert_gpu_cache_mib",
                 "expert_host_ram_mib",
             ],
+            MetricGroup::ExpertActivity => &[
+                "expert_activity.total",
+                "expert_activity.cells",
+                "expert_activity.routed",
+                "expert_activity.recent",
+            ],
         }
     }
 
@@ -3316,6 +3356,12 @@ mod tests {
             experts_on_gpu: Some(8_192),
             expert_gpu_cache_mib: Some(17_282.0),
             expert_host_ram_mib: Some(17_969.0),
+            expert_activity: Some(ExpertActivity {
+                total: 10_240,
+                cells: ExpertCells::Sampled,
+                routed: vec![1.9, 0.0],
+                recent: vec![10.3, 0.2],
+            }),
             warming_up: true,
         }
     }
@@ -3325,8 +3371,8 @@ mod tests {
     }
 
     /// The metric fields of `metrics` as they travel on the wire, each with
-    /// its value: a percentiles object as its quantiles
-    /// (`ttft_percentiles.p99_ms`), the grain a group owns them at, and
+    /// its value: an object as its own fields (`ttft_percentiles.p99_ms`), the
+    /// grain a group owns them at, and
     /// without `warming_up`, which is engine state rather than a metric.
     fn wire_fields(metrics: &EngineMetrics) -> Vec<(String, serde_json::Value)> {
         let mut fields = Vec::new();

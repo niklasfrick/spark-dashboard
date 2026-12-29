@@ -117,14 +117,15 @@ fn parse_dgpp(body: &str) -> Option<ParsedMetrics> {
 
 /// What DGPP reports: every serving group except `BatchSize` (no
 /// per-iteration token histogram across prefill+decode steps), `Preemptions`
-/// (no preemption/swap counter), and `ExpertPlacement` (weights stay
-/// resident). `PrefixCache` is declared when the prefix cache is enabled
-/// (`dgpp_prefix_cache_slots > 0`).
+/// (no preemption/swap counter), `ExpertPlacement` (weights stay resident)
+/// and `ExpertActivity` (no per-expert counters). `PrefixCache` is declared
+/// when the prefix cache is enabled (`dgpp_prefix_cache_slots > 0`).
 pub(crate) fn dgpp_groups(prefix_cache: bool) -> BTreeSet<MetricGroup> {
     let mut groups = MetricGroup::all();
     groups.remove(&MetricGroup::BatchSize);
     groups.remove(&MetricGroup::Preemptions);
     groups.remove(&MetricGroup::ExpertPlacement);
+    groups.remove(&MetricGroup::ExpertActivity);
     if !prefix_cache {
         groups.remove(&MetricGroup::PrefixCache);
     }
@@ -585,6 +586,7 @@ mod tests {
         assert!(!with_prefix.contains(&MetricGroup::BatchSize));
         assert!(!with_prefix.contains(&MetricGroup::Preemptions));
         assert!(!with_prefix.contains(&MetricGroup::ExpertPlacement));
+        assert!(!with_prefix.contains(&MetricGroup::ExpertActivity));
 
         let without_prefix = dgpp_groups(false);
         assert!(!without_prefix.contains(&MetricGroup::PrefixCache));

@@ -323,6 +323,7 @@ pub(crate) fn vllm_metrics(elapsed_ms: u64) -> EngineMetrics {
         experts_on_gpu: None,
         expert_gpu_cache_mib: None,
         expert_host_ram_mib: None,
+        expert_activity: None,
         warming_up: false,
     }
 }
@@ -389,15 +390,16 @@ mod tests {
     }
 
     /// What a vLLM leaves null: `num_requests_swapped`, which V1 never
-    /// emits, and the groups it does not report — its request slots and
-    /// where a mixture of experts' experts live.
-    const NOT_VLLM: [&str; 6] = [
+    /// emits, and the groups it does not report: its request slots, where a
+    /// mixture of experts' experts live and how busy they are.
+    const NOT_VLLM: [&str; 7] = [
         "swapped_requests",
         "request_slots",
         "experts_total",
         "experts_on_gpu",
         "expert_gpu_cache_mib",
         "expert_host_ram_mib",
+        "expert_activity",
     ];
 
     fn ordered(p: &Option<LatencyPercentiles>) -> bool {

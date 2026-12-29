@@ -38,8 +38,8 @@ use super::prometheus::{parse_prometheus_text, ParsedMetrics};
 use super::retention::RetentionScope;
 use super::warmup::{Warmup, WarmupTracker};
 use super::{
-    EngineAdapter, EngineMetrics, EngineStatus, EngineType, MetricGroup, MetricsError, ModelInfo,
-    ModelResolution, E2E_SLO_MS, TPOT_SLO_MS, TTFT_SLO_MS,
+    EngineAdapter, EngineMetrics, EngineStatus, EngineType, ExpertActivity, ExpertCells,
+    MetricGroup, MetricsError, ModelInfo, ModelResolution, E2E_SLO_MS, TPOT_SLO_MS, TTFT_SLO_MS,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -178,14 +178,16 @@ fn mixture_of_experts(parsed: &ParsedMetrics) -> Option<bool> {
 /// What the stats document says that the scrape does not: how many request
 /// slots the engine has (`live.slots.total`); the MiB its GPU expert cache
 /// takes (`engine.expert_cache_mib`), which the scrape has only for a GPU
-/// that reports its memory use, and a GB10 does not; and the MiB the
+/// that reports its memory use, and a GB10 does not; the MiB the
 /// experts' host-RAM copy takes (`engine.ram_experts_mib`), which the
-/// scrape's `basalt_ram_part_bytes` reads as 0 when the engine never said.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// scrape's `basalt_ram_part_bytes` reads as 0 when the engine never said;
+/// and how busy the experts are (`experts_map`).
+#[derive(Clone, Debug, Default, PartialEq)]
 struct StatsFacts {
     request_slots: Option<u64>,
     expert_gpu_cache_mib: Option<f64>,
     expert_host_ram_mib: Option<f64>,
+    expert_activity: Option<ExpertActivity>,
 }
 
 fn stats_facts(stats: &Value) -> StatsFacts {
@@ -203,7 +205,47 @@ fn stats_facts(stats: &Value) -> StatsFacts {
             .map(|n| n as u64),
         expert_gpu_cache_mib: number("/engine/expert_cache_mib"),
         expert_host_ram_mib: number("/engine/ram_experts_mib"),
+        expert_activity: expert_activity(stats),
     }
+}
+
+/// The stats document's `experts_map` as expert activity. It comes in two
+/// formats. v0.7.2 has no `kind`, and each of its up to 640 cells is one
+/// sampled expert (`expert_map_pairs`). From v0.7.3 on `kind` is `experts`,
+/// and each of up to 576 cells is the sum of a run of experts
+/// (`expert_map_build`), or `weights` for a dense model, whose map says where
+/// its bytes lie and counts nothing.
+///
+/// `None` for a dense model, before the engine's first report (`null`), and
+/// for a map that is not of either format. Where each expert lives (`tier`) is
+/// expert placement and is not read here.
+fn expert_activity(stats: &Value) -> Option<ExpertActivity> {
+    let map = stats.get("experts_map")?;
+    let cells = match map.get("kind") {
+        None => ExpertCells::Sampled,
+        Some(kind) if kind == "experts" => ExpertCells::Summed,
+        Some(_) => return None,
+    };
+    // To a tenth: twice a second this many digits go to every client.
+    let counts = |key: &str| -> Option<Vec<f32>> {
+        map.get(key)?
+            .as_array()?
+            .iter()
+            .map(|count| {
+                let tenths = (count.as_f64()? * 10.0).round() as f32 / 10.0;
+                (tenths.is_finite() && tenths >= 0.0).then_some(tenths)
+            })
+            .collect()
+    };
+    let total = map.get("total")?.as_u64()?;
+    let (routed, recent) = (counts("routed")?, counts("recent")?);
+    let whole = !routed.is_empty() && routed.len() == recent.len() && routed.len() as u64 <= total;
+    whole.then_some(ExpertActivity {
+        total,
+        cells,
+        routed,
+        recent,
+    })
 }
 
 /// The path of the Prometheus text of `model`, the one the server shows;
@@ -447,18 +489,20 @@ fn engine_metrics(
         experts_on_gpu: gauge(GPU_EXPERT_SLOTS),
         expert_gpu_cache_mib: facts.expert_gpu_cache_mib,
         expert_host_ram_mib: facts.expert_host_ram_mib,
+        expert_activity: facts.expert_activity,
         warming_up,
         ..EngineMetrics::default()
     }
 }
 
 /// What a poll fills; expert placement only for a mixture of experts, the
-/// models with routed experts. Not reported: batch size (Basalt counts no
+/// models with routed experts, and expert activity only while the engine sends
+/// a map of them. Not reported: batch size (Basalt counts no
 /// tokens per engine step), preemptions and swapped requests (the stats
 /// document has them only once a request has run, and only for some
 /// models), queue time (its TTFT includes the queue, which it does not time
 /// apart), KV cache use, and inter-token latency.
-fn basalt_groups(mixture_of_experts: bool) -> BTreeSet<MetricGroup> {
+fn basalt_groups(mixture_of_experts: bool, expert_activity: bool) -> BTreeSet<MetricGroup> {
     let mut groups = BTreeSet::from([
         MetricGroup::Throughput,
         MetricGroup::ActiveRequests,
@@ -476,6 +520,9 @@ fn basalt_groups(mixture_of_experts: bool) -> BTreeSet<MetricGroup> {
     ]);
     if mixture_of_experts {
         groups.insert(MetricGroup::ExpertPlacement);
+    }
+    if expert_activity {
+        groups.insert(MetricGroup::ExpertActivity);
     }
     groups
 }
@@ -514,6 +561,8 @@ pub struct BasaltAdapter {
     /// serving model said (`mixture_of_experts`); not assumed until one has,
     /// so a dense model never shows experts it does not have as missing.
     mixture_of_experts: AtomicBool,
+    /// Whether the last stats document held a map of the experts' activity.
+    expert_activity: AtomicBool,
 }
 
 impl BasaltAdapter {
@@ -530,6 +579,7 @@ impl BasaltAdapter {
             warmup: warmup(warmup_skip_from_env()),
             metrics_refused: AtomicBool::new(false),
             mixture_of_experts: AtomicBool::new(false),
+            expert_activity: AtomicBool::new(false),
         }
     }
 
@@ -578,7 +628,10 @@ impl EngineAdapter for BasaltAdapter {
     }
 
     fn metric_groups(&self) -> BTreeSet<MetricGroup> {
-        basalt_groups(self.mixture_of_experts.load(Ordering::Relaxed))
+        basalt_groups(
+            self.mixture_of_experts.load(Ordering::Relaxed),
+            self.expert_activity.load(Ordering::Relaxed),
+        )
     }
 
     fn metrics_error(&self) -> Option<MetricsError> {
@@ -661,6 +714,9 @@ impl EngineAdapter for BasaltAdapter {
         if let Some(moe) = mixture_of_experts(&raw) {
             self.mixture_of_experts.store(moe, Ordering::Relaxed);
         }
+        let facts = stats_facts(&stats);
+        self.expert_activity
+            .store(facts.expert_activity.is_some(), Ordering::Relaxed);
 
         let folded = retained.observe(&raw, &self.warmup);
         if folded.just_transitioned {
@@ -691,7 +747,7 @@ impl EngineAdapter for BasaltAdapter {
 
         Some(engine_metrics(
             &folded.adjusted,
-            stats_facts(&stats),
+            facts,
             RateInputs {
                 tokens_per_sec,
                 avg_tokens_per_sec,
@@ -725,6 +781,11 @@ mod tests {
     const STATS_IDLE: &str = include_str!("fixtures/basalt_metrics_idle.json");
     const STATS_GENERATING: &str = include_str!("fixtures/basalt_metrics_generating.json");
     const SLOTS_GENERATING: &str = include_str!("fixtures/basalt_slots_generating.json");
+    /// An `experts_map` of v0.7.3 and later. Constructed, not captured: 576
+    /// cells summed over 10,240 experts as `include/basalt/core/expert_map.hpp`
+    /// sums them, for a made-up spread of lookups at 60 tok/s, and put into JSON
+    /// by v0.12.0's own `serve/engine/console.py`.
+    const EXPERTS_MAP_576: &str = include_str!("fixtures/basalt_experts_map_576.json");
     /// The scrape path of the captured server's model.
     const SCRAPE: &str = "/metrics?format=prometheus&model=qwen4-35b-a3b";
 
@@ -847,7 +908,8 @@ mod tests {
 
     #[test]
     fn basalt_declares_the_groups_its_scrape_fills() {
-        // Expert placement only once a scrape says the model has experts.
+        // Expert placement and activity only once a poll says the model has
+        // experts.
         assert_eq!(
             adapter("http://127.0.0.1:1", None).metric_groups(),
             BTreeSet::from([
@@ -881,7 +943,7 @@ mod tests {
             Warmup::Over,
         );
         assert_eq!(
-            serde_json::to_value(m.clone().reported_only(&basalt_groups(true))).unwrap(),
+            serde_json::to_value(m.clone().reported_only(&basalt_groups(true, true))).unwrap(),
             serde_json::to_value(&m).unwrap(),
         );
     }
@@ -919,12 +981,127 @@ mod tests {
                 request_slots: Some(4),
                 expert_gpu_cache_mib: Some(512.0),
                 expert_host_ram_mib: Some(0.0),
+                expert_activity: None,
             }
         );
         assert_eq!(
             facts(r#"{"engine":{"expert_cache_mib":null},"live":{}}"#),
             StatsFacts::default()
         );
+    }
+
+    /// The stats document of the captured server with another expert map.
+    fn stats_with_map(map: Value) -> Value {
+        let mut stats: Value = serde_json::from_str(STATS_IDLE).unwrap();
+        stats["experts_map"] = map;
+        stats
+    }
+
+    /// What v0.7.3 and later send for a dense model: the bytes of its weights
+    /// as the total, and no lookups. Constructed from `weight_map_build`.
+    fn weights_map() -> Value {
+        serde_json::json!({
+            "kind": "weights", "total": 17_179_869_184_u64, "window_s": 1,
+            "tier": vec![0; 576], "routed": vec![0; 576], "recent": vec![0.0; 576],
+        })
+    }
+
+    /// The captured v0.7.2 maps: 640 of the 10,240 experts, one to a cell.
+    #[test]
+    fn a_map_without_a_kind_is_a_sample_of_the_experts() {
+        let activity = |stats: &str| {
+            expert_activity(&serde_json::from_str(stats).unwrap()).expect("expert activity")
+        };
+        let busy = activity(STATS_GENERATING);
+        assert_eq!((busy.total, busy.cells), (10_240, ExpertCells::Sampled));
+        assert_eq!((busy.routed.len(), busy.recent.len()), (640, 640));
+        // 1.93 lookups a second and 10.27 lately, 1.04 lately: to a tenth.
+        assert_eq!(busy.routed[..2], [1.9, 0.0]);
+        assert_eq!(busy.recent[..2], [10.3, 1.0]);
+
+        let idle = activity(STATS_IDLE);
+        assert_eq!(idle.total, 10_240);
+        assert!(idle.routed.iter().chain(&idle.recent).all(|n| *n == 0.0));
+    }
+
+    #[test]
+    fn a_map_of_kind_experts_adds_the_experts_up() {
+        let map: Value = serde_json::from_str(EXPERTS_MAP_576).unwrap();
+        let activity = expert_activity(&stats_with_map(map)).expect("expert activity");
+        assert_eq!(
+            (activity.total, activity.cells),
+            (10_240, ExpertCells::Summed)
+        );
+        assert_eq!((activity.routed.len(), activity.recent.len()), (576, 576));
+        // 60 tok/s through 40 layers that ask 8 experts each.
+        assert_eq!(activity.routed.iter().sum::<f32>(), 19_200.0);
+    }
+
+    /// A model of fewer experts than a map has cells: as many cells as experts.
+    #[test]
+    fn a_map_has_as_many_cells_as_the_engine_sends() {
+        let map = serde_json::json!({
+            "kind": "experts", "total": 3, "tier": [0, 0, 0],
+            "routed": [4, 0, 2.25], "recent": [9.04, 0, 1],
+        });
+        assert_eq!(
+            expert_activity(&stats_with_map(map)),
+            Some(ExpertActivity {
+                total: 3,
+                cells: ExpertCells::Summed,
+                routed: vec![4.0, 0.0, 2.3],
+                recent: vec![9.0, 0.0, 1.0],
+            })
+        );
+    }
+
+    #[test]
+    fn a_map_that_counts_no_lookups_or_cannot_be_read_is_no_expert_activity() {
+        let good = serde_json::json!({
+            "kind": "experts", "total": 4, "tier": [0, 0], "routed": [1, 2], "recent": [3, 4],
+        });
+        assert!(expert_activity(&stats_with_map(good.clone())).is_some());
+        let with = |key: &str, value: Value| {
+            let mut map = good.clone();
+            map[key] = value;
+            map
+        };
+        for (name, map) in [
+            ("a dense model's weights", weights_map()),
+            ("before the engine's first report", Value::Null),
+            ("a kind of a later Basalt", with("kind", "heads".into())),
+            (
+                "fewer recent than routed",
+                with("recent", [3].as_slice().into()),
+            ),
+            ("no routed", with("routed", Value::Null)),
+            (
+                "words for a rate",
+                with("routed", serde_json::json!([1, "2"])),
+            ),
+            ("a null rate", with("recent", serde_json::json!([1, null]))),
+            (
+                "a negative rate",
+                with("routed", serde_json::json!([1, -2])),
+            ),
+            (
+                "a rate past any number",
+                with("routed", serde_json::json!([1, 1e300])),
+            ),
+            ("more cells than experts", with("total", 1.into())),
+            ("a total that is no count", with("total", "4".into())),
+            ("no total", with("total", Value::Null)),
+            ("no cells", {
+                let mut map = with("routed", serde_json::json!([]));
+                map["recent"] = serde_json::json!([]);
+                map
+            }),
+            ("not a map", serde_json::json!([1, 2])),
+        ] {
+            assert_eq!(expert_activity(&stats_with_map(map)), None, "{name}");
+        }
+        let without: Value = serde_json::json!({ "engine": {} });
+        assert_eq!(expert_activity(&without), None, "a Basalt without a map");
     }
 
     /// The captured scrape without its expert count: a dense model's.
@@ -997,6 +1174,37 @@ mod tests {
         // A dense model, serving.
         adapter.get_metrics(&retained).await.expect("metrics");
         assert!(!declared());
+        assert_eq!(poll.load(Ordering::SeqCst), 3);
+    }
+
+    /// Expert activity is declared by each poll for itself: with a map of
+    /// experts, and not while the engine has sent none or serves a dense model.
+    #[tokio::test]
+    async fn only_a_poll_with_a_map_of_experts_declares_expert_activity() {
+        let experts = serde_json::from_str(EXPERTS_MAP_576).unwrap();
+        let polls =
+            [Value::Null, experts, weights_map()].map(|map| stats_with_map(map).to_string());
+        let poll = Arc::new(AtomicUsize::new(0));
+        let step = poll.clone();
+        let server = TestServer::start(move |r| match r.path.as_str() {
+            "/metrics" => (200, polls[step.fetch_add(1, Ordering::SeqCst)].clone()),
+            SCRAPE => (200, IDLE.to_string()),
+            _ => (404, String::new()),
+        })
+        .await;
+        let adapter = adapter(&server.url, None);
+        let retained = RetentionScope::detached();
+        for (name, declared) in [("null", false), ("experts", true), ("weights", false)] {
+            let m = adapter.get_metrics(&retained).await.expect("metrics");
+            assert_eq!(m.expert_activity.is_some(), declared, "{name}");
+            assert_eq!(
+                adapter
+                    .metric_groups()
+                    .contains(&MetricGroup::ExpertActivity),
+                declared,
+                "{name}"
+            );
+        }
         assert_eq!(poll.load(Ordering::SeqCst), 3);
     }
 
