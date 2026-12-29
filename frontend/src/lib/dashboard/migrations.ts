@@ -70,13 +70,22 @@ const addColors: DashboardMigration = {
 }
 
 /**
+ * v4 → v5: the per-panel `shortenTotals` arrived. Additive: without it, totals
+ * are in full where the panel can hold them.
+ */
+const addShortenTotals: DashboardMigration = {
+  from: 4,
+  migrate: (document) => ({ ...document }),
+}
+
+/**
  * The real path, targeting the current version.
  *
  * Adding a migration means appending it here, bumping
  * `DASHBOARD_SCHEMA_VERSION`, and adding a fixture to `migrations.test.ts`.
  */
 export const DASHBOARD_MIGRATION_PATH: MigrationPath = {
-  migrations: [addPageSource, addPanelForm, addColors],
+  migrations: [addPageSource, addPanelForm, addColors, addShortenTotals],
   target: DASHBOARD_SCHEMA_VERSION,
 }
 

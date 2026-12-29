@@ -11,6 +11,7 @@ import {
   readForm,
   readSeriesSelection,
   selectableSeries,
+  showsTokenTotal,
   type PanelForm,
 } from './forms'
 import { DASHBOARD_SCHEMA_VERSION } from './schema'
@@ -83,7 +84,7 @@ describe('offeredForms', () => {
 describe('the form names', () => {
   it('are pinned, because saved documents hold them', () => {
     // Changing these is a new version with a migration, not an edit here.
-    expect(DASHBOARD_SCHEMA_VERSION).toBe(4)
+    expect(DASHBOARD_SCHEMA_VERSION).toBe(5)
     expect(PANEL_FORMS).toEqual([
       'figure',
       'gauge',
@@ -243,6 +244,28 @@ describe('formDraws', () => {
   it('draws no series the type does not have', () => {
     expect(formDraws(undefined, 'engine-cache', 'latte')).toBe(false)
     expect(formDraws('line', 'gpu-voltage', 'volts')).toBe(false)
+  })
+})
+
+describe('showsTokenTotal', () => {
+  it('is true of every type with a total of tokens, in any form', () => {
+    const types = PANEL_TYPE_IDS.filter((type) => showsTokenTotal({ type }))
+    expect(types).toEqual([
+      'engine-prefill-throughput',
+      'engine-decode-throughput',
+      'engine-cache',
+      'engine-spec-decode',
+    ])
+    for (const type of types) {
+      for (const form of offeredForms(type)) expect(showsTokenTotal({ type, form })).toBe(true)
+    }
+  })
+
+  it('goes by the series shown', () => {
+    const shows = (...series: string[]) => showsTokenTotal({ type: 'engine-spec-decode', series })
+    expect(shows('drafted')).toBe(true)
+    expect(shows('live', 'accepted')).toBe(true)
+    expect(shows('live')).toBe(false)
   })
 })
 

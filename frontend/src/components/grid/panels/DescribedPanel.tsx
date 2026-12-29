@@ -42,7 +42,7 @@ import type { EngineSnapshot, MetricsSnapshot } from '@/types/metrics'
 import { CellsForm } from '../forms/CellsForm'
 import { CountsLine } from '../forms/CountsLine'
 import { FigureForm } from '../forms/FigureForm'
-import { countsInFull, valuesInFull } from '../forms/fullTotals'
+import { countsInFull, lacksFullTotal, valuesInFull } from '../forms/fullTotals'
 import { GaugeForm } from '../forms/GaugeForm'
 import { LevelForm } from '../forms/LevelForm'
 import { TableForm } from '../forms/TableForm'
@@ -375,6 +375,23 @@ function DrawnReadings({
     read !== target &&
     !readings.some(({ history }) => history && store.seriesVersion(history) > 0)
 
+  const panelBox = box.width > 0 && box.height > 0 ? box : UNMEASURED_PANEL
+  const body = bodyBox(panelBox, figures, figure, headed.length)
+  const sentence =
+    note && snapshot && panelBox.width >= NOTE_FROM.width && panelBox.height >= NOTE_FROM.height
+      ? note(snapshot, drawn)
+      : null
+  const size = {
+    width: body.width,
+    height: body.height - (counts.length > 0 ? COUNTS_PX : 0) - (sentence ? NOTE_PX : 0),
+  }
+  const inFull = !panel.shortenTotals
+  const values = inFull ? valuesInFull(form, { readings: drawn, size, panel: panelBox }) : drawn
+  const under = unread
+    ? readings.filter(({ now }) => density !== 'small' && now.state === 'value' && now.value > 0)
+    : counts
+  const totals = inFull ? countsInFull(under, size.width) : under
+
   usePanelHeader({
     ...source,
     ...(form === 'heatmap' || form === 'cells'
@@ -391,32 +408,19 @@ function DrawnReadings({
     insteadOf,
     lacks,
     crowd,
+    totalsLackRoom: inFull && !unread && lacksFullTotal(readings, [...values, ...totals]),
   })
-
-  const panelBox = box.width > 0 && box.height > 0 ? box : UNMEASURED_PANEL
-  const body = bodyBox(panelBox, figures, figure, headed.length)
 
   // Only an engine's reading can be one to come.
   if (unread) {
-    const totals = readings.filter(({ now }) => now.state === 'value' && now.value > 0)
     return (
       <div className="flex h-full flex-col">
         <div className="min-h-0 flex-1">{unreadNotice(described.subject as EngineSubject)}</div>
-        {totals.length > 0 && density !== 'small' && (
-          <CountsLine readings={countsInFull(totals, body.width)} outside={outside} />
-        )}
+        {totals.length > 0 && <CountsLine readings={totals} outside={outside} />}
       </div>
     )
   }
 
-  const sentence =
-    note && snapshot && panelBox.width >= NOTE_FROM.width && panelBox.height >= NOTE_FROM.height
-      ? note(snapshot, drawn)
-      : null
-  const size = {
-    width: body.width,
-    height: body.height - (counts.length > 0 ? COUNTS_PX : 0) - (sentence ? NOTE_PX : 0),
-  }
   const Form = isTrendForm(form) ? null : VALUE_FORMS[form]
   return (
     <div className="flex h-full flex-col">
@@ -424,7 +428,7 @@ function DrawnReadings({
         <DrawnSource value={target}>
           {Form ? (
             <Form
-              readings={valuesInFull(form, { readings: drawn, size, panel: panelBox })}
+              readings={values}
               size={size}
               panel={panelBox}
               window={panel.window}
@@ -445,9 +449,7 @@ function DrawnReadings({
           )}
         </DrawnSource>
       </div>
-      {counts.length > 0 && (
-        <CountsLine readings={countsInFull(counts, size.width)} outside={outside} />
-      )}
+      {totals.length > 0 && <CountsLine readings={totals} outside={outside} />}
       {sentence && (
         <p className="pt-2 text-xs text-ink-2" style={{ height: NOTE_PX }}>
           {sentence}

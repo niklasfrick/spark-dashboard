@@ -41,6 +41,22 @@ interface Placed {
   form?: string
 }
 
+const ENGINE = {
+  engine_type: 'Vllm',
+  endpoint: 'http://localhost:8000',
+  status: { type: 'Running' },
+  model: { name: 'qwen4-35b-a3b' },
+  metrics: {
+    tokens_per_sec: 38.4,
+    avg_tokens_per_sec: 149.9,
+    per_request_tps: 136.3,
+    total_generation_tokens: 4_598_242,
+  },
+  retained_since: null,
+  recent_requests: [],
+  deployment_mode: 'Native',
+}
+
 async function openPage(panels: Placed[], viewport = LAPTOP): Promise<void> {
   await browserPage.viewport(viewport.width, viewport.height)
   serveConfiguration({
@@ -54,7 +70,8 @@ async function openPage(panels: Placed[], viewport = LAPTOP): Promise<void> {
   for (const [i, util] of [40, 44, 41, 42].entries()) {
     const snapshot = snapshotAt(1000 + i * 500, util)
     const gpu = { ...snapshot.gpu, power_watts: 100 + util, power_limit_watts: 300 }
-    act(() => MockWebSocket.instances.at(-1)!.receive(JSON.stringify({ ...snapshot, gpu })))
+    const frame = { ...snapshot, gpu, engines: [ENGINE] }
+    act(() => MockWebSocket.instances.at(-1)!.receive(JSON.stringify(frame)))
   }
 }
 
@@ -113,6 +130,29 @@ describe('a chart type its box has no room for', () => {
     await waitFor(() => expect(panel('GPU utilization')).not.toHaveTextContent('100'))
     expect(within(panel('GPU utilization')).getByRole('img').querySelector('path')).not.toBeNull()
   })
+})
+
+describe('a token total its box has no room for in full', () => {
+  it.each(['figure', 'table', 'line'])(
+    'is short in a %s, the settings say so, and it is in full when the box grows',
+    async (form) => {
+      const geometry = { x: 0, y: 0, w: 1, h: 3 }
+      await openPage([{ id: 'decode', type: 'engine-decode-throughput', geometry, form }])
+      const settings = await configure('Decode throughput')
+      const totals = within(settings).getByRole('checkbox', { name: 'Shorten token totals' })
+      await waitFor(() =>
+        expect(settings).toHaveTextContent('Too small for the full number. Enlarge the panel.'),
+      )
+      expect(panel('Decode throughput')).toHaveTextContent('4.6M')
+      expect(totals).not.toBeChecked()
+
+      await browserPage.viewport(3840, 1600)
+      await waitFor(() => expect(settings).toHaveTextContent('4.6M instead of 4,598,242.'))
+      expect(panel('Decode throughput')).toHaveTextContent('4,598,242')
+      await userEvent.click(totals)
+      expect(panel('Decode throughput')).toHaveTextContent('4.6M')
+    },
+  )
 })
 
 describe('the settings of a panel', () => {

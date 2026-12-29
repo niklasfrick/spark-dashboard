@@ -89,3 +89,9 @@ export function countsInFull(readings: Readings, width: number): Readings {
       width,
   )
 }
+
+/** Whether one of the panel's totals is short in what it draws, or not there. */
+export const lacksFullTotal = (readings: Readings, drawn: Readings) =>
+  readings.some(
+    (reading) => isTotal(reading) && !drawn.some(({ id, fullTo }) => id === reading.id && fullTo),
+  )

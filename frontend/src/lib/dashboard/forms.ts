@@ -156,6 +156,15 @@ export function formDraws(
   return fills(form ?? description.auto, description, series) || !hasHistory(series)
 }
 
+/** Whether the panel shows a total of tokens, which can be written short. Every
+ *  form writes the totals it is given, if only under what it draws. */
+export function showsTokenTotal(panel: Parameters<typeof shownSeries>[0]): boolean {
+  const shown = shownSeries(panel)
+  return (panelDescription(panel.type)?.series ?? []).some(
+    ({ id, unit }) => unit === 'tokens' && shown.includes(id),
+  )
+}
+
 /** Whether the time window reaches what this panel draws: the question the
  *  settings ask before offering the operator a window to choose. */
 export function panelUsesWindow(panel: { type: string; form?: PanelForm }): boolean {

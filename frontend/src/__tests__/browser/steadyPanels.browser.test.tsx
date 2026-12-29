@@ -273,6 +273,19 @@ describe('a total that counts', () => {
     expect(totals()).toEqual(now.map((total) => total.replace('351', '391')))
     expect(boxes()).toEqual(before)
   })
+
+  it.each([
+    [1280, 800],
+    [390, 844],
+  ])('is short in every panel whose operator had it shortened: %i x %i', async (width, height) => {
+    const short = placed(page).map((panel) => ({ ...panel, shortenTotals: true }))
+    await show(short, width, height, snapshotOf(1000, USUAL))
+    expect(new Set(totals())).toEqual(new Set(['4.6M']))
+    const before = boxes()
+
+    receive(snapshotOf(2000, { ...USUAL, total: 999_999_999 }))
+    expect(boxes()).toEqual(before)
+  })
 })
 
 describe('a panel that lists things', () => {
