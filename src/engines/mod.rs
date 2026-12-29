@@ -512,7 +512,9 @@ pub struct EngineMetrics {
     /// (GB10): the two are never summed.
     pub expert_host_ram_mib: Option<f64>,
     // --- Expert activity (mixture-of-experts models) ---
-    /// Live: how often each part of the experts is looked up.
+    /// Live: how often each part of the experts is looked up. By far the
+    /// largest field here, and of use only now: the feed's history keeps it for
+    /// its newest snapshot alone (`feed`).
     pub expert_activity: Option<ExpertActivity>,
     /// True while the engine is still in warmup: its first requests since it
     /// started are not counted, so the first slow inference does not pollute
