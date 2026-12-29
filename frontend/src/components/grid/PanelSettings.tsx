@@ -35,6 +35,7 @@ import {
   panelUsesWindow,
   selectableSeries,
   shownSeries,
+  showsTokenTotal,
   type PanelForm,
 } from '@/lib/dashboard/forms'
 import { defaultPanelTitle, panelBindingKind } from '@/lib/dashboard/panels'
@@ -58,6 +59,8 @@ export interface PanelEdits {
   onColorSpread: (seriesId: string) => void
   /** The color of a series, one level back. */
   onColorReset: (seriesId: string) => void
+  /** Whether token totals are always written short. */
+  onTotalsChange: (shorten: boolean) => void
   onWindowChange: (window: TimeWindow) => void
   onRepoint: (binding: PanelBinding) => void
   onRemove: () => void
@@ -66,14 +69,14 @@ export interface PanelEdits {
 interface PanelSettingsProps extends PanelEdits {
   panel: DashboardPanel
   /** What the panel says it draws just now. Null while it draws nothing. */
-  drawn: Pick<PanelHeader, 'form' | 'insteadOf' | 'lacks' | 'crowd'> | null
+  drawn: Pick<PanelHeader, 'form' | 'insteadOf' | 'lacks' | 'crowd' | 'totalsLackRoom'> | null
   onClose: () => void
 }
 
 /**
  * What one panel is, as opposed to where it sits: its title, the chart it is
- * drawn as, the series in it and their colors, the span it covers, and what it is
- * pointed at.
+ * drawn as, the series in it and their colors, how it writes its token totals, the
+ * span it covers, and what it is pointed at.
  * Every choice shows in the panel at once.
  *
  * It opens beside the panel's gear rather than inside the panel, because a
@@ -97,6 +100,7 @@ export function PanelSettings({
   onColorChange,
   onColorSpread,
   onColorReset,
+  onTotalsChange,
   onWindowChange,
   onRepoint,
   onRemove,
@@ -143,6 +147,14 @@ export function PanelSettings({
         onColorSpread={onColorSpread}
         onColorReset={onColorReset}
       />
+
+      {showsTokenTotal(panel) && (
+        <TokenTotals
+          shorten={panel.shortenTotals ?? false}
+          totalsLackRoom={drawn?.totalsLackRoom ?? false}
+          onChange={onTotalsChange}
+        />
+      )}
 
       {panelUsesWindow(panel) && (
         <Segmented
@@ -263,6 +275,11 @@ const NEEDS: Record<PanelForm, string> = {
   table: 'value',
 }
 
+/** A box to check with its name, both of them the target. */
+const CHECK_ROW =
+  '-ml-1.5 flex h-7 cursor-pointer items-center gap-2 rounded-[2px] px-1.5 transition-colors hovered:bg-hover has-disabled:cursor-not-allowed phone:h-11'
+const CHECK_BOX = 'size-4 shrink-0 cursor-[inherit]'
+
 type ColorEdits = Pick<PanelEdits, 'onColorChange' | 'onColorSpread' | 'onColorReset'>
 
 /** What of the panel has a color to pick, where it has no series to choose
@@ -314,7 +331,7 @@ function Series({
                   ) : (
                     <label
                       title={last ? 'A panel shows at least one series' : undefined}
-                      className="-ml-1.5 flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[2px] px-1.5 transition-colors hovered:bg-hover has-disabled:cursor-not-allowed phone:h-11"
+                      className={cn(CHECK_ROW, 'min-w-0 flex-1')}
                     >
                       <input
                         type="checkbox"
@@ -323,7 +340,7 @@ function Series({
                         onChange={() =>
                           onChange(checked ? shown.filter((other) => other !== id) : [...shown, id])
                         }
-                        className="size-4 shrink-0 cursor-[inherit]"
+                        className={CHECK_BOX}
                       />
                       <span className={drawn ? undefined : 'text-ink-2'}>{label}</span>
                       {!drawn && (
@@ -349,6 +366,39 @@ function Series({
         </div>
       </fieldset>
     </SwatchEditing>
+  )
+}
+
+/** How token totals are written: always short, or in full where the panel can
+ *  hold that. */
+function TokenTotals({
+  shorten,
+  totalsLackRoom,
+  onChange,
+}: {
+  shorten: boolean
+  totalsLackRoom: boolean
+  onChange: PanelEdits['onTotalsChange']
+}) {
+  const note = useId()
+  return (
+    <div>
+      <label className={CHECK_ROW}>
+        <input
+          type="checkbox"
+          checked={shorten}
+          onChange={() => onChange(!shorten)}
+          aria-describedby={note}
+          className={CHECK_BOX}
+        />
+        Shorten token totals
+      </label>
+      <p id={note} role="status" className="text-xs text-ink-2">
+        {totalsLackRoom
+          ? 'Too small for the full number. Enlarge the panel.'
+          : '4.6M instead of 4,598,242.'}
+      </p>
+    </div>
   )
 }
 

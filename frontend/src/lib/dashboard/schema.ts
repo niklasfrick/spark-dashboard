@@ -5,10 +5,10 @@
  * One instance-scoped document holds N pages; each page holds panels; each panel
  * carries a type, an optional operator-authored title, its grid geometry, a
  * binding, a time window and, where the operator chose them, the form it is
- * drawn in, the series it shows and their colors. The server stores it as opaque
- * bytes and knows none of this — all schema knowledge lives here, deliberately,
- * so the project has one cross-language contract (the metrics wire format)
- * rather than two.
+ * drawn in, the series it shows, their colors and short token totals. The server
+ * stores it as opaque bytes and knows none of this — all schema knowledge lives
+ * here, deliberately, so the project has one cross-language contract (the metrics
+ * wire format) rather than two.
  *
  * **The version ships from day one.** Migration functions are written lazily,
  * because an additive change needs none, but the version field cannot be
@@ -55,13 +55,14 @@ import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
  * - v3 added the optional per-panel `form` and `series` (`lib/dashboard/forms`).
  * - v4 added the optional `colors`, of the document and of a panel
  *   (`lib/dashboard/colors`).
+ * - v5 added the optional per-panel `shortenTotals`.
  *
- * The optional per-page `phoneOrder` (`lib/dashboard/phoneOrder`) came later,
- * still at v4 and on purpose: ADR-0009. An older build ignores it, and a save
- * there loses the operator's order for phones and nothing else, while a bump
+ * The optional per-page `phoneOrder` (`lib/dashboard/phoneOrder`) came between
+ * the last two, at v4 and on purpose: ADR-0009. An older build ignores it, and a
+ * save there loses the operator's order for phones and nothing else, while a bump
  * would have that build put the preset in place of every page.
  */
-export const DASHBOARD_SCHEMA_VERSION = 4
+export const DASHBOARD_SCHEMA_VERSION = 5
 
 /** Time window a panel's chart covers when the operator has not chosen one. */
 export const DEFAULT_TIME_WINDOW: TimeWindow = '5m'
@@ -120,6 +121,9 @@ export interface DashboardPanel {
   /** The colors chosen for this panel alone. A series without one here has the
    *  color it has everywhere. */
   colors?: SeriesColors
+  /** Token totals are always written short, 4.6M. Otherwise they are in full
+   *  where the panel can hold that. */
+  shortenTotals?: boolean
 }
 
 /**
@@ -203,6 +207,7 @@ export function writePanel(panel: DashboardPanel): Record<string, unknown> {
     ...(panel.form === undefined ? {} : { form: panel.form }),
     ...(series === undefined ? {} : { series }),
     ...(panel.colors === undefined ? {} : { colors: panel.colors }),
+    ...(panel.shortenTotals && { shortenTotals: true }),
   }
 }
 
@@ -245,6 +250,7 @@ function readPanel(raw: Record<string, unknown>): DashboardPanel {
     ...(form === undefined ? {} : { form }),
     ...(series === undefined ? {} : { series }),
     ...(colors === undefined ? {} : { colors }),
+    ...(raw.shortenTotals === true && { shortenTotals: true }),
   }
 }
 

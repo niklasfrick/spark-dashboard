@@ -52,6 +52,7 @@ describe('the controls on a panel frame', () => {
               onColorChange: () => {},
               onColorSpread: () => {},
               onColorReset: () => {},
+              onTotalsChange: () => {},
               onWindowChange: () => {},
               onRepoint: () => {},
               onRemove: () => {},

@@ -40,6 +40,8 @@ export interface PanelHeader {
   lacks?: 'room' | 'data' | null
   /** How many series that has, where one of them alone would fit. */
   crowd?: number | null
+  /** A token total is short because the box has no room for it in full. */
+  totalsLackRoom?: boolean
   /** Controls belonging to this panel: the latency statistic, the objectives. */
   actions?: ReactNode
   /** Their width, in px: the value beside them is laid out for what they

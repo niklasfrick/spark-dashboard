@@ -16,6 +16,7 @@ import {
   setPanelColor,
   setPanelForm,
   setPanelSeries,
+  setPanelTotals,
   setPanelWindow,
   spreadPanelColor,
   withPagePanels,
@@ -396,6 +397,35 @@ describe('a panel’s own time window', () => {
     const next = setPanelWindow(panels, 'b', '15m')
 
     expect(next.map((p) => p.window)).toEqual([DEFAULT_TIME_WINDOW, '15m'])
+  })
+})
+
+describe('a panel’s token totals', () => {
+  const panels = [
+    { ...panel('a', at(0, 0, 6, 4)), type: 'engine-decode-throughput' },
+    panel('b', at(6, 0, 6, 4)),
+  ]
+  const [short] = setPanelTotals(panels, 'a', true)
+
+  it('are made short on that panel alone, and in full again', () => {
+    expect(short).toEqual({ ...panels[0], shortenTotals: true })
+    expect(setPanelTotals(panels, 'a', true)[1]).toBe(panels[1])
+
+    expect(sessionIsDirty(panels, [short, panels[1]])).toBe(true)
+    expect(sessionIsDirty(panels, setPanelTotals([short, panels[1]], 'a', false))).toBe(false)
+  })
+
+  it('stay short through every other edit, also of the series they are of', () => {
+    const [without] = setPanelSeries(setPanelForm([short], 'a', 'table'), 'a', ['live'])
+    expect(writePanel(without)).toMatchObject({ series: ['live'], shortenTotals: true })
+    const [back] = setPanelForm(
+      setPanelSeries([without], 'a', ['live', 'avg', 'per-request', 'total']),
+      'a',
+      undefined,
+    )
+    expect(writePanel(back)).toEqual(writePanel(short))
+    expect(renamePanel([short], 'a', 'Node 3')[0]).toHaveProperty('shortenTotals', true)
+    expect(restorePanel([], { panel: short, index: 0 })).toMatchObject({ panels: [short] })
   })
 })
 

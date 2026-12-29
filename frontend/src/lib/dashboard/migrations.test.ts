@@ -143,6 +143,64 @@ const MIGRATION_FIXTURES: MigrationFixture[] = [
       ])
     },
   },
+  {
+    name: 'a v4 document, from before short token totals',
+    stored: {
+      version: 4,
+      colors: { preset: 'terra' },
+      pages: [
+        {
+          id: 'overview',
+          name: 'Overview',
+          phoneOrder: ['decode', 'cache'],
+          panels: [
+            {
+              id: 'cache',
+              type: 'engine-cache',
+              geometry: { x: 0, y: 0, w: 6, h: 3 },
+              binding: { kind: 'follow' },
+              window: '5m',
+            },
+            {
+              id: 'decode',
+              type: 'engine-decode-throughput',
+              geometry: { x: 6, y: 0, w: 6, h: 3 },
+              binding: { kind: 'follow' },
+              window: '5m',
+              form: 'figure',
+              series: ['live', 'total'],
+              colors: { total: 3 },
+            },
+          ],
+        },
+      ],
+    },
+    from: 4,
+    expect: (document) => {
+      // No choice: in full where they fit, which is what they were.
+      expect(document.colors).toEqual({ preset: 'terra' })
+      expect(document.pages[0].phoneOrder).toEqual(['decode', 'cache'])
+      expect(document.pages[0].panels).toEqual([
+        {
+          id: 'cache',
+          type: 'engine-cache',
+          geometry: { x: 0, y: 0, w: 6, h: 3 },
+          binding: { kind: 'follow' },
+          window: '5m',
+        },
+        {
+          id: 'decode',
+          type: 'engine-decode-throughput',
+          geometry: { x: 6, y: 0, w: 6, h: 3 },
+          binding: { kind: 'follow' },
+          window: '5m',
+          form: 'figure',
+          series: ['live', 'total'],
+          colors: { total: 3 },
+        },
+      ])
+    },
+  },
 ]
 
 /** A stand-in migration, so the runner's chaining is covered before there is a real one. */

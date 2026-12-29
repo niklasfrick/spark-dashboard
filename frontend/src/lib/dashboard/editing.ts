@@ -398,6 +398,16 @@ export function setPanelSeries(
   })
 }
 
+/** The page with one panel's token totals always short, or in full where they
+ *  fit. */
+export function setPanelTotals(
+  panels: readonly DashboardPanel[],
+  panelId: string,
+  shortenTotals: boolean,
+): DashboardPanel[] {
+  return mapPanel(panels, panelId, (panel) => ({ ...panel, shortenTotals }))
+}
+
 /** What an edit session can color: the panels of its page, and through the
  *  document's colors every panel there is. */
 export interface ColoredPage {

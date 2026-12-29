@@ -284,7 +284,7 @@ The body forms fit their own box and round down to 4 px. **Figure:** up to 44 % 
 
 Nunito Sans sits a little high in its line box, so move a figure down by 2.5 % of its size to centre it. Several figures in one header are 72 % of the ladder step, or 16 px where each has a row of its own, 14 in the narrowest panel. Sentence case everywhere. A space before the unit: `92 %`, `75 °C`, `1,102 tok/s`. From a thousand up every number, in a figure, on a scale, in a note or in a table, has commas and no decimals. A number beside a value leaves the unit to it, unless the unit of the series can change: a peak of `4.20 s` beside `210 ms`. Such a series says its unit with every number, also when two of them are the same. A value with a full scale keeps the unit of that: `0.9 GB` of `128 GB`. A scale without one is compact from 10,000: `15K`.
 
-**A total of tokens is seen to count.** `4.6M` stands still for 100,000 tokens, so the total is written in full wherever the panel can hold it: `4,589,351`. Room is kept for nine digits, or for up to twelve where more fit, whatever the total reads, so nothing moves as it grows. Without room for nine digits, or with more digits than there is room for, it is `4.6M`.
+**A total of tokens is seen to count.** `4.6M` stands still for 100,000 tokens, so the total is written in full wherever the panel can hold it: `4,589,351`. Room is kept for nine digits, or for up to twelve where more fit, whatever the total reads, so nothing moves as it grows. Without room for nine digits, or with more digits than there is room for, it is `4.6M`. The settings of a panel can have its totals always short.
 
 - **In a figure** only size is lost, so the figure gets smaller for it, down to 28 px. It is as large as nine digits fit, and never smaller for a tenth: without room for that one at this size, a billion is `1B`. Several figures get smaller together, because a larger one would read as a larger value. Their grid stays.
 - **In a table, or in the line under a form,** the names, the average, the peak and the marks take their room first. No column goes for a total.
@@ -451,7 +451,9 @@ A panel in edit mode has a settings button and a remove button in its header. Un
 - **Letting go** drops it there. A second finger, a call or Escape puts it back.
 - **An arrow** moves the panel one place and the page scrolls with it, so the arrow stays under the thumb for the next press. Near the top and the end the page cannot scroll that far, and another panel comes under the thumb. More taps then do nothing until the thumb has rested for half a second.
 
-Panel settings open beside the selected panel, never over it, 344 px wide. In order: title, chart type as icon tiles in rows of 4, the series shown with the color of each, time window, source, then Remove panel and Done. On a phone that last row stays in view while the rest scrolls. A control that would change nothing is not shown. A choice shows in the panel at once.
+Panel settings open beside the selected panel, never over it, 344 px wide. In order: title, chart type as icon tiles in rows of 4, the series shown with the color of each, short token totals, time window, source, then Remove panel and Done. On a phone that last row stays in view while the rest scrolls. A control that would change nothing is not shown. A choice shows in the panel at once.
+
+**Shorten token totals** is a box to check, like a series, and only a panel that shows a total has it. The line under it gives the example, "4.6M instead of 4,598,242." While the box is not checked and the panel cannot hold a full total, the line says so: "Too small for the full number. Enlarge the panel."
 
 ### Picking colors
 

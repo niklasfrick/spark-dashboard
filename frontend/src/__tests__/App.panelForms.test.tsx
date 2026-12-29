@@ -332,6 +332,137 @@ describe('choosing the series', () => {
   })
 })
 
+describe('shortening the token totals', () => {
+  const decode = { id: 'decode', type: 'engine-decode-throughput', geometry: GEOMETRY }
+  const cache = { id: 'cache', type: 'engine-cache', geometry: { ...GEOMETRY, x: 6 } }
+  const shorten = () => within(settings()).queryByRole('checkbox', { name: 'Shorten token totals' })
+  const generated = () => within(panel('Decode throughput')).getByText(/^4[.,\d]+M?$/).textContent
+
+  /** An engine that has generated 4,598,242 tokens. */
+  const serving = (tps: number | null = 38.4): MetricsSnapshot => ({
+    ...snapshotAt(1000),
+    engines: [
+      {
+        engine_type: 'Vllm',
+        endpoint: 'http://localhost:8000',
+        status: { type: 'Running' },
+        model: { name: 'qwen4-35b-a3b' } as never,
+        metrics: {
+          tokens_per_sec: tps,
+          avg_tokens_per_sec: tps,
+          per_request_tps: tps,
+          total_generation_tokens: 4_598_242,
+          kv_cache_percent: 42,
+          prefix_cache_hit_rate: 55,
+          prefix_cache_queries_total: 141_217_216,
+        } as never,
+        retained_since: null,
+        recent_requests: [],
+        deployment_mode: 'Native',
+      },
+    ],
+  })
+  const openDecode = (over: object = {}) =>
+    openPage({ document: stored([{ ...decode, ...over }, cache]) }, serving())
+  const openSettings = async () => {
+    await editLayout()
+    await configure('Decode throughput')
+  }
+
+  it('shows in the panel at once, and after a reload', async () => {
+    const fetchMock = await openDecode()
+    expect(generated()).toBe('4,598,242')
+    await openSettings()
+    expect(shorten()).not.toBeChecked()
+    expect(shorten()).toHaveAccessibleDescription('4.6M instead of 4,598,242.')
+
+    await userEvent.click(shorten()!)
+    expect(generated()).toBe('4.6M')
+    const saved = await save(fetchMock)
+    expect(saved[0]).toMatchObject({ id: 'decode', shortenTotals: true })
+    expect(saved[1]).not.toHaveProperty('shortenTotals')
+    // The other panel has a choice of its own.
+    expect(panel('Cache')).toHaveTextContent('141,217,216')
+
+    cleanup()
+    await openPage({ document: configurationWrites(fetchMock)[0] }, serving())
+    expect(generated()).toBe('4.6M')
+    await openSettings()
+    expect(shorten()).toBeChecked()
+    await userEvent.click(shorten()!)
+    expect(generated()).toBe('4,598,242')
+  })
+
+  it.each([
+    ['figure', ['total']],
+    ['line', ['live', 'total']],
+    ['table', ['live', 'total']],
+  ])('is as true of a %s', async (form, series) => {
+    await openDecode({ form, series, shortenTotals: true })
+    expect(generated()).toBe('4.6M')
+    await openSettings()
+    await userEvent.click(shorten()!)
+    expect(generated()).toBe('4,598,242')
+  })
+
+  it('is as true under the words of an engine with no reading yet', async () => {
+    const waiting = serving(null)
+    await openPage({ document: stored([decode]) }, waiting)
+    expect(panel('Decode throughput')).toHaveTextContent('Figures appear with the next request.')
+    expect(generated()).toBe('4,598,242')
+
+    cleanup()
+    await openPage({ document: stored([{ ...decode, shortenTotals: true }]) }, waiting)
+    expect(generated()).toBe('4.6M')
+  })
+
+  it('says when the panel is too small for the full number', async () => {
+    await openDecode({ form: 'figure' })
+    expect(generated()).toBe('4.6M')
+    await openSettings()
+    expect(shorten()).toHaveAccessibleDescription('Too small for the full number. Enlarge the panel.')
+
+    // Nothing is missing from one that is meant to be short.
+    await userEvent.click(shorten()!)
+    expect(shorten()).toHaveAccessibleDescription('4.6M instead of 4,598,242.')
+    await userEvent.click(shorten()!)
+    await userEvent.click(series('Live'))
+    await userEvent.click(series('Avg'))
+    await userEvent.click(series('Per request'))
+    expect(generated()).toBe('4,598,242')
+    expect(shorten()).toHaveAccessibleDescription('4.6M instead of 4,598,242.')
+  })
+
+  it('is offered while a total is shown, and keeps the choice while none is', async () => {
+    const fetchMock = await openDecode({ shortenTotals: true })
+    await openSettings()
+    await userEvent.click(series('Generated'))
+    expect(shorten()).toBeNull()
+    await choose('Table')
+    expect((await save(fetchMock))[0]).toMatchObject({ form: 'table', shortenTotals: true })
+
+    await openSettings()
+    await userEvent.click(series('Generated'))
+    expect(shorten()).toBeChecked()
+    expect(generated()).toBe('4.6M')
+  })
+
+  it('is not offered on a panel without a total of tokens', async () => {
+    await openPage({ document: stored([network]) })
+    await editLayout()
+    await configure('Network')
+    expect(shorten()).toBeNull()
+  })
+
+  it('comes back with the panel on Undo', async () => {
+    const fetchMock = await openDecode({ shortenTotals: true })
+    await editLayout()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Decode throughput' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await save(fetchMock)).toMatchObject([{ id: 'decode', shortenTotals: true }, { id: 'cache' }])
+  })
+})
+
 describe('a stored page', () => {
   it('from before chart types loads as it was, and nothing is written', async () => {
     const fetchMock = await openPage({ document: stored([power, network], 2) })

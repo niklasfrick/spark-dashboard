@@ -23,7 +23,7 @@ describe('the series ids', () => {
     const ids = Object.fromEntries(entries.map(([type, d]) => [type, d.series.map((s) => s.id)]))
 
     // Changing these is a new version with a migration, not an edit here.
-    expect(DASHBOARD_SCHEMA_VERSION).toBe(4)
+    expect(DASHBOARD_SCHEMA_VERSION).toBe(5)
     expect(ids).toEqual({
       'gpu-utilization': ['util'],
       'gpu-temperature': ['temp'],

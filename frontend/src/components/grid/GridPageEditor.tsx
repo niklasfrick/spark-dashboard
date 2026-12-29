@@ -33,6 +33,7 @@ import {
   setPanelColor,
   setPanelForm,
   setPanelSeries,
+  setPanelTotals,
   setPanelWindow,
   spreadPanelColor,
   type RemovedPanel,
@@ -303,6 +304,8 @@ export function GridPageEditor({
         setSession((current) => current && spreadPanelColor(current, panelId, seriesId)),
       onColorReset: (seriesId) =>
         setSession((current) => current && resetSeriesColor(current, panelId, seriesId)),
+      onTotalsChange: (shorten) =>
+        editPanels((panels) => setPanelTotals(panels, panelId, shorten)),
       onWindowChange: (window) => editPanels((panels) => setPanelWindow(panels, panelId, window)),
       onRepoint: (binding) => editPanels((panels) => repointPanel(panels, panelId, binding)),
       onRemove: () => remove(panelId),

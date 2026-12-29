@@ -364,6 +364,36 @@ describe('the phone order of a page', () => {
   })
 })
 
+describe('the short token totals of a panel', () => {
+  const decode = { id: 'a', type: 'engine-decode-throughput' }
+  const read = (panel: Record<string, unknown>) =>
+    parseDashboardDocument(rawDocument({ pages: [{ id: 'p', name: 'P', panels: [panel] }] }))!
+  const written = (panel: Record<string, unknown>) =>
+    JSON.parse(serializeDashboardDocument(read(panel))).pages[0].panels[0]
+
+  it('round-trip, and change nothing else', () => {
+    const short = { ...decode, shortenTotals: true }
+    expect(written(short)).toEqual({ ...written(decode), shortenTotals: true })
+    expect(read(written(short))).toEqual(read(short))
+  })
+
+  it('stay while the panel shows no total, and with a type of a newer build', () => {
+    expect(written({ ...decode, series: ['live'], shortenTotals: true })).toMatchObject({
+      series: ['live'],
+      shortenTotals: true,
+    })
+    expect(written({ id: 'x', type: 'engine-voltage', shortenTotals: true })).toHaveProperty(
+      'shortenTotals',
+      true,
+    )
+  })
+
+  it.each([undefined, false, 'yes', 1, null])('are not written for %s', (shortenTotals) => {
+    expect(written({ ...decode, shortenTotals })).toEqual(written(decode))
+    expect(written(decode)).not.toHaveProperty('shortenTotals')
+  })
+})
+
 describe('serializeDashboardDocument', () => {
   it('round-trips a document unchanged', () => {
     const document = parseDashboardDocument(rawDocument())!
