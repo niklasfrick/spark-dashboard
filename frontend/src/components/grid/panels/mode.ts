@@ -56,6 +56,13 @@ export const CONTROLS_GAP_PX = 8
 export const hasBin = ({ width }: ElementSize) => width <= 0 || width >= 240
 export const controlsWidth = (box: ElementSize) =>
   hasBin(box) ? 2 * CONTROL_PX + CONTROLS_GAP_PX : CONTROL_PX
+/** On a phone each is as large as a thumb needs, and two more before them move
+ *  the panel up and down. They fill the panel's corner, padding and all. Under
+ *  410 px the bin goes, or the value of a panel such as Memory would. */
+export const THUMB_PX = 44
+export const hasThumbBin = ({ width }: ElementSize) => width <= 0 || width >= 410
+export const thumbControlsWidth = (box: ElementSize) =>
+  (hasThumbBin(box) ? 4 : 3) * THUMB_PX - FRAME[panelDensity(box)].padX
 /** The state's icon after a small panel's title, and the sides of a plate. */
 const STATE_ICON_PX = 19
 export const PLATE_PX = 14

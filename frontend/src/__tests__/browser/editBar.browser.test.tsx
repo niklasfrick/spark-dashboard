@@ -108,7 +108,7 @@ function offscreen(): string[] {
 }
 
 describe('the edit bar on a 390 px screen', () => {
-  // A phone edits like a desktop, short of moving and resizing. Reading, it
+  // A phone edits like a desktop, short of resizing. Reading, it
   // offers Page config and Edit layout; editing, with a removal to undo, it
   // has every control the bar has at once, the widest it can get.
   it.each<[string, Parameters<typeof Bar>[0]]>([

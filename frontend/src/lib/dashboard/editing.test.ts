@@ -97,7 +97,7 @@ describe('putting a page’s panels back into the document', () => {
   })
 
   it('replaces only the named page’s panels', () => {
-    const next = withPagePanels(document(), 'two', [panel('b', at(6, 0, 6, 4))])
+    const next = withPagePanels(document(), 'two', [panel('b', at(6, 0, 6, 4))], undefined)
 
     expect(next.pages[0]).toEqual(document().pages[0])
     expect(next.pages[1].panels[0].geometry).toEqual(at(6, 0, 6, 4))
@@ -107,7 +107,16 @@ describe('putting a page’s panels back into the document', () => {
   it('leaves a document with no such page exactly as it was', () => {
     const before = document()
 
-    expect(withPagePanels(before, 'gone', [])).toEqual(document())
+    expect(withPagePanels(before, 'gone', [], undefined)).toEqual(document())
+  })
+
+  it('stores the phone order with them, without the panels that are gone', () => {
+    const panels = [panel('b', at(0, 0, 6, 4)), panel('c', at(6, 0, 6, 4))]
+    const ordered = withPagePanels(document(), 'two', panels, ['c', 'gone', 'b'])
+
+    expect(ordered.pages[1].phoneOrder).toEqual(['c', 'b'])
+    expect(ordered.pages[0]).toEqual(document().pages[0])
+    expect(withPagePanels(ordered, 'two', panels, undefined).pages[1].phoneOrder).toBeUndefined()
   })
 })
 

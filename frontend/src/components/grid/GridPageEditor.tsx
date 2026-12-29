@@ -39,6 +39,7 @@ import {
 } from '@/lib/dashboard/editing'
 import { readGeometry } from '@/lib/dashboard/grid'
 import { defaultPanelSize, defaultPanelTitle, type PanelType } from '@/lib/dashboard/panels'
+import { moveInColumn, readPhoneOrder, samePhoneOrder } from '@/lib/dashboard/phoneOrder'
 import { panelTitle, type DashboardPage, type DashboardPanel } from '@/lib/dashboard/schema'
 import type { MetricsHistoryStore } from '@/lib/metricsHistoryStore'
 import { PHONE } from './breakpoint'
@@ -58,9 +59,12 @@ type RefusedRequest =
 interface EditSession {
   /** The session was begun to add panels, so the palette opens with it. */
   paletteOpen: boolean
-  /** In the desktop arrangement's cells at any width: the stacked column is
-   *  derived from them and never written back. */
+  /** In the desktop arrangement's cells at any width: a phone changes their
+   *  order in the stacked column, which is `phoneOrder`, and never a cell. */
   panels: DashboardPanel[]
+  /** May name a panel removed in this session, which Undo then puts back in its
+   *  turn. */
+  phoneOrder: string[] | undefined
   /** The document's, where a series can be given a color for every page. */
   colors: DashboardColors | undefined
   refused: RefusedRequest | null
@@ -71,6 +75,9 @@ interface EditSession {
   /** The panel the palette or Undo last put on the page, which the page brings
    *  into view. A removal clears it, so the same panel put back is news again. */
   arrived: string | null
+  /** Where the last panel moved in the stacked column is now, for a screen
+   *  reader. */
+  placed: string | null
 }
 
 interface GridPageEditorProps {
@@ -88,6 +95,7 @@ interface GridPageEditorProps {
   onSave: (
     panels: DashboardPanel[],
     colors: DashboardColors | undefined,
+    phoneOrder: string[] | undefined,
   ) => Promise<SaveOutcome['status']>
   /**
    * The page's Page config control. Its writes are immediate and not part of
@@ -107,11 +115,12 @@ interface GridPageEditorProps {
  * there are at all, and what each one is.
  *
  * The session is a working copy that lives only here: the grid moves panels
- * inside it, the palette adds to it and each panel's settings edit it, and the
- * stored configuration is untouched until the operator saves. That is what
- * makes discarding safe, and it is the only thing standing between an
- * experimental layout and one every colleague on this instance loads. Discard
- * asks first only when the session holds changes, and so does a reload.
+ * inside it, the stacked column orders them, the palette adds to it and each
+ * panel's settings edit it, and the stored configuration is untouched until the
+ * operator saves. That is what makes discarding safe, and it is the only thing
+ * standing between an experimental layout and one every colleague on this
+ * instance loads. Discard asks first only when the session holds changes, and so
+ * does a reload.
  *
  * There is one step of undo, and only for a removal: the bin on each frame is
  * one click, so the panel it took can be put back whole from the edit bar. Anything else is undone by discarding the session.
@@ -137,12 +146,12 @@ export function GridPageEditor({
   // Not the preview of a draft there may be: that is no part of a session.
   const { stored: colors } = pageColors
   const gridRef = useRef<HTMLDivElement>(null)
-  // On a phone the page is one column, which is derived from the desktop
-  // arrangement: nobody authored it, and it must never be saved as one. The
-  // session goes on editing the desktop arrangement there: adding, removing,
-  // Undo and each panel's settings never touch the column. Only moving and
-  // resizing wait for a wider screen. So a session works at any width, crosses
-  // over either way intact, and saves the same document wherever it is saved.
+  // On a phone the page is one column. The session goes on editing the desktop
+  // arrangement there, with adding, removing, Undo and each panel's settings.
+  // Moving a panel changes its turn in the column, which is kept beside that
+  // arrangement and never written into it, and resizing waits for a wider
+  // screen. So a session works at any width, crosses over either way intact, and
+  // saves the same document wherever it is saved.
   const phone = useMediaQuery(PHONE)
   const editing = session !== null
   // Told rather than derived: the header is a sibling of this component, and
@@ -158,8 +167,10 @@ export function GridPageEditor({
   const dirty = useMemo(
     () =>
       session !== null &&
-      (sessionIsDirty(page.panels, session.panels) || !sameColors(colors, session.colors)),
-    [page.panels, colors, session],
+      (sessionIsDirty(page.panels, session.panels) ||
+        !samePhoneOrder(page.phoneOrder, readPhoneOrder(session.phoneOrder, session.panels)) ||
+        !sameColors(colors, session.colors)),
+    [page.panels, page.phoneOrder, colors, session],
   )
   // The back button still drops a changed session: the router does not hold
   // navigation for anyone.
@@ -182,11 +193,24 @@ export function GridPageEditor({
     )
   }, [])
 
+  const onColumnMove = useCallback((panelId: string, to: number) => {
+    setSession((current) => {
+      const panel = current?.panels.find(({ id }) => id === panelId)
+      if (!current || !panel) return current
+      return {
+        ...current,
+        phoneOrder: moveInColumn(current.panels, current.phoneOrder, panelId, to),
+        refused: null,
+        placed: `${panelTitle(panel)} is now ${to + 1} of ${current.panels.length}.`,
+      }
+    })
+  }, [])
+
   // One object for the life of the editor, so a drag does not re-bind the
   // grid's event handlers on every cell it crosses.
   const editingApi = useMemo(
-    (): GridEditing => ({ onLayoutChange, onGestureStart, onOutOfRoom }),
-    [onLayoutChange, onGestureStart, onOutOfRoom],
+    (): GridEditing => ({ onLayoutChange, onGestureStart, onOutOfRoom, onColumnMove }),
+    [onLayoutChange, onGestureStart, onOutOfRoom, onColumnMove],
   )
 
   const begin = useCallback(
@@ -194,13 +218,15 @@ export function GridPageEditor({
       setSession({
         paletteOpen,
         panels: page.panels,
+        phoneOrder: page.phoneOrder,
         colors,
         refused: null,
         removed: null,
         held: store.held(),
         arrived: null,
+        placed: null,
       }),
-    [page.panels, colors, store],
+    [page.panels, page.phoneOrder, colors, store],
   )
 
   const add = useCallback((type: PanelType) => {
@@ -213,6 +239,8 @@ export function GridPageEditor({
             ...current,
             paletteOpen: false,
             panels: outcome.panels,
+            // A panel removed in this session may have left the same id.
+            phoneOrder: current.phoneOrder?.filter((id) => id !== outcome.panelId),
             refused: null,
             arrived: outcome.panelId,
           }
@@ -283,7 +311,7 @@ export function GridPageEditor({
   )
 
   const shown = useMemo(
-    () => (session ? { ...page, panels: session.panels } : page),
+    () => (session ? { ...page, panels: session.panels, phoneOrder: session.phoneOrder } : page),
     [page, session],
   )
 
@@ -296,7 +324,7 @@ export function GridPageEditor({
   const save = useCallback(async () => {
     if (!session || saving) return
     setSaving(true)
-    const status = await onSave(session.panels, session.colors)
+    const status = await onSave(session.panels, session.colors, session.phoneOrder)
     setSaving(false)
     // A save the server did not take leaves the session open: the work is still
     // in the browser, and closing edit mode here would throw it away on the one
@@ -398,6 +426,12 @@ export function GridPageEditor({
           />
           {shown.panels.length === 0 && (
             <EmptyPageHint editing={editing} readOnly={readOnly} onAddPanels={() => begin(true)} />
+          )}
+          {/* There before it says anything, or nobody would hear it. */}
+          {editing && phone && (
+            <p aria-live="polite" className="sr-only">
+              {session.placed}
+            </p>
           )}
         </div>
         </ColorsContext.Provider>

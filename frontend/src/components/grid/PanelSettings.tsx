@@ -167,7 +167,8 @@ export function PanelSettings({
         </Field>
       )}
 
-      <div className="flex items-center justify-between border-t border-rule pt-3">
+      {/* On a phone it stays in view: most headers there have no bin. */}
+      <div className="flex items-center justify-between border-t border-rule pt-3 phone:sticky phone:-bottom-3.5 phone:-mx-3.5 phone:-mb-3.5 phone:bg-panel phone:px-3.5 phone:pb-3">
         <Button kind="quiet" onClick={onRemove} className="-ml-3">
           <Trash2 aria-hidden />
           Remove panel

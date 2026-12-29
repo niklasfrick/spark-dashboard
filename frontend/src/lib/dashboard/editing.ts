@@ -27,6 +27,7 @@ import {
 import { readSeriesSelection, type PanelForm } from './forms'
 import { firstFreeSlot, readGeometry, GRID_COLUMNS, type PanelGeometry } from './grid'
 import { defaultPanelSize, type PanelType } from './panels'
+import { readPhoneOrder } from './phoneOrder'
 import {
   panelTitle,
   writePanel,
@@ -74,15 +75,24 @@ export function applyLayoutChanges(
   return changed ? next : (panels as DashboardPanel[])
 }
 
-/** The document with one page's panels replaced — what an explicit save writes. */
+/**
+ * The document with one page's panels and their phone order replaced: what an
+ * explicit save writes. The order names no panel the page has lost, or a later
+ * one that got its id would come up in its place.
+ */
 export function withPagePanels(
   document: DashboardDocument,
   pageId: string,
   panels: DashboardPanel[],
+  phoneOrder: readonly string[] | undefined,
 ): DashboardDocument {
   return {
     ...document,
-    pages: document.pages.map((page) => (page.id === pageId ? { ...page, panels } : page)),
+    pages: document.pages.map((page) =>
+      page.id === pageId
+        ? { ...page, panels, phoneOrder: readPhoneOrder(phoneOrder, panels) }
+        : page,
+    ),
   }
 }
 

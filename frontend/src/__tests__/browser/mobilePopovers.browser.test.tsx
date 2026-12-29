@@ -160,6 +160,35 @@ describe('a popover on a phone', () => {
     expect(screen.getByRole('banner').getBoundingClientRect().top).toBe(0)
   })
 
+  // The only way to remove a panel on most phones, whose headers have no bin.
+  it.each([
+    ['a phone', PHONE],
+    ['a small one', SMALL],
+  ])('shows Remove panel without scrolling for it, and hides no field under it: %s', async (_, viewport) => {
+    await openApp(viewport)
+    await clickInMenu('Edit layout')
+    await click('Configure Latency')
+
+    const settings = screen.getByRole('dialog', { name: 'Latency settings' })
+    expect(settings.scrollHeight).toBeGreaterThan(settings.clientHeight)
+    const hit = (control: Element) => {
+      const { left, top, width, height } = control.getBoundingClientRect()
+      return control.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+    }
+    const remove = screen.getByRole('button', { name: 'Remove panel' })
+    expect(hit(remove)).toBe(true)
+    // Nothing scrolls by below its row.
+    const row = remove.parentElement!.getBoundingClientRect()
+    expect(row.bottom).toBeCloseTo(settings.getBoundingClientRect().bottom - settings.clientTop, 0)
+
+    for (const field of settings.querySelectorAll<HTMLElement>('input, select, button')) {
+      field.focus()
+      expect(hit(field), field.ariaLabel ?? field.textContent).toBe(true)
+    }
+    settings.scrollTop = settings.scrollHeight
+    expect(hit(remove)).toBe(true)
+  })
+
   it('has the new page name on screen by the time it takes focus', async () => {
     await openApp(PHONE)
     const focusedAt: number[] = []
