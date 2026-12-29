@@ -15,7 +15,9 @@ draws them in a form.
 
 **An operator may choose the form and the series of a panel.** Both are optional
 fields on the panel, `form` and `series`. A panel without a `form` is drawn in the
-recommended one.
+recommended one. A third, `shortenTotals`, has its totals of tokens always written
+short, `4.6M`. Without it they are in full, `4,598,242`, wherever the panel can hold
+that.
 
 Six types keep a component of their own, because they show no plain numbers:
 Engine, All engines, GPU events, Expert activity, Inference requests and Logs. They
@@ -52,6 +54,9 @@ Adding one also raises `DASHBOARD_SCHEMA_VERSION`, with a migration that changes
 nothing. An older build would read a new name as one the type does not offer, drop
 it, and lose it at the next save. The higher version makes that build leave the
 document alone and show the preset with a banner instead.
+
+Version 5 added `shortenTotals` by the same rule. An older build would drop it, and
+nothing else in the document says that an operator wanted short totals.
 
 ## Considered options
 

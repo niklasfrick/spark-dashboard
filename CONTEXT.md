@@ -210,6 +210,14 @@ starts with it, and it gives way in a small box by the same rules as a chosen
 form. A **page source** can be automatic too, which is a different default.
 _Avoid_: default form, responsive mode
 
+**Token total**:
+A series that counts tokens since **retained since**: Processed, Generated, Prefix
+queries, Accepted and Drafted. A panel writes it in full, `4,598,242`, wherever it
+can hold that, and short, `4.6M`, elsewhere. The operator can have a panel's totals
+always short, stored as the panel's `shortenTotals`. What fits follows from the box
+and the longest total, never from what it reads now.
+_Avoid_: token count (of what?), counter, compact mode
+
 **Limit**:
 A value of a series that is too high, `warning` or `critical`, such as 70 and
 85 °C for the GPU temperature. Limits are built in, not configured. A series
@@ -480,9 +488,8 @@ dashboard rework (#68, spec #70) and deliberately left out.
   substitute; undo over a grid with collision-driven reflow is disproportionately
   deep for the benefit. The one exception is removing a panel: the edit bar
   offers a one-step Undo that puts the last removed panel back with its id,
-  title, source, window, form and series, on its own cells when they are still
-  free. The next
-  removal, Save and Discard each clear it.
+  title, source, window, form, series and other settings, on its own cells when
+  they are still free. The next removal, Save and Discard each clear it.
 - **Hand-authored mobile layouts.** The narrow-viewport layout is *derived*:
   panels collapse to a single column of full width, and widening restores the
   authored layout exactly rather than a recompacted approximation. An operator
