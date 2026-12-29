@@ -16,7 +16,7 @@ They want to know what the hardware and the inference engines on a Linux host wi
 
 - **Assumption:** they glance at it from across a desk, often on a second monitor for hours, then lean in to read exact figures and trends.
 - A wall display nobody stands at is a supported case: a browser can stay on one page's URL and rotate through the engines.
-- A phone is supported for reading and light editing, not for moving or resizing panels.
+- A phone is supported for reading and light editing, which includes the order of its own column. Resizing panels and placing them on the grid are for a wider screen.
 
 ## Product Purpose
 
@@ -34,7 +34,7 @@ Hardware and engine metrics in one view the operator arranges. Every metric is a
 - The server keeps 15 minutes of history, so a page opens with its charts filled. A panel covers 5, 10 or 15 minutes.
 - Pages are named, each has its own URL, and header tabs switch between them.
 - A page fills the desktop viewport without scrolling. At 640 px or less it becomes one scrolling column.
-- Panels move only in edit mode, which ends with **Save layout** or **Discard**. Live motion freezes during it.
+- Panels move only in edit mode, which ends with **Save layout** or **Discard**. Live motion freezes during it. On a phone a panel moves up or down the column, and no desktop shows that order.
 - Demo mode (`--demo`) shows simulated GPUs, engines and host metrics.
 
 ## Capabilities and Constraints
@@ -44,7 +44,7 @@ Hardware and engine metrics in one view the operator arranges. Every metric is a
 - A panel sits on a 12-column grid with a hard row cap and binds to a GPU, an engine, or `follow`, which is the page's selection.
 - Memory is one unified pool on hosts such as the DGX Spark and is split into CPU and GPU memory on discrete-GPU hosts.
 - Panel type ids and page ids are persisted. The configuration is one document, and the last write wins.
-- Out of scope: alerting, per-panel thresholds, cost accounting, per-user layouts, import and export, hand-authored phone layouts, and flip cards that hide a chart.
+- Out of scope: alerting, per-panel thresholds, cost accounting, per-user layouts, import and export, hand-authored phone layouts beyond the order of the column, and flip cards that hide a chart.
 - The operator chooses a panel's chart type and which of its series it shows. A panel offers only the chart types its data can fill, and ADR-0006 says why.
 
 Use the terms in `CONTEXT.md`. In particular, say **panel**, not card, widget or tile, and **engine**, not server or model.

@@ -346,21 +346,30 @@ _Avoid_: range, timespan, zoom
 The explicit mode in which panels can be dragged, resized, added and removed,
 ended by **Save layout** or **Discard**. Outside it panels are fully interactive
 and never move; inside it live motion freezes. It works on the **stacked
-column** too, short of dragging and resizing.
+column** too, short of resizing. There a drag changes the **phone order**.
 _Avoid_: design mode, unlocked, edit state
 
 **Stacked column**:
 What a page becomes when it is 640 px wide or less, as on a phone: every panel full
-width, one under the other in desktop reading order, scrolling. It is derived
-from the authored geometry, never stored, and widening restores the authored
+width, one under the other, scrolling. The panels stand in the page's **phone
+order**, or in desktop reading order while it has none. Everything else about the
+column is derived and never stored, and widening restores the authored
 arrangement exactly. An edit session there edits that authored arrangement:
 adding (first free slot, as anywhere), removing with Undo, a panel's settings,
 Save and Discard all work, and a session survives crossing the width either
-way. Moving and resizing do not: a drag would author cells in a column nobody
-arranged, so the edit bar says to move and resize on a wider screen. A panel
-added there takes its reading-order turn in the column and is scrolled into
-view.
+way. Moving a panel changes the phone order and no cell. Resizing waits for a
+wider screen, as every panel of the column is full width. A panel added there
+takes its turn in the column and is scrolled into view.
 _Avoid_: mobile layout, phone layout (there is no second layout), narrow mode
+
+**Phone order**:
+The order an operator gave a page's panels in the **stacked column**, stored with
+the page as a list of panel ids. It holds no cells and no desktop shows it. A page
+has one only once a panel was moved on a phone, and moving the panels back into
+reading order removes it. A panel the list does not name, such as one added on a
+desktop since, comes right after the panel it follows in reading order. See
+[ADR-0009](./docs/adr/0009-a-phone-has-its-own-order.md).
+_Avoid_: mobile layout, phone layout, sort order
 
 **Palette**:
 The list of every panel type an operator can add, opened in edit mode, under
@@ -407,8 +416,10 @@ The integer at the head of the configuration, present since the first release.
 It goes up with every change to what the document can hold, additive ones
 included: a field, the name of a chart type, a series id, a color preset. An
 older build then leaves the document alone rather than dropping what it does not know and saving
-the loss. Only a new panel type needs no new version: a build holds a type it
-does not know as it was.
+the loss. Two things need no new version. A new panel type: a build holds a type
+it does not know as it was. The **phone order**: an older build ignores it and drops
+it on a save, which loses that order and nothing else
+([ADR-0009](./docs/adr/0009-a-phone-has-its-own-order.md)).
 Migrations run in memory on load; there is no down-migration
 ([ADR-0003](./docs/adr/0003-instance-scoped-last-write-wins-configuration.md)
 covers why neither is written back).
@@ -464,10 +475,11 @@ dashboard rework (#68, spec #70) and deliberately left out.
   free. The next
   removal, Save and Discard each clear it.
 - **Hand-authored mobile layouts.** The narrow-viewport layout is *derived*:
-  panels collapse to a single column in desktop reading order, and widening
-  restores the authored layout exactly rather than a recompacted approximation.
-  Editing on the **stacked column** edits the desktop arrangement, never a
-  phone-only one.
+  panels collapse to a single column of full width, and widening restores the
+  authored layout exactly rather than a recompacted approximation. An operator
+  can change one thing about it, the **phone order**. A panel's size, its
+  settings and whether it is on the page are the same on every screen. See
+  [ADR-0009](./docs/adr/0009-a-phone-has-its-own-order.md).
 - **A panel-count limit separate from the row cap.** A page that cannot fit
   another cell cannot fit another panel; one cap, one explanation.
 - **Alerting, per-panel limits, and cost accounting.** An **alarm** in the header

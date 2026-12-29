@@ -307,7 +307,7 @@ A panel's own controls stand beside the titles, never higher than those: the lat
 
 ### Phone
 
-At 640 px wide or less, the page is one scrolling column in reading order. The header is 56 px and stays at the top. It has the menu, the page's name, the status dot and the clock. Alarms are 44 px buttons below it, in two lines at the most: the worst one, then the next one beside a button that counts the rest. Without an alarm the panels start right under the header. Controls are at least 44 px. Panels are 220 px high, 116 for a one-row panel, 300 for four rows of small multiples. A panel uses the same size rules, so it needs no phone version.
+At 640 px wide or less, the page is one scrolling column, in reading order until the operator gives it another. The header is 56 px and stays at the top. It has the menu, the page's name, the status dot and the clock. Alarms are 44 px buttons below it, in two lines at the most: the worst one, then the next one beside a button that counts the rest. Without an alarm the panels start right under the header. Controls are at least 44 px. Panels are 220 px high, 116 for a one-row panel, 300 for four rows of small multiples. A panel uses the same size rules, so it needs no phone version.
 
 ## Elevation & Depth
 
@@ -430,7 +430,14 @@ The header becomes the edit bar: the page name, "Charts are paused at 12:11:52",
 
 A panel in edit mode has a settings button and a remove button in its header. Under 240 px wide it has the settings button alone. The figure shrinks to make room, or goes until editing ends, and nothing below the header moves.
 
-Panel settings open beside the selected panel, never over it, 344 px wide. In order: title, chart type as icon tiles in rows of 4, the series shown with the color of each, time window, source, then Remove panel and Done. A control that would change nothing is not shown. A choice shows in the panel at once.
+**On a phone** a panel moves up and down the column. The header has two buttons more, an arrow up and an arrow down, before the other two. All are 44 px, fill the panel's top right corner and show a ground of 30 px when pressed. An arrow that leads nowhere is at 45 % and keeps the focus. Under 410 px wide, as on most phones, the remove button goes and the value keeps its place. The settings have Remove panel too. The bar says "Hold a header to move it. Resize on a wider screen."
+
+- **Holding** a header for 300 ms picks the panel up. A finger that moves before that scrolls the page. The held panel gets the 2 px `ink` outline of a selected one, stays under the finger and is drawn over the others. It has no shadow, no tilt and no other size.
+- **The panels it passes** make room at once, so the gap shows where it will land. Near the upper or lower edge of the view the page scrolls, faster the closer the finger is.
+- **Letting go** drops it there. A second finger, a call or Escape puts it back.
+- **An arrow** moves the panel one place and the page scrolls with it, so the arrow stays under the thumb for the next press. Near the top and the end the page cannot scroll that far, and another panel comes under the thumb. More taps then do nothing until the thumb has rested for half a second.
+
+Panel settings open beside the selected panel, never over it, 344 px wide. In order: title, chart type as icon tiles in rows of 4, the series shown with the color of each, time window, source, then Remove panel and Done. On a phone that last row stays in view while the rest scrolls. A control that would change nothing is not shown. A choice shows in the panel at once.
 
 ### Picking colors
 
@@ -453,7 +460,7 @@ Motion only shows a change, and a chart never jumps.
 - **A mark turns round where it is,** and never goes past its value. When a sample is late it waits at the last one, and it does not jump for one that is early.
 - **The browser moves the marks.** It is told the way once a sample, and no script runs in between. A change to the shape of a mark would have it painted in every frame, so marks are only shifted, turned and scaled.
 - **At once:** numbers, the color of a state, and the place of anything in a box of a new size. Values never count up, because the numbers between were never measured.
-- **Colors and controls:** ground and border colors change over 150 ms, a state plate and the ground of a cell over 200 ms. A cell's text takes its color at once, or it would fade through that ground. Menus and popovers open in 150 ms. A panel that moves in edit mode takes 200 ms. All use ease-out.
+- **Colors and controls:** ground and border colors change over 150 ms, a state plate and the ground of a cell over 200 ms. A cell's text takes its color at once, or it would fade through that ground. Menus and popovers open in 150 ms. A panel that moves in edit mode takes 200 ms, and so do the ones that make room for it. The one in the operator's hand follows without delay. All use ease-out.
 
 Lines never animate in, and nothing moves on page load. While a page is edited its charts hold still. With `prefers-reduced-motion`, a chart moves on once a sample, marks are in their new place with it, and there are no transitions.
 
@@ -464,6 +471,7 @@ Lines never animate in, and nothing moves on page load. While a page is edited i
 - Color is never the only sign of which series is which. Its name is at its line, on its part or beside its key.
 - Every chart has a text name with the metric, window and current value. Table is offered for every panel.
 - Alarms are a live region. Announce a change of state, not each value. "No limit exceeded" is announced and not shown.
+- Nothing needs a drag on a phone: the arrows of a panel do the same. Its new place is announced, as "Latency is now 3 of 10."
 - A thin mark is never the hover target. The whole plot is.
 
 ## Do's and Don'ts
