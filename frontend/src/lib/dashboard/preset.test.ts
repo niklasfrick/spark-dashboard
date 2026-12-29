@@ -78,8 +78,8 @@ describe('the default preset', () => {
   })
 
   it('keeps each band together in the order a phone stacks them', () => {
-    // The phone layout is derived, not authored: panels collapse into one
-    // column in desktop reading order. A preset that interleaved hardware and
+    // Until an operator moves one on a phone, panels collapse into one column in
+    // desktop reading order. A preset that interleaved hardware and
     // engine panels across the grid would therefore read as an unsorted list on
     // a phone, and would scatter the placeholders on an engineless host through
     // the whole scroll rather than leaving them in one run.

@@ -331,6 +331,39 @@ describe('parseDashboardDocument', () => {
   })
 })
 
+describe('the phone order of a page', () => {
+  const twoPanels = (phoneOrder?: unknown) =>
+    rawDocument({
+      pages: [
+        {
+          id: 'p',
+          name: 'P',
+          ...(phoneOrder === undefined ? {} : { phoneOrder }),
+          panels: [
+            { id: 'a', type: 'memory', geometry: { x: 0, y: 0, w: 6, h: 4 } },
+            { id: 'b', type: 'disk-io', geometry: { x: 6, y: 0, w: 6, h: 4 } },
+          ],
+        },
+      ],
+    })
+  const saved = (raw: unknown) =>
+    JSON.parse(serializeDashboardDocument(parseDashboardDocument(raw)!)).pages[0]
+
+  it('is read and written, and changes no panel', () => {
+    const plain = saved(twoPanels())
+
+    expect(saved(twoPanels(['b', 'a']))).toEqual({ ...plain, phoneOrder: ['b', 'a'] })
+  })
+
+  it('is not written for a page nobody gave one', () => {
+    expect(saved(twoPanels())).not.toHaveProperty('phoneOrder')
+  })
+
+  it('is dropped, and nothing else with it, when it cannot be read', () => {
+    expect(saved(twoPanels({ first: 'b' }))).toEqual(saved(twoPanels()))
+  })
+})
+
 describe('serializeDashboardDocument', () => {
   it('round-trips a document unchanged', () => {
     const document = parseDashboardDocument(rawDocument())!
