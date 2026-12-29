@@ -120,9 +120,10 @@ page is whatever set of panels you choose to put on it.
 
 - **Edit mode** — *Edit layout* to drag, resize, add and remove; live motion
   freezes while you work, and *Save layout* or *Discard* ends the session.
-  Outside it panels are fully interactive and never move. On a phone you can
-  still add, remove, retitle and save; moving and resizing wait for a wider
-  screen
+  Outside it panels are fully interactive and never move. On a phone, hold a
+  panel's header and drag it up or down the column, or press its arrows. The
+  phone keeps that order for itself and your desktop layout stays as it is.
+  Resizing waits for a wider screen
 - **A palette of every metric** — click a type and it lands in the first free
   slot. In edit mode, the bin on a panel's frame, or *Remove panel* in its
   settings on a narrow panel, takes it off the page again, and *Undo* in the edit
@@ -162,7 +163,8 @@ page is whatever set of panels you choose to put on it.
 - **Day and Night themes** — the dashboard follows your system until you pick one
   in the header, and your browser keeps the choice
 - **Fits the viewport** on desktop with no scrolling; stacks into one column on
-  a phone, derived from your desktop arrangement rather than authored twice
+  a phone, in the reading order of your desktop arrangement until you give it
+  one of its own
 - **Saved on the server**, shared by everyone who opens the instance, and
   outliving restarts, upgrades and container replacement
 - **Figures that outlast a restart** — token and request totals, averages,
