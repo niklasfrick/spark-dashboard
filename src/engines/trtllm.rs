@@ -700,6 +700,7 @@ mod tests {
             MetricGroup::ItlMean,
             MetricGroup::ItlPercentiles,
             MetricGroup::ExpertPlacement,
+            MetricGroup::ExpertActivity,
         ] {
             assert!(!live.contains(&group), "{group:?}");
         }

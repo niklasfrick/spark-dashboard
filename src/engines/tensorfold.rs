@@ -837,6 +837,7 @@ mod tests {
             MetricGroup::ItlMean,
             MetricGroup::ItlPercentiles,
             MetricGroup::ExpertPlacement,
+            MetricGroup::ExpertActivity,
             MetricGroup::Throughput,
             MetricGroup::QueueTime,
             MetricGroup::PrefixCache,

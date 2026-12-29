@@ -276,6 +276,7 @@ impl EngineAdapter for SglangAdapter {
             MetricGroup::Preemptions,
             MetricGroup::RequestSlots,
             MetricGroup::ExpertPlacement,
+            MetricGroup::ExpertActivity,
         ] {
             groups.remove(&group);
         }
@@ -556,6 +557,7 @@ fn engine_metrics(
         experts_on_gpu: None,
         expert_gpu_cache_mib: None,
         expert_host_ram_mib: None,
+        expert_activity: None,
         warming_up,
     }
 }
