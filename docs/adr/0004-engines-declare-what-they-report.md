@@ -7,7 +7,8 @@ tokens](#amendment-the-inter-token-latency-is-weighted-by-tokens-151); amended
 (2026-12, with Hibana support): see [TTFT's tail is a group of its
 own](#amendment-ttfts-tail-is-a-group-of-its-own); amended (2026-12, with
 Basalt support): see [Request slots and expert
-placement](#amendment-request-slots-and-expert-placement)
+placement](#amendment-request-slots-and-expert-placement); amended (2026-12):
+see [Expert activity](#amendment-expert-activity)
 
 Engine types other than vLLM report different subsets of what the engine panels
 show: SGLang nearly everything, llama.cpp throughput and means but no
@@ -258,3 +259,32 @@ is a group of its own, appended to the wire order, so there are twenty:
   tokens over TTFT would mix two populations and count queueing and cached
   prefixes as reading: on the captured instance 20.9k tok/s, against the
   7.3k it read at.
+
+## Amendment: expert activity
+
+Basalt also counts how often each routed expert is looked up, and sends the counts
+as a map of up to 640 cells. `ExpertActivity` is that map, `expert_activity`, and
+the twenty-first group. It is not part of `ExpertPlacement`: an engine can know
+where its experts are and not count their use, and Basalt itself has no map before
+its first report.
+
+### Consequences
+
+- **A cell means one of two things, and the field says which.** Basalt v0.7.2
+  sends a sample of the experts, one to a cell. Later versions add neighbouring
+  experts up. `cells` is `Sampled` or `Summed`, so a panel never calls the lookups
+  of a sample the model's.
+- **Each poll declares the group for itself.** Basalt has it while its stats hold a
+  map that counts lookups. A dense model's map counts none, and a map that cannot
+  be read is no map.
+- **It has no history.** A map is about 5 KB, nearly as much as the rest of a
+  snapshot. The feed keeps the newest snapshot's alone, for a client to open with.
+- **All models has none.** Cell 40 of one model has nothing to do with cell 40 of
+  another.
+
+### Considered options
+
+- **Fields for the layer and the expert of a cell.** Basalt does not send how many
+  experts a layer has, so they would be a guess.
+- **Leave the group declared and the map `null` for a dense model.** Rejected: the
+  panel would then wait for a map that never comes.

@@ -90,7 +90,7 @@ Built by `Router.metrics` (`serve/router.py:219`) over `Service.metrics` (`serve
 | `requests[]` (newest first, 12 max) | finished requests: `id` (`r_NNNN`), `path, slot, time` (start, epoch s), `duration_s, finish` (`stop\|length\|cancel\|error\|disconnect`), `prompt_tokens, reused` (prefix-cache tokens), `output_tokens, prompt_ms, decode_tok_s` (engine `generated / decode_ms`), `ttft_s, hit_rate, pcie_share, ssd_share, drafts_offered, drafts_accepted, draft_len` | per request | `service.py:2311-2322` |
 | `best.decode` / `best.prefill` | fastest decode (at least 256 output tokens) and fastest read (at least 4096 newly read tokens) since the engine started | tok/s | `service.py:1232-1246` |
 | `totals` | cumulative since `since` (epoch s): `requests, prompt` (prompt tokens incl. reused), `reused, written` (output tokens), `prompt_ms, decode_ms, cost_usd` | counters | `service.py:2290-2294`, `:1166` |
-| `experts_map` | A **640-cell sample** of the `total` pairs, not per layer. Cell i is pair `(2i+1)*total/1280`, i.e. every 16th pair (`include/basalt/core/expert_map.hpp:19,31`). `tier[i]` is the home: 0 VRAM, 1 peer card, 2 RAM, 3 file. `routed[i]` is lookups/s over about the last 1 s of `XMAP` lines (0 after 2.5 s without lines). `recent[i]` is a lookup count decaying by 0.85 per second. Layer = pair / n_expert, but n_expert is not in the payload. | enum / lookups/s / count | `engine/console.py:177-260` |
+| `experts_map` | `null` before the engine's first `XMAP` line. In v0.7.2 a **640-cell sample** of the `total` pairs, not per layer. Later versions send another map, see [below](#the-expert-map-since-v073). Cell i is pair `(2i+1)*total/1280`, i.e. every 16th pair (`include/basalt/core/expert_map.hpp:19,31`). `tier[i]` is the home: 0 VRAM, 1 peer card, 2 RAM, 3 file. `routed[i]` is lookups/s over about the last 1 s of `XMAP` lines (0 after 2.5 s without lines). `recent[i]` is a lookup count decaying by 0.85 per second. Layer = pair / n_expert, but n_expert is not in the payload. | enum / lookups/s / count | `engine/console.py:177-260` |
 | `gaps` | decode-gap warnings: `counts{window_gpu, cpu_offload, kv, emit, idle, command, other}` (over-`bar_ms` gaps, counters), `gap_max_ms`, `slots{n: last gap ms}`, `decode_busy_s` + `decode_tokens` (engine time and tokens of decode windows only; their ratio is the engine-side decode rate), `engine_start` | counters / ms / s | `engine/console.py:270-287` |
 | `conversation` | `{parked, bytes, evictions, refused}` conversation cache, empty when off | gauge / counter | `service.py:1209` |
 | `hardware.gpus[]` | NVML, sampled every 1 s: `util` (%), `temp` (C), `power` (W), `mem_used`/`mem_total` (bytes), `sm_clock` (MHz), PCIe fields, plus `expert_slots`, `vram_parts{experts, kv, other}` | gauge | `serve/util/telemetry.py:158-190`, `engine/console.py:355-372` |
@@ -125,9 +125,16 @@ Prometheus counters are **process lifetime**, not engine lifetime. `basalt_promp
 - Prefill number: `live.prefill_tok_s_mean` while `reading`. Otherwise it is `(prompt_tokens - reused) / (prompt_ms/1000)` of the newest request that read at least 512 new tokens (`app.js:160-168,193-199`).
 - RAM bar: `ram_parts.experts`, `ram_parts.other`, and `ram_total - ram_used` (`app.js:773-775`). The VRAM bar uses `vram_parts` and `mem_total`.
 - "Experts in VRAM": `engine.expert_slots` of `engine.expert_total` (`app.js:778`).
-- Expert map: `experts_map.tier` for colour and `routed` for glow (`app.js:269-274`).
+- Expert map: `experts_map.tier` for colour and `routed` for glow (`app.js:269-274`). Later versions colour a cell by `recent` and heat it by `routed`, against the map's 30th and 97th percentile.
 
 The server publishes a frame whenever its change key moves (checked every 0.1 s) and at least once a second (`ui_state.py:39-59`). Measured: 6 frames in 5 s idle and 14 frames in 10 s across 3 requests.
+
+## The expert map since v0.7.3
+
+Read off the source of v0.12.0 (`include/basalt/core/expert_map.hpp`, `serve/engine/console.py`, `serve/service_status.py`), not captured. `experts_map` has a `kind`:
+
+- `experts`: `min(total, 576)` cells. Cell c is the **sum** of the pairs from `c*total/576` up to `(c+1)*total/576`, so the map holds every expert. `routed` and `recent` are rates and counts as before, of the whole cell. They move also when every expert is in VRAM.
+- `weights`: a dense model. `total` is the bytes of its layers, `tier` says where they are, and every count is 0.
 
 ## GB10 unified-memory caveats
 
@@ -135,7 +142,7 @@ The server publishes a frame whenever its change key moves (checked every 0.1 s)
 - `engine.vram_free_mib` is `cudaMemGetInfo`, which on GB10 reports system memory. Measured 59917 MiB, against `ram_total - ram_used` = 56782 MiB in the same snapshot. Inferred: Basalt's "VRAM free" overlaps system RAM.
 - The GPU expert cache (`expert_cache_mib` 17282, all 10240 experts) and the host expert copy (`ram_experts_mib` 17969, shown as `ram_parts.experts`) are two allocations in the same LPDDR5X pool. Inferred from the source, not measured: about 34 GiB of expert bytes in total.
 - `ram_used` (psutil) already includes the CUDA allocations, so `ram_parts.other` contains the GPU cache, KV and weights. Never add a Basalt "VRAM" figure to its RAM figure.
-- On stock v0.7.2, `experts_map.routed` stays 0 when every expert is in VRAM. This instance runs the patched build, where it moves (measured: a sum of 0 idle, up to 728 lookups/s while decoding).
+- On stock v0.7.2, `experts_map.routed` stays 0 when every expert is in VRAM, so the Expert activity panel looks idle while the model serves. v0.7.3 fixes it. The dashboard does not guess. This instance runs the patched build, where it moves (measured: a sum of 0 idle, up to 728 lookups/s while decoding).
 
 ## Detection signals
 
@@ -152,7 +159,7 @@ Detection needs no configuration. A host process is the Python server running `s
 
 Health and model come from the open `/health`: 200 is running, or loading while it says `loading`; 503 `starting` is loading. Each poll then makes up to three keyed requests:
 
-1. `GET /metrics`: the JSON stats document, for the model the server shows (`engine.model`), its request slots, its GPU expert cache and the experts' host-RAM copy, its read rate (`live.prefill_tok_s_mean`) and its request total (`totals.requests`). A 401/403 here is the "authentication required" state; health and model still show. A document naming another model than the one the poll is for (a swap not yet resolved) ends the poll: nothing of it is retained, and the model is resolved again, as after a restart.
+1. `GET /metrics`: the JSON stats document, for the model the server shows (`engine.model`), its request slots, its GPU expert cache and the experts' host-RAM copy, the map of the experts (`experts_map`), its read rate (`live.prefill_tok_s_mean`) and its request total (`totals.requests`). A 401/403 here is the "authentication required" state; health and model still show. A document naming another model than the one the poll is for (a swap not yet resolved) ends the poll: nothing of it is retained, and the model is resolved again, as after a restart.
 2. `GET /metrics?format=prometheus&model=<engine.model>`: the counters, gauges and histograms below.
 3. `GET /slots`, only while `basalt_requests_running` is above 0: Basalt adds a request's tokens to its counters when the request finishes, so the live decode rate adds what the running requests have generated so far (`generated`), and a slot in `prefill` says a read is running.
 
@@ -182,8 +189,9 @@ It never reads `/api/state/stream` (one of eight server-wide slots), `/api/monit
 | `experts_on_gpu` | `basalt_gpu_expert_slots`, every GPU summed | native |
 | `expert_gpu_cache_mib` | stats `engine.expert_cache_mib` (the scrape's `basalt_gpu_memory_part_bytes` is absent on GB10) | native |
 | `expert_host_ram_mib` | stats `engine.ram_experts_mib`; none when absent (the scrape's `basalt_ram_part_bytes{part="experts"}` reads 0 then, `engine/console.py:381`) | native |
+| `expert_activity` | stats `experts_map`: `total`, `routed` and `recent` to a tenth, and `cells`, which is `Sampled` without a `kind` and `Summed` for kind `experts`. None for kind `weights` or another one, for `null`, and for a map whose arrays differ in length or hold anything but counts. `tier` is not read | native |
 
-Not reported: batch size (no tokens-per-step counter), preemptions and swapped requests (stats-only, after the first request, some models only), queue time (TTFT includes it, nothing times it apart), KV cache use, and inter-token latency. Expert placement is declared only once a scrape of the served model serving shows routed experts (`basalt_experts`, read while `basalt_model_state` is idle, reading or generating); a dense model's Experts panel says "not reported". The GPU cache and the host-RAM copy are shown side by side, never summed.
+Not reported: batch size (no tokens-per-step counter), preemptions and swapped requests (stats-only, after the first request, some models only), queue time (TTFT includes it, nothing times it apart), KV cache use, and inter-token latency. Expert placement is declared only once a scrape of the served model serving shows routed experts (`basalt_experts`, read while `basalt_model_state` is idle, reading or generating); a dense model's Experts panel says "not reported". The GPU cache and the host-RAM copy are shown side by side, never summed. Expert activity is declared by each poll whose stats hold a map of experts.
 
 ### Raw completions have no latencies
 

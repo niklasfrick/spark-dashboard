@@ -17,8 +17,9 @@ draws them in a form.
 fields on the panel, `form` and `series`. A panel without a `form` is drawn in the
 recommended one.
 
-Five types keep a component of their own, because they show no plain numbers:
-Engine, All engines, GPU events, Inference requests and Logs. They offer no form.
+Six types keep a component of their own, because they show no plain numbers:
+Engine, All engines, GPU events, Expert activity, Inference requests and Logs. They
+offer no form.
 
 ## The rules
 

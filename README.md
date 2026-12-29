@@ -85,7 +85,8 @@ for details on what each script does.
 - Tokens per second (generation + prompt)
 - Time to first token, inter-token latency, end-to-end latency, queue time
 - Active/queued requests, batch size, request slots in use
-- Where a mixture-of-experts model keeps its experts (GPU cache, host RAM)
+- Where a mixture-of-experts model keeps its experts (GPU cache, host RAM), and a
+  map of them that lights up as they are used
 - KV cache utilization, prefix cache hit rate
 - Automatic engine discovery via process scan and Docker API
 - SLO goodput
@@ -182,7 +183,7 @@ Every panel the palette offers:
 | --- | --- | --- |
 | Per-GPU hardware | One GPU, by NVML index | GPU utilization, GPU temperature, GPU power, GPU clock, GPU memory, GPU fan, GPU PCIe, GPU events |
 | Host-wide hardware | Nothing | CPU utilization, CPU cores, Memory, Disk I/O, Network |
-| Engines | One engine, by endpoint | Engine, Prefill throughput, Decode throughput, Latency, SLO goodput, Requests, Cache, Speculative decoding, Experts, Inference requests, Logs |
+| Engines | One engine, by endpoint | Engine, Prefill throughput, Decode throughput, Latency, SLO goodput, Requests, Cache, Speculative decoding, Experts, Expert activity, Inference requests, Logs |
 | Engines | Nothing — every engine at once | All engines |
 
 ## Architecture
@@ -512,9 +513,16 @@ requests they cover. Serving a mixture-of-experts model, it also fills the Exper
 panel: how many of the routed experts its GPU expert cache holds, the GPU
 memory that cache takes, and the host RAM their copy takes. On a GB10 both come
 out of the one unified memory pool; the panel shows them side by side and never
-adds them up. The dashboard never reads Basalt's state stream, request
-monitor, `/status` or logs. Basalt has no `--demo` simulator. Notes on its
-routes and metrics are in [docs/engines/basalt.md](docs/engines/basalt.md).
+adds them up. The Expert activity panel, which you add to a page from the palette,
+is a map of the same experts: a cell lights up while the model looks its experts up
+and cools down after. Basalt
+v0.7.3 and later send up to 576 cells that hold them all, 17 or 18 of 10,240 to a
+cell. v0.7.2 sends one expert to a cell, 640 of them as a sample. While all
+experts are in the GPU cache it counts no lookups, and the map stays dark; update
+Basalt to see them. For a dense model both panels say "not reported". The dashboard
+never reads Basalt's state stream, request monitor, `/status` or logs. Basalt has
+no `--demo` simulator. Notes on its routes and metrics are in
+[docs/engines/basalt.md](docs/engines/basalt.md).
 
 TensorRT-LLM (`trtllm-serve`) is detected with no configuration: a host
 process running `trtllm-serve` (by any path, as its console script under
@@ -908,8 +916,8 @@ offers every type:
 | Heatmap, Cells | Many cores |
 | Table | Any value |
 
-The Engine, All engines, GPU events, Inference requests and Logs panels have one
-look and offer no chart type.
+The Engine, All engines, GPU events, Expert activity, Inference requests and Logs
+panels have one look and offer no chart type.
 
 A panel that is too small for the chosen type shows a denser one, and its settings
 say so. The panel goes back to your choice when you enlarge it.
@@ -1205,4 +1213,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md).
 MIT — see [LICENSE](./LICENSE).
 
 The Catppuccin presets use the [Catppuccin palette](https://github.com/catppuccin/palette),
-also MIT: [its license](./frontend/public/licenses/catppuccin-mit.txt).
+also MIT: [its license](./frontend/public/licenses/catppuccin-mit.txt). The map of
+the Expert activity panel comes from the dashboard of
+[Basalt](https://github.com/jesdga95/basalt), also MIT:
+[its license](./frontend/public/licenses/basalt-mit.txt).
