@@ -18,6 +18,7 @@ import type { DashboardPanel } from '@/lib/dashboard/schema'
 import { DescribedPanel } from './panels/DescribedPanel'
 import { EngineStatusPanel } from './panels/EngineStatusPanel'
 import { EnginesOverviewPanel } from './panels/EnginesOverviewPanel'
+import { ExpertActivityPanel } from './panels/ExpertActivityPanel'
 import { GpuEventsPanel } from './panels/GpuEventsPanel'
 import { InferenceTimelinePanel } from './panels/InferenceTimelinePanel'
 import { LogsPanel } from './panels/LogsPanel'
@@ -50,6 +51,7 @@ const panelContent: Partial<Record<PanelType, ComponentType<PanelContentProps>>>
   'engine-cache': DescribedPanel,
   'engine-spec-decode': DescribedPanel,
   'engine-experts': DescribedPanel,
+  'engine-expert-activity': ExpertActivityPanel,
   'engine-status': EngineStatusPanel,
   'engines-overview': EnginesOverviewPanel,
   'inference-timeline': InferenceTimelinePanel,

@@ -115,6 +115,7 @@ function makeEngine(tps: number | null): EngineSnapshot {
       experts_on_gpu: null,
       expert_gpu_cache_mib: null,
       expert_host_ram_mib: null,
+      expert_activity: null,
     },
     retained_since: null,
     recent_requests: [],

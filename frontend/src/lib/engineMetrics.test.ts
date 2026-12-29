@@ -61,6 +61,7 @@ function metrics(overrides: Partial<EngineMetrics> = {}): EngineMetrics {
     experts_on_gpu: null,
     expert_gpu_cache_mib: null,
     expert_host_ram_mib: null,
+    expert_activity: null,
     ...overrides,
   }
 }
@@ -159,7 +160,7 @@ describe('reportedMetricGroups', () => {
     // That backend filled every panel; an upgraded frontend in front of it
     // must not turn them all into placeholders.
     expect([...reportedMetricGroups({})]).toEqual([...METRIC_GROUPS])
-    expect(reportedMetricGroups({}).size).toBe(20)
+    expect(reportedMetricGroups({}).size).toBe(21)
   })
 })
 
@@ -188,6 +189,7 @@ describe('METRIC_GROUPS', () => {
       'TpotPercentiles',
       'RequestSlots',
       'ExpertPlacement',
+      'ExpertActivity',
     ])
   })
 })

@@ -419,6 +419,7 @@ describe('metricGroupName', () => {
       'TPOT percentiles',
       'request slots',
       'expert placement',
+      'expert activity',
     ])
   })
 })

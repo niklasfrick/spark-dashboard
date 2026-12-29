@@ -137,6 +137,7 @@ export const METRIC_GROUPS = [
   'TpotPercentiles',
   'RequestSlots',
   'ExpertPlacement',
+  'ExpertActivity',
 ] as const
 
 export type MetricGroup = (typeof METRIC_GROUPS)[number]
@@ -331,11 +332,29 @@ export interface EngineMetrics {
    *  from the GPU cache, also where GPU and host share one memory pool
    *  (GB10): the two are never summed. */
   expert_host_ram_mib: number | null
+  /** Live: how often each part of the experts is looked up. Of a history sent on
+   *  connect only the newest snapshot has it. Absent from an older backend. */
+  expert_activity?: ExpertActivity | null
   /** Engine state, not a metric, so it is in no metric group. The backend is
    *  still leaving out the first requests since it began to watch the engine or
    *  saw it restart: they count in no figure. It does not say whether the engine
    *  answered any before that. */
   warming_up: boolean
+}
+
+/** How often a mixture-of-experts model looks up each part of its routed
+ *  experts: a map of cells, in the engine's own order. */
+export interface ExpertActivity {
+  /** The model's routed experts, one per (layer, expert) pair. */
+  total: number
+  /** A cell is one expert, picked at even steps through all of them, or a run of
+   *  neighbouring experts added up. */
+  cells: 'Sampled' | 'Summed'
+  /** Each cell's lookups a second, over about the last second. */
+  routed: number[]
+  /** Each cell's recent lookups: a count that fades within seconds. As many as
+   *  `routed` has. */
+  recent: number[]
 }
 
 export interface EngineSnapshot {

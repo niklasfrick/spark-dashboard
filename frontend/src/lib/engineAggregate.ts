@@ -560,6 +560,8 @@ export function asEngineMetrics(aggregate: AggregateSnapshot): EngineMetrics | n
     experts_on_gpu: aggregate.experts_on_gpu,
     expert_gpu_cache_mib: aggregate.expert_gpu_cache_mib,
     expert_host_ram_mib: aggregate.expert_host_ram_mib,
+    // A map of one model's experts has no counterpart in another's.
+    expert_activity: null,
     warming_up: aggregate.warming_up,
   }
 }
