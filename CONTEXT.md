@@ -16,7 +16,16 @@ in [`docs/adr/`](./docs/adr/).
 **Operator**:
 The person running the dashboard on their own machine. There are no accounts,
 roles or per-user state — every operator on an instance sees the same thing.
-_Avoid_: user, admin, viewer
+Whoever reaches the private port is one. Whoever is meant to look and not to
+touch is a **visitor**.
+_Avoid_: user, admin, viewer (the public page in the code, and no person)
+
+**Visitor**:
+Someone who looks at the **public dashboard** on its own port. A visitor changes
+nothing there and is told what a panel shows, never how to set something up or
+put it right. Their own browser keeps the theme, the engine rotation, the latency
+statistic and the SLO objectives, as it does for an operator.
+_Avoid_: guest, viewer, user, public user
 
 **Engine**:
 An inference server on the host, detected by process scan or the Docker API and
@@ -26,6 +35,15 @@ since a host can run several of the same type. An engine serves one model, or �
 for an engine type that loads on demand — several that come and go; it is one
 engine either way.
 _Avoid_: server, model, backend (the backend is the Rust process)
+
+**Engine alias**:
+What stands for an engine's endpoint on the **public dashboard**:
+`engine-9c136dfa`, made from the endpoint and the same in every release. A pin
+in the public document holds it. The interface leaves it out unless another
+engine has the same engine type and the same model, and is then told apart by
+it. It keeps the endpoint off the page and out of the feed, and does not keep it
+secret: someone who wants to can work out a LAN address and its port from it.
+_Avoid_: engine id, public endpoint, anonymized endpoint
 
 **Engine type**:
 Which inference server software an engine is (vLLM, SGLang, llama.cpp, infernix, Hibana,
@@ -117,7 +135,7 @@ _Avoid_: display name, pretty name
 The id an engine's own API lists its model under (`qwen4-35b-a3b`), which is
 what a client asks for. The operator can set it to anything, so it is always
 shown beside the official name.
-_Avoid_: alias, slug
+_Avoid_: alias (an **engine alias** stands for an address), slug
 
 **GPU index**:
 The integer NVML reports for a device, and the identity a panel pins to. GPUs
@@ -160,7 +178,9 @@ _Avoid_: clear stats, reset counters (the engine's own counters are untouched)
 **Metrics contract**:
 The JSON snapshot shape the backend broadcasts over the WebSocket and the
 frontend types mirror. It is the project's **only** cross-language contract —
-see [ADR-0002](./docs/adr/0002-configuration-is-an-opaque-document.md).
+see [ADR-0002](./docs/adr/0002-configuration-is-an-opaque-document.md). The
+**public dashboard** gets the same shape with other contents: an **engine alias**
+for an endpoint, and no model paths.
 _Avoid_: API schema, protocol
 
 ### The dashboard an operator arranges
@@ -420,12 +440,31 @@ for, only ever adds a page, and never changes what a fresh install opens on.
 _Avoid_: template, seed, preset (the preset is what renders when nothing is
 stored), default layout
 
+### The dashboard visitors see
+
+**Public dashboard**:
+A second dashboard of the instance, for **visitors**, on a port of its own. There
+is one only while `--public-port` is set. That port serves this dashboard, its
+metrics and nothing else, and nothing on it writes. The operator edits it from the
+private dashboard, under `/public`, where a banner names it. Its metrics are those
+of every GPU and engine on the host, whichever panels it shows. See
+[ADR-0010](./docs/adr/0010-the-public-dashboard-has-its-own-port.md).
+_Avoid_: public page (it has pages), read-only dashboard (**read-only mode** is
+something else), guest view, kiosk
+
+**Private dashboard**:
+The operator's own dashboard, where it has to be told from the public one. It is
+private by the port being kept from strangers. It has no login.
+_Avoid_: admin dashboard, internal dashboard, main dashboard
+
 ### What is stored, and where
 
 **Dashboard configuration**:
-The single, instance-scoped, versioned JSON document holding every page and every
-panel. Shared by everyone who opens the instance, last write wins. `document` is
-the accepted short form in frontend code (`DashboardDocument`).
+The instance-scoped, versioned JSON document holding every page and every panel of
+a dashboard. Shared by everyone who opens that dashboard, last write wins. An
+instance has one, and a second one for its **public dashboard**, under the same
+rules. `document` is the accepted short form in frontend code
+(`DashboardDocument`).
 _Avoid_: settings, preferences, layout file, per-user config
 
 **Schema version**:
@@ -451,16 +490,18 @@ frontend.
 _Avoid_: stats file, metrics database, cache
 
 **State directory**:
-The one writable directory the server owns, holding `dashboards.json` and
-`retention.json`. Defaults
+The one writable directory the server owns, holding `dashboards.json`,
+`public-dashboard.json` and `retention.json`. Defaults
 to `/var/lib/spark-dashboard` — a systemd `StateDirectory=` grant, a Docker named
 volume — and moves with `--state-dir` / `SPARK_DASHBOARD_STATE_DIR`.
 _Avoid_: data directory, config directory, storage path
 
 **Read-only mode**:
 What the dashboard runs in when the state directory was not writable at startup:
-reads work, writes are refused with `503`, every `/api/dashboard` response
-carries `x-spark-dashboard-read-only: true`, and a banner says so. Falling back
+reads work, writes are refused with `503`, every `/api/dashboard` and
+`/api/public-dashboard` response carries `x-spark-dashboard-read-only: true`, and a
+banner says so. It is about the operator. The **public dashboard** is view-only for
+a visitor whether or not the state directory can be written. Falling back
 to browser-local storage is prohibited. Retention is loaded from the retention
 file and kept in memory from there, and a retention reset is refused like any
 other write.
@@ -469,12 +510,18 @@ _Avoid_: degraded mode, offline mode
 ## Out of scope
 
 Recorded so it is not re-argued. Each of these was considered during the
-dashboard rework (#68, spec #70) and deliberately left out.
+dashboard rework (#68, spec #70), or since, and deliberately left out.
 
 - **Import and export of the configuration.** Sharing the document would turn
   its schema into a public contract and multiply the migration burden for a thin
   use case on a single-instance tool. The file's location is documented instead
   (README, `deploy/docker/docker.md`): copying it is the backup story.
+- **Accounts or a password on the public dashboard.** It is there to be seen by
+  anyone, and the project has no identity system to hang them on. A reverse proxy
+  can ask for one. See
+  [ADR-0010](./docs/adr/0010-the-public-dashboard-has-its-own-port.md).
+- **More than one public dashboard.** It can have any number of pages, and each has
+  its own URL. A second one would need a port, a document and an editor of its own.
 - **Per-user layouts.** They require an identity system this project
   deliberately does not have. See
   [ADR-0003](./docs/adr/0003-instance-scoped-last-write-wins-configuration.md).
