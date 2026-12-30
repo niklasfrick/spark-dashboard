@@ -101,7 +101,7 @@ look at it and cannot change it. It is off until you give it a port in `.env`:
 SPARK_DASHBOARD_PUBLIC_PORT=3001
 ```
 
-After `docker compose up -d`, edit it from the normal dashboard on
+After `docker compose up -d`, edit it from the private dashboard on
 `SPARK_DASHBOARD_PORT`, and open `http://<host>:3001` to see what visitors see.
 
 **Forward only the public port to the outside, never the private one.** The
@@ -111,17 +111,22 @@ private dashboard to an address that visitors cannot reach, for example
 `SPARK_DASHBOARD_BIND=127.0.0.1`.
 
 The public port serves the public dashboard, the live figures and the app's own
-files. Any other path answers 404, `/healthz` and the log viewer included. At
-most 100 visitors can watch at once.
+files. Any other path answers 404, `/healthz` and the log viewer included.
 
 The live figures are those of every GPU and engine on the host, whichever panels
 the public dashboard shows, so a visitor can read all of them in the browser's
-developer tools. Engine addresses are replaced by an alias such as
-`engine-9c136dfa`, and model paths by their last part.
+developer tools. In place of an engine address they hold an alias such as
+`engine-9c136dfa`, and in place of a model path its last part. The alias keeps the
+address off the page and out of the feed, but someone who wants to can work out a LAN
+address and its port from it. The [README](../../README.md#public-dashboard) lists
+what visitors receive.
 
-A reverse proxy in front of the public port needs no path rules. It must pass
-WebSockets and the browser's `Host` header through unchanged (nginx:
-`proxy_set_header Host $host;`).
+Put a reverse proxy or a tunnel in front of the public port, for TLS and for rate
+limiting. The app speaks plain HTTP. The public port holds at most 256 connections
+open and lets at most 100 visitors watch at once. It limits no rate and does not tell
+visitors apart, so without a limit per address one client can take every place. The
+proxy needs no path rules. It must pass WebSockets and the browser's `Host` header
+through unchanged (nginx: `proxy_set_header Host $host;`).
 
 With bridge networking, add the override that publishes the port:
 
@@ -129,6 +134,8 @@ With bridge networking, add the override that publishes the port:
 docker compose -f docker-compose.yml -f docker-compose.bridge.yml \
   -f docker-compose.bridge-public.yml up -d
 ```
+
+With plain `docker run`, add `-e SPARK_DASHBOARD_PUBLIC_PORT=3001 -p 3001:3001`.
 
 ## Saved dashboards (persistent state)
 
