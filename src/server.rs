@@ -1,15 +1,16 @@
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{DefaultBodyLimit, FromRef, Query, State};
-use axum::response::IntoResponse;
-use axum::{
-    routing::{delete, get},
-    Router,
-};
+use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::middleware::map_response;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, MethodRouter};
+use axum::Router;
 use rust_embed::Embed;
 use std::sync::Arc;
 
-use crate::config_store::{ConfigStore, MAX_DOCUMENT_BYTES};
+use crate::config_store::{ConfigStore, Document, Private, MAX_DOCUMENT_BYTES};
 use crate::engines::retention::Retention;
 use crate::engines::EngineType;
 use crate::feed::MetricsFeed;
@@ -17,6 +18,9 @@ use crate::feed::MetricsFeed;
 #[derive(Embed)]
 #[folder = "frontend/dist"]
 struct FrontendAssets;
+
+/// The app shell among the [`FrontendAssets`].
+const SHELL: &str = "index.html";
 
 /// Reports that the dashboard configuration cannot be saved, so the client can
 /// show its read-only banner *before* the operator arranges panels and tries.
@@ -29,7 +33,7 @@ const READ_ONLY_HEADER: &str = "x-spark-dashboard-read-only";
 #[derive(Clone)]
 pub struct AppState {
     pub feed: Arc<MetricsFeed>,
-    pub config: Arc<ConfigStore>,
+    pub config: Arc<ConfigStore<Private>>,
     pub retention: Arc<Retention>,
 }
 
@@ -40,14 +44,13 @@ impl FromRef<AppState> for Arc<MetricsFeed> {
 }
 
 pub fn create_router(state: AppState) -> Router {
+    let read_only = read_only_header(&state.config);
     let api = Router::new()
+        .route("/dashboard", document_routes(state.config.clone()))
         .route(
-            "/dashboard",
-            get(get_dashboard)
-                .put(put_dashboard)
-                .delete(delete_dashboard),
+            "/retention",
+            with_headers(delete(delete_retention), read_only),
         )
-        .route("/retention", delete(delete_retention))
         // One cap, enforced twice at the same threshold: the layer stops the
         // server buffering anything larger, and the handler rejects a body that
         // is exactly one byte over so the limit is ours rather than a tower
@@ -85,35 +88,56 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
+/// The API of one stored document: read, replace, remove.
+fn document_routes<D: Document, S: Clone + 'static>(store: Arc<ConfigStore<D>>) -> MethodRouter<S> {
+    let headers = read_only_header(&store);
+    let routes = get(get_document)
+        .put(put_document)
+        .delete(delete_document)
+        .with_state(store);
+    with_headers(routes, headers)
+}
+
+fn read_only_header<D: Document>(store: &ConfigStore<D>) -> HeaderMap {
+    let read_only = if store.is_read_only() {
+        "true"
+    } else {
+        "false"
+    };
+    HeaderMap::from_iter([(
+        HeaderName::from_static(READ_ONLY_HEADER),
+        HeaderValue::from_static(read_only),
+    )])
+}
+
+/// `routes`, with `headers` on every response, a refusal included.
+fn with_headers<S: Clone + 'static>(
+    routes: MethodRouter<S>,
+    headers: HeaderMap,
+) -> MethodRouter<S> {
+    routes.layer(map_response(move |mut response: Response| {
+        let headers = headers.clone();
+        async move {
+            response.headers_mut().extend(headers);
+            response
+        }
+    }))
+}
+
 /// Returns the stored document verbatim, or `204 No Content` when nothing has
 /// been stored. Absence is not an error — it is what a fresh install and a reset
 /// both look like, and the client renders the default preset for it.
-async fn get_dashboard(State(state): State<AppState>) -> impl IntoResponse {
-    match state.config.load().await {
-        Ok(Some(document)) => (
-            axum::http::StatusCode::OK,
-            [
-                (
-                    axum::http::header::CONTENT_TYPE,
-                    // The server does not parse the document; this describes the
-                    // media type the resource is defined to carry, not a claim
-                    // that these particular bytes were validated.
-                    "application/json".to_string(),
-                ),
-                (
-                    axum::http::HeaderName::from_static(READ_ONLY_HEADER),
-                    state.config.is_read_only().to_string(),
-                ),
-            ],
-            document,
-        )
-            .into_response(),
-        Ok(None) => no_content(&state),
+async fn get_document<D: Document>(State(store): State<Arc<ConfigStore<D>>>) -> Response {
+    match store.load().await {
+        // The server does not parse the document; the media type is the one
+        // the resource is defined to carry, not a claim that these particular
+        // bytes were validated.
+        Ok(Some(document)) => ([(CONTENT_TYPE, "application/json")], document).into_response(),
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => {
-            tracing::error!("reading the dashboard configuration failed: {err}");
+            tracing::error!("reading {} failed: {err}", D::FILE_NAME);
             (
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                read_only_headers(&state),
+                StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to read the dashboard configuration",
             )
                 .into_response()
@@ -123,41 +147,43 @@ async fn get_dashboard(State(state): State<AppState>) -> impl IntoResponse {
 
 /// Replaces the document wholesale. The body is stored exactly as received —
 /// no parsing, no validation, no schema knowledge on this side of the wire.
-async fn put_dashboard(State(state): State<AppState>, body: Bytes) -> impl IntoResponse {
+async fn put_document<D: Document>(
+    State(store): State<Arc<ConfigStore<D>>>,
+    body: Bytes,
+) -> Response {
     if body.len() > MAX_DOCUMENT_BYTES {
         return (
-            axum::http::StatusCode::PAYLOAD_TOO_LARGE,
-            read_only_headers(&state),
+            StatusCode::PAYLOAD_TOO_LARGE,
             "Dashboard configuration exceeds the size limit",
         )
             .into_response();
     }
 
-    if state.config.is_read_only() {
-        return read_only_response(&state);
+    if store.is_read_only() {
+        return read_only_response();
     }
 
-    match state.config.store(&body).await {
-        Ok(()) => no_content(&state),
+    match store.store(&body).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => {
-            tracing::error!("writing the dashboard configuration failed: {err}");
-            write_failed_response(&state)
+            tracing::error!("writing {} failed: {err}", D::FILE_NAME);
+            write_failed_response()
         }
     }
 }
 
 /// Removes the document, which is how a reset works: "the default preset" *is*
 /// "the file does not exist".
-async fn delete_dashboard(State(state): State<AppState>) -> impl IntoResponse {
-    if state.config.is_read_only() {
-        return read_only_response(&state);
+async fn delete_document<D: Document>(State(store): State<Arc<ConfigStore<D>>>) -> Response {
+    if store.is_read_only() {
+        return read_only_response();
     }
 
-    match state.config.delete().await {
-        Ok(()) => no_content(&state),
+    match store.delete().await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => {
-            tracing::error!("deleting the dashboard configuration failed: {err}");
-            write_failed_response(&state)
+            tracing::error!("deleting {} failed: {err}", D::FILE_NAME);
+            write_failed_response()
         }
     }
 }
@@ -182,11 +208,10 @@ struct RetentionTarget {
 async fn delete_retention(
     State(state): State<AppState>,
     target: Result<Query<RetentionTarget>, QueryRejection>,
-) -> impl IntoResponse {
+) -> Response {
     let Ok(Query(target)) = target else {
         return (
-            axum::http::StatusCode::BAD_REQUEST,
-            read_only_headers(&state),
+            StatusCode::BAD_REQUEST,
             "A retention reset names engine_type, endpoint and, if the engine has one, model",
         )
             .into_response();
@@ -194,8 +219,7 @@ async fn delete_retention(
 
     if state.config.is_read_only() {
         return (
-            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            read_only_headers(&state),
+            StatusCode::SERVICE_UNAVAILABLE,
             "Retention storage is read-only",
         )
             .into_response();
@@ -207,12 +231,11 @@ async fn delete_retention(
         target.model.as_deref(),
     );
     match reset.await {
-        Ok(()) => no_content(&state),
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => {
             tracing::error!("storing the retention reset failed: {err}");
             (
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                read_only_headers(&state),
+                StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to store the retention reset",
             )
                 .into_response()
@@ -220,23 +243,18 @@ async fn delete_retention(
     }
 }
 
-async fn api_not_found() -> impl IntoResponse {
+async fn api_not_found() -> Response {
     not_found()
 }
 
-fn not_found() -> axum::response::Response {
-    (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response()
-}
-
-fn no_content(state: &AppState) -> axum::response::Response {
-    (axum::http::StatusCode::NO_CONTENT, read_only_headers(state)).into_response()
+fn not_found() -> Response {
+    (StatusCode::NOT_FOUND, "Not Found").into_response()
 }
 
 /// This instance cannot save at all, and no retry will change that.
-fn read_only_response(state: &AppState) -> axum::response::Response {
+fn read_only_response() -> Response {
     (
-        axum::http::StatusCode::SERVICE_UNAVAILABLE,
-        read_only_headers(state),
+        StatusCode::SERVICE_UNAVAILABLE,
         "Dashboard configuration storage is read-only",
     )
         .into_response()
@@ -246,24 +264,16 @@ fn read_only_response(state: &AppState) -> axum::response::Response {
 /// full or failing disk, say. Deliberately *not* the read-only response: that
 /// one promises a permanent condition the client should surface as a banner,
 /// and the read-only header would contradict it.
-fn write_failed_response(state: &AppState) -> axum::response::Response {
+fn write_failed_response() -> Response {
     (
-        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-        read_only_headers(state),
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Failed to save the dashboard configuration",
     )
         .into_response()
 }
 
-fn read_only_headers(state: &AppState) -> [(axum::http::HeaderName, String); 1] {
-    [(
-        axum::http::HeaderName::from_static(READ_ONLY_HEADER),
-        state.config.is_read_only().to_string(),
-    )]
-}
-
-async fn static_handler(uri: axum::http::Uri) -> impl IntoResponse {
-    let mut path = uri.path().trim_start_matches('/');
+async fn static_handler(uri: axum::http::Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
 
     // The nested API router's own fallback catches most unmatched API paths, but
     // not the bare prefix (`/api`, `/api/`), which never routes into the nest.
@@ -272,32 +282,17 @@ async fn static_handler(uri: axum::http::Uri) -> impl IntoResponse {
         return not_found();
     }
 
-    if path.is_empty() {
-        path = "index.html";
-    }
+    // SPA fallback: any path that is no embedded file is the app shell's.
+    embedded_file(path)
+        .or_else(|| embedded_file(SHELL))
+        .unwrap_or_else(not_found)
+}
 
-    // Try exact file match first
-    if let Some(file) = FrontendAssets::get(path) {
-        let mime = mime_guess::from_path(path).first_or_octet_stream();
-        return (
-            axum::http::StatusCode::OK,
-            [(axum::http::header::CONTENT_TYPE, mime.as_ref().to_string())],
-            file.data.into_owned(),
-        )
-            .into_response();
-    }
-
-    // SPA fallback: serve index.html for any unmatched route
-    if let Some(index) = FrontendAssets::get("index.html") {
-        return (
-            axum::http::StatusCode::OK,
-            [(axum::http::header::CONTENT_TYPE, "text/html".to_string())],
-            index.data.into_owned(),
-        )
-            .into_response();
-    }
-
-    (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response()
+/// The embedded frontend file at `path`, `None` when there is none.
+fn embedded_file(path: &str) -> Option<Response> {
+    let file = FrontendAssets::get(path)?;
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    Some(([(CONTENT_TYPE, mime.as_ref())], file.data).into_response())
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@
 //! reads it as "render the default preset".
 
 use std::io;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -23,16 +24,29 @@ use tokio::io::AsyncWriteExt;
 /// expected to come close to it.
 pub const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
 
-const DOCUMENT_FILE_NAME: &str = "dashboards.json";
-
-/// Reads and writes the dashboard configuration document.
-#[derive(Debug)]
-pub struct ConfigStore {
-    path: PathBuf,
-    read_only: bool,
+/// Which document a [`ConfigStore`] holds. A type rather than a value, so that
+/// a route given the store of another document does not compile.
+pub trait Document: Send + Sync + 'static {
+    const FILE_NAME: &'static str;
 }
 
-impl ConfigStore {
+/// The configuration of the private dashboard.
+#[derive(Debug)]
+pub enum Private {}
+
+impl Document for Private {
+    const FILE_NAME: &'static str = "dashboards.json";
+}
+
+/// Reads and writes the dashboard configuration document `D`.
+#[derive(Debug)]
+pub struct ConfigStore<D> {
+    path: PathBuf,
+    read_only: bool,
+    document: PhantomData<D>,
+}
+
+impl<D: Document> ConfigStore<D> {
     /// Prepares the state directory and probes whether it can be written to.
     ///
     /// A directory that cannot be created or written is not fatal: the server
@@ -41,7 +55,7 @@ impl ConfigStore {
     /// back to browser-local storage is deliberately not an option — the
     /// configuration is shared by everyone who opens the instance.
     pub async fn new(state_dir: &Path) -> Self {
-        let path = state_dir.join(DOCUMENT_FILE_NAME);
+        let path = state_dir.join(D::FILE_NAME);
 
         let writable = match tokio::fs::create_dir_all(state_dir).await {
             Ok(()) => probe_writable(state_dir).await,
@@ -56,15 +70,17 @@ impl ConfigStore {
 
         if !writable {
             tracing::warn!(
-                "state directory {} is not writable; the dashboard configuration \
-                 cannot be saved and the dashboard will run read-only",
-                state_dir.display()
+                "state directory {} is not writable; {} cannot be saved and its \
+                 dashboard will run read-only",
+                state_dir.display(),
+                D::FILE_NAME
             );
         }
 
         Self {
             path,
             read_only: !writable,
+            document: PhantomData,
         }
     }
 
@@ -178,7 +194,7 @@ mod tests {
     #[tokio::test]
     async fn load_reports_absent_when_nothing_is_stored() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path()).await;
+        let store = ConfigStore::<Private>::new(dir.path()).await;
 
         assert_eq!(store.load().await.unwrap(), None);
     }
@@ -186,7 +202,7 @@ mod tests {
     #[tokio::test]
     async fn store_then_load_round_trips_byte_identically() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path()).await;
+        let store = ConfigStore::<Private>::new(dir.path()).await;
 
         store.store(b"{\"schemaVersion\":1}").await.unwrap();
 
@@ -199,7 +215,7 @@ mod tests {
     #[tokio::test]
     async fn store_round_trips_bytes_the_server_cannot_interpret() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path()).await;
+        let store = ConfigStore::<Private>::new(dir.path()).await;
 
         // Not JSON, not even UTF-8. The store must not care.
         let opaque = [0xff, 0xfe, 0x00, 0x01, b'n', b'o', b't', b' ', b'j'];
@@ -211,7 +227,7 @@ mod tests {
     #[tokio::test]
     async fn store_replaces_the_previous_document_wholesale() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path()).await;
+        let store = ConfigStore::<Private>::new(dir.path()).await;
 
         store.store(b"first-and-considerably-longer").await.unwrap();
         store.store(b"second").await.unwrap();
@@ -222,7 +238,7 @@ mod tests {
     #[tokio::test]
     async fn store_leaves_no_temporary_files_behind() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path()).await;
+        let store = ConfigStore::<Private>::new(dir.path()).await;
 
         store.store(b"{}").await.unwrap();
 
@@ -231,13 +247,13 @@ mod tests {
         while let Some(entry) = entries.next_entry().await.unwrap() {
             names.push(entry.file_name().to_string_lossy().into_owned());
         }
-        assert_eq!(names, vec![DOCUMENT_FILE_NAME.to_string()]);
+        assert_eq!(names, vec![Private::FILE_NAME.to_string()]);
     }
 
     #[tokio::test]
     async fn delete_removes_the_document_and_load_reports_absent() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path()).await;
+        let store = ConfigStore::<Private>::new(dir.path()).await;
 
         store.store(b"{}").await.unwrap();
         store.delete().await.unwrap();
@@ -248,7 +264,7 @@ mod tests {
     #[tokio::test]
     async fn delete_succeeds_when_no_document_is_stored() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path()).await;
+        let store = ConfigStore::<Private>::new(dir.path()).await;
 
         store.delete().await.expect("deleting an absent document");
     }
@@ -258,7 +274,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let nested = dir.path().join("deeper").join("still");
 
-        let store = ConfigStore::new(&nested).await;
+        let store = ConfigStore::<Private>::new(&nested).await;
 
         assert!(!store.is_read_only());
         assert!(nested.is_dir());
@@ -275,7 +291,7 @@ mod tests {
 
         // Seed a document while the directory is still writable, so the read
         // path has something to return once it is locked down.
-        tokio::fs::write(state_dir.join(DOCUMENT_FILE_NAME), b"{\"seeded\":true}")
+        tokio::fs::write(state_dir.join(Private::FILE_NAME), b"{\"seeded\":true}")
             .await
             .unwrap();
         tokio::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o555))
@@ -290,7 +306,7 @@ mod tests {
             return;
         }
 
-        let store = ConfigStore::new(&state_dir).await;
+        let store = ConfigStore::<Private>::new(&state_dir).await;
 
         assert!(store.is_read_only(), "read-only directory must be detected");
         assert_eq!(
@@ -315,7 +331,7 @@ mod tests {
         let state_dir = dir.path().join("state");
         tokio::fs::create_dir(&state_dir).await.unwrap();
 
-        let store = ConfigStore::new(&state_dir).await;
+        let store = ConfigStore::<Private>::new(&state_dir).await;
         store.store(b"original").await.unwrap();
 
         tokio::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o555))
