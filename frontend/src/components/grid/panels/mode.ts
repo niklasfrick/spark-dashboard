@@ -295,8 +295,8 @@ export function drawnForm(
 ): Drawn {
   const family = description.source === 'host' && description.family !== undefined
   let form = chosen ?? description.auto
-  const fits = (form: PanelForm, readings: readonly SeriesReading[], box: ElementSize) =>
-    formFits(title, form, readings, box, actions)
+  const fits = (form: PanelForm, readings: readonly SeriesReading[], box: ElementSize, spared = 0) =>
+    formFits(title, form, readings, box, actions, spared)
   while (!fits(form, readings, box)) {
     const denser = denserForm(form, readings, family)
     if (denser === null) break
@@ -315,7 +315,7 @@ export function drawnForm(
       insteadOf && !family && lacks === 'room' && asked.every((one) => fits(insteadOf, [one], box))
         ? asked.length
         : null,
-    counts: countsUnder(form, readings, box, (spared) => fits(form, readings, spared)),
+    counts: countsUnder(form, readings, box, fits(form, readings, box, COUNTS_PX)),
   }
 }
 
@@ -325,13 +325,11 @@ function countsUnder(
   form: PanelForm,
   readings: readonly SeriesReading[],
   box: ElementSize,
-  fits: (box: ElementSize) => boolean,
+  fits: boolean,
 ): readonly SeriesReading[] {
   if (!isTrendForm(form) && form !== 'gauge' && form !== 'level') return []
   if (panelDensity(box) === 'small') return []
-  const { height } = box
-  const spared = { ...box, height: height - COUNTS_PX }
-  if (height > 0 && (height < COUNTS_FROM_PX || !fits(spared))) return []
+  if (!fits || (box.height > 0 && box.height < COUNTS_FROM_PX)) return []
   return readings.filter(({ charted, max }) => !charted && max === null)
 }
 
@@ -482,6 +480,8 @@ function formFits(
   readings: readonly SeriesReading[],
   box: ElementSize,
   actions: number,
+  /** The height of the body that something else takes. */
+  spared: number,
 ): boolean {
   const drawn = readingsFor(form, readings)
   // One part of a whole is an area; nothing to draw is no form at all.
@@ -489,7 +489,9 @@ function formFits(
   if (box.width <= 0 || box.height <= 0) return true
 
   const { figures, headed, figure } = headerOf(title, form, readings, box, actions)
-  const { width, height } = bodyBox(box, figures, figure, headed.length)
+  const body = bodyBox(box, figures, figure, headed.length)
+  const width = body.width
+  const height = body.height - spared
   const several = drawn.length > 1
 
   switch (form) {
