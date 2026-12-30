@@ -79,13 +79,22 @@ const addShortenTotals: DashboardMigration = {
 }
 
 /**
+ * v5 → v6: the Memory panel gained the series `swap` and `pressure`. Additive: a
+ * panel without a choice of series shows them, and one with a choice keeps it.
+ */
+const addSwapAndPressure: DashboardMigration = {
+  from: 5,
+  migrate: (document) => ({ ...document }),
+}
+
+/**
  * The real path, targeting the current version.
  *
  * Adding a migration means appending it here, bumping
  * `DASHBOARD_SCHEMA_VERSION`, and adding a fixture to `migrations.test.ts`.
  */
 export const DASHBOARD_MIGRATION_PATH: MigrationPath = {
-  migrations: [addPageSource, addPanelForm, addColors, addShortenTotals],
+  migrations: [addPageSource, addPanelForm, addColors, addShortenTotals, addSwapAndPressure],
   target: DASHBOARD_SCHEMA_VERSION,
 }
 

@@ -38,6 +38,8 @@ export type Unit =
   | 'percent'
   /** A percentage whose tenths matter: 99.4% goodput is not 100%. */
   | 'percent-tenths'
+  /** One that matters from its first hundredth on: 0.04% pressure is not none. */
+  | 'percent-hundredths'
   | 'celsius'
   | 'watts'
   | 'mhz'
@@ -506,6 +508,25 @@ export const PANEL_DESCRIPTIONS: Record<DescribedPanelType, PanelDescription> = 
         unit: 'bytes',
         history: 'memoryFree',
         read: ({ memory }) => memoryParts(memory).free,
+      },
+      {
+        id: 'swap',
+        label: 'Swap',
+        color: 1,
+        unit: 'bytes',
+        read: ({ memory }) => memory.swap_used_bytes,
+        detail: ({ memory }) =>
+          memory.swap_total_bytes > 0
+            ? `${formatGiB(memory.swap_used_bytes)} / ${formatGiB(memory.swap_total_bytes)}`
+            : null,
+      },
+      {
+        id: 'pressure',
+        label: 'Pressure',
+        color: 3,
+        unit: 'percent-hundredths',
+        read: ({ memory }) => memory.pressure_some_avg10_percent,
+        missing: 'unavailable',
       },
     ],
   },

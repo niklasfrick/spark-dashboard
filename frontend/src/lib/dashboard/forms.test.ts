@@ -84,7 +84,7 @@ describe('offeredForms', () => {
 describe('the form names', () => {
   it('are pinned, because saved documents hold them', () => {
     // Changing these is a new version with a migration, not an edit here.
-    expect(DASHBOARD_SCHEMA_VERSION).toBe(5)
+    expect(DASHBOARD_SCHEMA_VERSION).toBe(6)
     expect(PANEL_FORMS).toEqual([
       'figure',
       'gauge',
@@ -182,7 +182,7 @@ describe('readSeriesSelection', () => {
 
 describe('defaultSeries', () => {
   it('is the sum alone, but in a stack, which adds the parts up, and a table, which lists them', () => {
-    const every = ['used', 'gpu', 'cpu', 'cache', 'free']
+    const every = ['used', 'gpu', 'cpu', 'cache', 'free', 'swap', 'pressure']
     const shown = offeredForms('memory').map((form) => [form, defaultSeries('memory', form)])
     expect(Object.fromEntries(shown)).toEqual({
       figure: ['used'],
@@ -204,7 +204,7 @@ describe('defaultSeries', () => {
   })
 
   it('is what goes without saying: any other choice is stored, all of them too', () => {
-    const every = ['used', 'gpu', 'cpu', 'cache', 'free']
+    const every = ['used', 'gpu', 'cpu', 'cache', 'free', 'swap', 'pressure']
     expect(readSeriesSelection(['used'], 'memory', 'line')).toBeUndefined()
     expect(readSeriesSelection(['used'], 'memory', 'stacked')).toEqual(['used'])
     expect(readSeriesSelection(every, 'memory', 'line')).toEqual(every)
@@ -223,6 +223,8 @@ describe('formDraws', () => {
     expect(formDraws('stacked', 'memory', 'cache')).toBe(true)
     expect(formDraws('stacked', 'memory', 'used')).toBe(true)
     expect(formDraws('stacked', 'memory', 'free')).toBe(false)
+    // Written under it.
+    expect(formDraws('stacked', 'memory', 'swap')).toBe(true)
   })
 
   it('leaves out of a gauge what has no full scale', () => {

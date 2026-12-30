@@ -494,6 +494,8 @@ export function formatReading(
       return { value: fmtInt(value), unit: '%' }
     case 'percent-tenths':
       return { value: value.toFixed(value >= 99.95 ? 0 : 1), unit: '%' }
+    case 'percent-hundredths':
+      return { value: value.toFixed(value >= 99.995 ? 0 : 2), unit: '%' }
     case 'celsius':
       return { value: fmtInt(value), unit: '°C' }
     case 'watts':

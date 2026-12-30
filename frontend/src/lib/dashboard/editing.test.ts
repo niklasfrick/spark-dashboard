@@ -446,7 +446,7 @@ describe('a panel’s chart type and series', () => {
   })
 
   it('stores no selection that the new form makes by itself', () => {
-    const every = ['used', 'gpu', 'cpu', 'cache', 'free']
+    const every = ['used', 'gpu', 'cpu', 'cache', 'free', 'swap', 'pressure']
     const lines = setPanelSeries(setPanelForm(panels, 'a', 'line'), 'a', every)
     expect(writePanel(lines[0]).series).toEqual(every)
     expect(writePanel(setPanelForm(lines, 'a', 'columns')[0]).series).toEqual(every)
@@ -498,7 +498,7 @@ describe('a panel’s chart type and series', () => {
   it('keeps the series in the panel type’s order, and none at all when every one is chosen', () => {
     expect(setPanelSeries(panels, 'a', ['free', 'used'])[0].series).toEqual(['used', 'free'])
 
-    const every = ['used', 'gpu', 'cpu', 'cache', 'free']
+    const every = ['used', 'gpu', 'cpu', 'cache', 'free', 'swap', 'pressure']
     expect(setPanelSeries(panels, 'a', every)[0]).not.toHaveProperty('series')
     expect(setPanelSeries(setPanelSeries(panels, 'a', ['gpu']), 'a', every)[0]).toEqual(panels[0])
   })
@@ -644,6 +644,6 @@ describe('whether a session holds unsaved changes', () => {
     const narrowed = setPanelSeries(stored, 'a', ['cpu', 'gpu'])
     expect(sessionIsDirty(stored, narrowed)).toBe(true)
     expect(sessionIsDirty(narrowed, setPanelSeries(narrowed, 'a', ['gpu', 'cpu']))).toBe(false)
-    expect(sessionIsDirty(stored, setPanelSeries(narrowed, 'a', ['used', 'gpu', 'cpu', 'cache', 'free']))).toBe(false)
+    expect(sessionIsDirty(stored, setPanelSeries(narrowed, 'a', ['used', 'gpu', 'cpu', 'cache', 'free', 'swap', 'pressure']))).toBe(false)
   })
 })

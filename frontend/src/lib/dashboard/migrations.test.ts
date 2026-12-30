@@ -5,6 +5,7 @@ import {
   type DashboardMigration,
   type MigrationPath,
 } from './migrations'
+import { shownSeries } from './forms'
 import { DASHBOARD_SCHEMA_VERSION, parseDashboardDocument } from './schema'
 
 /**
@@ -199,6 +200,43 @@ const MIGRATION_FIXTURES: MigrationFixture[] = [
           colors: { total: 3 },
         },
       ])
+    },
+  },
+  {
+    name: 'a v5 document, from before swap and memory pressure',
+    stored: {
+      version: 5,
+      pages: [
+        {
+          id: 'overview',
+          name: 'Overview',
+          panels: [
+            {
+              id: 'all',
+              type: 'memory',
+              geometry: { x: 0, y: 0, w: 6, h: 3 },
+              binding: { kind: 'follow' },
+              window: '5m',
+            },
+            {
+              id: 'some',
+              type: 'memory',
+              geometry: { x: 6, y: 0, w: 6, h: 3 },
+              binding: { kind: 'follow' },
+              window: '5m',
+              form: 'table',
+              series: ['used', 'free'],
+            },
+          ],
+        },
+      ],
+    },
+    from: 5,
+    expect: (document) => {
+      const [all, some] = document.pages[0].panels
+      expect(shownSeries(all)).toEqual(['used', 'gpu', 'cpu', 'cache', 'free', 'swap', 'pressure'])
+      expect(shownSeries(some)).toEqual(['used', 'free'])
+      expect(some.form).toBe('table')
     },
   },
 ]

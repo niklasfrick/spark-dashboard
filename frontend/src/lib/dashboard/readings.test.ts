@@ -168,6 +168,31 @@ describe('reading the host', () => {
     expect(partsWhole({ description: PANEL_DESCRIPTIONS.memory, subject: SNAPSHOT } as Described)).toBe(128)
   })
 
+  it('says how much of the swap is used, and of how much where there is any', () => {
+    const GIB = 1024 ** 3
+    const swap = (total: number, used: number) => {
+      const memory = { ...SNAPSHOT.memory, swap_total_bytes: total, swap_used_bytes: used }
+      return byId(read('memory', { ...SNAPSHOT, memory }), 'swap')
+    }
+    expect(swap(16 * GIB, 4 * GIB)).toMatchObject({
+      now: value(4 * GIB),
+      detail: '4.0 GB / 16.0 GB',
+      max: null,
+      history: null,
+      part: false,
+    })
+    expect(swap(0, 0)).toMatchObject({ now: value(0), detail: null })
+  })
+
+  it('tells no memory pressure from a kernel that does not report it', () => {
+    const pressure = (percent: number | null) => {
+      const memory = { ...SNAPSHOT.memory, pressure_some_avg10_percent: percent }
+      return byId(read('memory', { ...SNAPSHOT, memory }), 'pressure').now
+    }
+    expect(pressure(0)).toEqual(value(0))
+    expect(pressure(null)).toEqual({ state: 'not-reported', word: 'unavailable' })
+  })
+
   it('has no whole where the parts are read against none', () => {
     const disk = { description: PANEL_DESCRIPTIONS['disk-io'], subject: SNAPSHOT } as Described
     expect(partsWhole(disk)).toBeNull()
