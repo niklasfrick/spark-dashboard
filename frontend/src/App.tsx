@@ -1,13 +1,15 @@
+import { Globe } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { EditedDashboard } from './components/EditedDashboard'
 import { PublicDashboardEditor } from './components/PublicDashboardEditor'
+import { IconOrRowLink } from './components/ui/controls'
 import { ViewedDashboard } from './components/ViewedDashboard'
 import { LogStreamProvider } from './hooks/LogStreamProvider'
 import { MetricsStoreProvider } from './hooks/MetricsStoreProvider'
 import { useDashboardConfiguration } from './hooks/useDashboardConfiguration'
 import { useRoute } from './hooks/useRoute'
 import { useSite } from './hooks/useSite'
-import type { DashboardSite } from './lib/site'
+import { PUBLIC_EDITOR_SITE, type DashboardSite } from './lib/site'
 
 /**
  * The store providers sit above the page, so the ring buffers and the one
@@ -26,9 +28,23 @@ function App() {
   )
 }
 
-/** The operator's own dashboard. */
+/** The operator's own dashboard, with the way to the public one where there is one. */
 function PrivateDashboard({ pageId }: { pageId: string | null }) {
-  return <EditedDashboard pageId={pageId} configuration={useDashboardConfiguration()} />
+  const configuration = useDashboardConfiguration()
+  return (
+    <EditedDashboard
+      pageId={pageId}
+      configuration={configuration}
+      tools={
+        configuration.publicPort && (
+          // A page load, so that nothing kept of one feed is there for the other.
+          <IconOrRowLink label="Public dashboard" href={PUBLIC_EDITOR_SITE.basePath}>
+            <Globe aria-hidden />
+          </IconOrRowLink>
+        )
+      }
+    />
+  )
 }
 
 const DASHBOARDS: Record<DashboardSite['name'], ComponentType<{ pageId: string | null }>> = {

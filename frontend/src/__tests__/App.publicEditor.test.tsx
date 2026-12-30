@@ -290,3 +290,33 @@ describe('the public dashboard while the server has none', () => {
     expect(MockWebSocket.instances.map(({ readyState }) => readyState)).toEqual([3])
   })
 })
+
+describe('the way there from the private dashboard', () => {
+  const entry = () => screen.queryByRole('link', { name: 'Public dashboard' })
+
+  it.each([
+    ['in the header', 1280],
+    ['in the menu of a phone', 390],
+  ])('is %s while the server has a public dashboard', async (_where, width) => {
+    stubWindowWidth(width)
+    const fetchMock = serve()
+    await open(fetchMock, '/')
+    if (width === 390) await press('Open menu')
+
+    expect(header()).toContainElement(entry())
+    expect(entry()).toHaveAttribute('href', '/public')
+    expect(loadsAPage(entry()!)).toBe(true)
+    expect(configurationRequests(fetchMock)).toEqual(['GET /api/dashboard'])
+    expect(header()).not.toHaveTextContent('Anyone can see it')
+  })
+
+  it.each([
+    ['has none', () => serve({ publicPort: undefined })],
+    ['cannot be reached', () => serveNothing()],
+  ])('is not there where the server %s', async (_why, server) => {
+    await open(server(), '/')
+
+    expect(screen.getByRole('button', { name: 'Page config' })).toBeInTheDocument()
+    expect(entry()).not.toBeInTheDocument()
+  })
+})
