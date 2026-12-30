@@ -1,0 +1,10 @@
+# Publishes the public dashboard's port in bridge networking. Use with:
+#   docker compose -f docker-compose.yml -f docker-compose.bridge.yml \
+#     -f docker-compose.bridge-public.yml up -d
+#
+# It is a file of its own because Compose cannot leave a port out of a list
+# while SPARK_DASHBOARD_PUBLIC_PORT is unset. Host networking does not need it.
+services:
+  spark-dashboard:
+    ports:
+      - "${SPARK_DASHBOARD_PUBLIC_PORT:?set it in .env}:${SPARK_DASHBOARD_PUBLIC_PORT}"
