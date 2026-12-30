@@ -122,6 +122,8 @@ startup.
 |------------------------------------|--------------------------------------------------------------------------|
 | `SPARK_DASHBOARD_PROVIDER_API_KEY` | Fallback API key for auth-gated engines. Forwarded to the remote backend. |
 | `SPARK_DASHBOARD_SIMULATE_GPUS`    | Append N fictive GPUs with simulated data for multi-GPU UI testing (see below). |
+| `SPARK_DASHBOARD_PUBLIC_PORT`      | Port of the [public dashboard](../README.md#public-dashboard) on the remote host. Unset, there is none. |
+| `SPARK_DASHBOARD_PUBLIC_BIND`      | Bind address of the public dashboard (default `0.0.0.0`). |
 
 ### Testing against an auth-gated vLLM
 

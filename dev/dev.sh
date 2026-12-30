@@ -121,6 +121,16 @@ rebuild_backend() {
             backend_env="${backend_env}SPARK_DASHBOARD_SIMULATE_GPUS=$(printf %q "${SPARK_DASHBOARD_SIMULATE_GPUS}") "
             echo "==> Forwarding SPARK_DASHBOARD_SIMULATE_GPUS to backend"
         fi
+        # SPARK_DASHBOARD_PUBLIC_PORT turns the public dashboard on, and
+        # SPARK_DASHBOARD_PUBLIC_BIND sets its address (clap `env=` again).
+        if [ -n "${SPARK_DASHBOARD_PUBLIC_PORT:-}" ]; then
+            backend_env="${backend_env}SPARK_DASHBOARD_PUBLIC_PORT=$(printf %q "${SPARK_DASHBOARD_PUBLIC_PORT}") "
+            echo "==> Forwarding SPARK_DASHBOARD_PUBLIC_PORT to backend"
+        fi
+        if [ -n "${SPARK_DASHBOARD_PUBLIC_BIND:-}" ]; then
+            backend_env="${backend_env}SPARK_DASHBOARD_PUBLIC_BIND=$(printf %q "${SPARK_DASHBOARD_PUBLIC_BIND}") "
+            echo "==> Forwarding SPARK_DASHBOARD_PUBLIC_BIND to backend"
+        fi
         ssh "${REMOTE}" "cd ${DEPLOY_DIR} && > /tmp/spark-dashboard.log && (nohup env ${backend_env}./target/release/spark-dashboard >> /tmp/spark-dashboard.log 2>&1 < /dev/null &) &"
         echo "==> Backend running"
     else
