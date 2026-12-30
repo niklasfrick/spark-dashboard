@@ -1,4 +1,6 @@
 import '@/index.css'
+import bold from '@fontsource/nunito-sans/files/nunito-sans-extra-700-normal.woff2'
+import latin from '@fontsource/nunito-sans/files/nunito-sans-latin-400-normal.woff2'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cdp } from 'vitest/browser'
 import { act, cleanup, render } from '@testing-library/react'
@@ -29,11 +31,13 @@ devtools.on('Fetch.requestPaused', ({ requestId }) => {
 })
 /** Holds back the files that match. `Fetch.enable` may answer before the page's
  *  requests are intercepted, and a page drawn at once would get its files. So
- *  this asks for one that matches until the request is seen. */
-async function hold(files: string) {
+ *  this asks for one of them until the request is seen. For a path that is not
+ *  there, Vite would answer with the app's page and bundle the dependencies anew
+ *  for it, and no spec after that would load. */
+async function hold(files: string, one: string) {
   intercepted = false
   await devtools.send('Fetch.enable', { patterns: [{ urlPattern: files }] })
-  while (!intercepted) await fetch(`/${files.replaceAll('*', '')}`)
+  while (!intercepted) await fetch(one)
   held = []
 }
 async function letGo() {
@@ -119,8 +123,8 @@ function layoutOf(container: HTMLElement): string[] {
 
 /** Draws the page while the files that match are held back, and again when they
  *  are here. */
-async function drawLate(files: string) {
-  await hold(files)
+async function drawLate(files: string, one: string) {
+  await hold(files, one)
   const late = await open()
   await vi.waitFor(() => expect(held).not.toEqual([]))
   const without = layoutOf(late.container)
@@ -137,7 +141,7 @@ async function drawLate(files: string) {
 
 // A document loads a file once, so the order of these two is theirs.
 it('lays out every panel anew once the face is here', async () => {
-  const { arrived, fresh } = await drawLate('*nunito-sans-latin-*.woff2*')
+  const { arrived, fresh } = await drawLate('*nunito-sans-latin-*.woff2*', latin)
   expect(arrived).toEqual(fresh)
 })
 
@@ -146,7 +150,7 @@ it('lays out a bold name anew once the file with its sign is here', async () => 
   const { label } = series
   series.label = 'ΔΣ≤ΔΣ≤'
   try {
-    const { arrived, fresh } = await drawLate('*nunito-sans-extra-700-*.woff2*')
+    const { arrived, fresh } = await drawLate('*nunito-sans-extra-700-*.woff2*', bold)
     expect(arrived).toEqual(fresh)
   } finally {
     series.label = label
