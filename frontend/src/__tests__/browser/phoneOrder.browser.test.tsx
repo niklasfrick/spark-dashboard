@@ -359,6 +359,8 @@ describe('the buttons that move a panel', () => {
   })
 
   it('move it one place and stay under the finger, with the focus', async () => {
+    // Low enough for the page to scroll as far as three presses take the panel.
+    await browserPage.viewport(PHONE.width, 600)
     await editPage()
     const down = () => button('Move CPU utilization down')
     const at = down().getBoundingClientRect()
@@ -368,8 +370,9 @@ describe('the buttons that move a panel', () => {
       const tapped = document.elementFromPoint(at.left + 22, at.top + 22)!.closest('button')!
       await userEvent.click(tapped)
       expect(down()).toHaveFocus()
-      expect(down().getBoundingClientRect().top).toBeCloseTo(at.top, 0)
+      // A panel that leaves the finger is still drawn under it as it sets off.
       await settled()
+      expect(down().getBoundingClientRect().top).toBeCloseTo(at.top, 0)
       expect(drawn().indexOf('cpu')).toBe(place)
     }
   })
