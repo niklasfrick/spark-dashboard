@@ -92,6 +92,9 @@ interface SeriesTraits {
 export interface HardwareSeries<S, H extends string> extends SeriesTraits {
   /** The current value. Null when the device has none. */
   read: (subject: S) => number | null
+  /** What stands in place of a value the device never gives, where that is not
+   *  "not reported". */
+  missing?: string
   /** Full scale: a constant, or read off the device (the power limit). */
   max?: number | ((subject: S) => number | null)
   /** What the value is judged by: constants, or read off the device. */
