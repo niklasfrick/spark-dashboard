@@ -5,8 +5,9 @@
 
 use crate::engines::EngineMetrics;
 use crate::metrics::MetricsSnapshot;
+use crate::public::PublicFeed;
 use std::collections::VecDeque;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
@@ -33,6 +34,21 @@ struct Kept {
     /// The JSON to keep once a newer snapshot is there, where that is smaller:
     /// see [`without_expert_activity`].
     aged: Option<String>,
+}
+
+pub struct Feeds {
+    pub private: Arc<MetricsFeed>,
+    /// `None` without a public dashboard: no snapshot is then projected.
+    pub public: Option<PublicFeed>,
+}
+
+impl Feeds {
+    pub fn publish(&self, snapshot: MetricsSnapshot) {
+        self.private.publish(&snapshot);
+        if let Some(public) = &self.public {
+            public.publish(snapshot);
+        }
+    }
 }
 
 pub struct MetricsFeed {

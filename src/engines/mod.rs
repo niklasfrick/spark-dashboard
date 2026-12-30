@@ -22,6 +22,8 @@ pub mod trtllm;
 pub mod vllm;
 pub mod warmup;
 
+pub(crate) use identity::without_location;
+
 use async_trait::async_trait;
 use retention::{Retention, RetentionScope};
 use std::collections::{BTreeSet, HashMap};

@@ -3,9 +3,9 @@
  *
  * Routing is history-based and deliberately minimal — the requirement is
  * rendering one of N pages, not nested routes or data loading, so this is a
- * pair of pure functions rather than a routing framework. The server already
- * serves the app shell for every unmatched path, so no backend knows these
- * shapes.
+ * pair of pure functions rather than a routing framework. The private address
+ * serves the app shell for every unmatched path. The public one names the shapes
+ * below in `src/public/mod.rs`, and answers any other with a 404.
  *
  * A page URL is `/pages/<id>` or `/pages/<id>/<slug>`. **Only the id
  * matches.** The slug is derived from the page's name purely so the URL reads

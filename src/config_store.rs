@@ -1,8 +1,9 @@
-//! Storage for the dashboard configuration document.
+//! Storage for the dashboard configuration documents.
 //!
-//! The document is a single instance-scoped file under the state directory. The
-//! server treats it as **opaque bytes**: it never parses, validates or migrates
-//! the contents. All schema knowledge lives in the frontend, which deliberately
+//! A document is a single instance-scoped file under the state directory. There
+//! is one for the private dashboard and one for the public. The server treats
+//! both as **opaque bytes**: it never parses, validates or migrates the
+//! contents. All schema knowledge lives in the frontend, which deliberately
 //! avoids a second cross-language contract alongside the metrics contract.
 //!
 //! "No stored document" is a first-class state rather than an error — it is what
@@ -36,6 +37,14 @@ pub enum Private {}
 
 impl Document for Private {
     const FILE_NAME: &'static str = "dashboards.json";
+}
+
+/// The configuration of the public dashboard, all that `crate::public` reads.
+#[derive(Debug)]
+pub enum Public {}
+
+impl Document for Public {
+    const FILE_NAME: &'static str = "public-dashboard.json";
 }
 
 /// Reads and writes the dashboard configuration document `D`.
