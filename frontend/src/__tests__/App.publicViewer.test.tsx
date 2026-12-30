@@ -143,10 +143,15 @@ describe('the public address', () => {
     expect(within(dialog).queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('keeps to its own pages, and leads back from one that is gone', async () => {
-    await open(serveConfiguration({ document: storedDocument(...PANELS) }), '/pages/deleted')
+  it.each([
+    ['is gone', 'deleted'],
+    ['no address can name', '50%'],
+  ])('leads back from a page that %s', async (_why, id) => {
+    await open(serveConfiguration({ document: storedDocument(...PANELS) }), `/pages/${id}`)
 
-    expect(screen.getByText('This dashboard has no page “deleted”. It may have been deleted.')).toBeInTheDocument()
+    expect(
+      screen.getByText(`This dashboard has no page “${id}”. It may have been deleted.`),
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Back to the dashboard' })).toHaveAttribute('href', '/')
   })
 })

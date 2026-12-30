@@ -38,10 +38,20 @@ export function parseRoute(pathname: string, basePath: string): Route {
   const segments = pathname.slice(basePath.length).split('/').filter(Boolean)
 
   if (segments[0] === 'pages' && segments[1]) {
-    return { kind: 'page', pageId: decodeURIComponent(segments[1]) }
+    return { kind: 'page', pageId: decodeSegment(segments[1]) }
   }
 
   return { kind: 'root' }
+}
+
+/** A stray `%` makes `decodeURIComponent` throw, and no link here has one. Such
+ *  an id is taken as it stands, so that the message for a missing page shows it. */
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
 }
 
 /**

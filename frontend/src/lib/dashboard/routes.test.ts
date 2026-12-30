@@ -26,6 +26,10 @@ describe('parseRoute', () => {
     expect(parseRoute('/pages/page%202', '')).toEqual({ kind: 'page', pageId: 'page 2' })
   })
 
+  it.each(['100%', '%zz', '%E0%A4%A'])('takes an id it cannot decode, %s, as it stands', (id) => {
+    expect(parseRoute(`/pages/${id}/watch`, '')).toEqual({ kind: 'page', pageId: id })
+  })
+
   it('routes every path that names nothing to the root, as the server-side shell always did', () => {
     expect(parseRoute('/pages', '')).toEqual({ kind: 'root' })
     expect(parseRoute('/pages/', '')).toEqual({ kind: 'root' })
