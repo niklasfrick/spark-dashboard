@@ -57,6 +57,12 @@ services:
     environment:
       - SPARK_DASHBOARD_PORT=${SPARK_DASHBOARD_PORT:-3000}
       - SPARK_DASHBOARD_BIND=${SPARK_DASHBOARD_BIND:-0.0.0.0}
+      # The public, view-only dashboard. The port is a bare name, so that unset
+      # stays unset: there is then no public dashboard. An empty value is no
+      # port, and the app would not start. Forward only this port to the
+      # outside, never SPARK_DASHBOARD_PORT. See docker.md, "Public dashboard".
+      - SPARK_DASHBOARD_PUBLIC_PORT
+      - SPARK_DASHBOARD_PUBLIC_BIND=${SPARK_DASHBOARD_PUBLIC_BIND:-0.0.0.0}
       - SPARK_DASHBOARD_POLL_INTERVAL=${SPARK_DASHBOARD_POLL_INTERVAL:-500}
       - SPARK_DASHBOARD_STATE_DIR=${SPARK_DASHBOARD_STATE_DIR:-/var/lib/spark-dashboard}
       - SPARK_DASHBOARD_GPU_INDEX

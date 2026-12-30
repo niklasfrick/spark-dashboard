@@ -5,6 +5,9 @@
 # won't be auto-detected) for network isolation. Reach host services via
 # host.docker.internal. pid:host is inherited from the base file, so
 # container-based engine discovery via the Docker socket still works.
+#
+# This publishes the private dashboard only. To publish the public dashboard
+# too, add docker-compose.bridge-public.yml.
 services:
   spark-dashboard:
     network_mode: bridge

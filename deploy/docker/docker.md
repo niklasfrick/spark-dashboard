@@ -92,6 +92,44 @@ once at your URL, once at the container IP it discovered — because an engine
 is identified by its endpoint. In host mode, container IPs are reachable
 directly.
 
+## Public dashboard
+
+The public dashboard is a second dashboard that you can show to anyone. Visitors
+look at it and cannot change it. It is off until you give it a port in `.env`:
+
+```bash
+SPARK_DASHBOARD_PUBLIC_PORT=3001
+```
+
+After `docker compose up -d`, edit it from the normal dashboard on
+`SPARK_DASHBOARD_PORT`, and open `http://<host>:3001` to see what visitors see.
+
+**Forward only the public port to the outside, never the private one.** The
+private port has no login. Anyone who reaches it can edit both dashboards. On a
+host that is itself reachable from the internet, keep host networking and bind the
+private dashboard to an address that visitors cannot reach, for example
+`SPARK_DASHBOARD_BIND=127.0.0.1`.
+
+The public port serves the public dashboard, the live figures and the app's own
+files. Any other path answers 404, `/healthz` and the log viewer included. At
+most 100 visitors can watch at once.
+
+The live figures are those of every GPU and engine on the host, whichever panels
+the public dashboard shows, so a visitor can read all of them in the browser's
+developer tools. Engine addresses are replaced by an alias such as
+`engine-9c136dfa`, and model paths by their last part.
+
+A reverse proxy in front of the public port needs no path rules. It must pass
+WebSockets and the browser's `Host` header through unchanged (nginx:
+`proxy_set_header Host $host;`).
+
+With bridge networking, add the override that publishes the port:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.bridge.yml \
+  -f docker-compose.bridge-public.yml up -d
+```
+
 ## Saved dashboards (persistent state)
 
 The dashboard layout an operator saves in the UI is stored server-side as a
@@ -104,6 +142,10 @@ configuration outlives container replacement:
 volumes:
   - spark-dashboard-state:/var/lib/spark-dashboard
 ```
+
+The [public dashboard](#public-dashboard) has a document of its own in the same
+volume, `public-dashboard.json`. What this section says of `dashboards.json`
+holds for it too.
 
 The same volume holds `retention.json`, the per-model totals and latency
 figures the dashboard keeps across restarts
@@ -188,6 +230,8 @@ All are optional; defaults match the binary. Set them in `.env`.
 | `SPARK_DASHBOARD_IMAGE`             | `…:latest`  | Image Compose runs when not building from source.    |
 | `SPARK_DASHBOARD_PORT`              | `3000`      | Listen port.                                         |
 | `SPARK_DASHBOARD_BIND`              | `0.0.0.0`   | Bind address.                                        |
+| `SPARK_DASHBOARD_PUBLIC_PORT`       | _(unset)_   | Port of the [public dashboard](#public-dashboard); unset, there is none. |
+| `SPARK_DASHBOARD_PUBLIC_BIND`       | `0.0.0.0`   | Bind address of the public dashboard.                |
 | `SPARK_DASHBOARD_POLL_INTERVAL`     | `500`       | Sample and engine poll interval (ms).                |
 | `SPARK_DASHBOARD_STATE_DIR`         | `/var/lib/spark-dashboard` | Where saved dashboards live; move the volume mount with it. |
 | `SPARK_DASHBOARD_GPU_INDEX`         | _(unset)_   | Optional NVML GPU index; unset monitors all GPUs.    |
@@ -199,10 +243,11 @@ All are optional; defaults match the binary. Set them in `.env`.
 | `HF_HUB_OFFLINE`                    | _(unset)_   | `1` sends nothing to Hugging Face: no official names, no logos. |
 | `RUST_LOG`                          | `info`      | Log filter (`error`/`warn`/`info`/`debug`/`trace`).  |
 
-The three engine variables are passed to the container only when set; leave
-them unset rather than empty (an empty `SPARK_DASHBOARD_ENGINE` is read as one
-engine of type `""` and logs a warning). See the README's engine sections for
-the pairing rules.
+The three engine variables and `SPARK_DASHBOARD_PUBLIC_PORT` are passed to the
+container only when set; leave them unset rather than empty (an empty
+`SPARK_DASHBOARD_PUBLIC_PORT` keeps the app from starting, and an empty
+`SPARK_DASHBOARD_ENGINE` is read as one engine of type `""` and logs a warning).
+See the README's engine sections for the pairing rules.
 
 ## Health
 

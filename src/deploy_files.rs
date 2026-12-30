@@ -80,6 +80,15 @@ mod tests {
     }
 
     #[test]
+    fn compose_passes_no_public_port_when_none_is_set() {
+        // A bare name. `NAME=${NAME:-}` would hand the app an empty port, which
+        // it refuses to start with.
+        assert!(COMPOSE
+            .lines()
+            .any(|line| line.trim() == "- SPARK_DASHBOARD_PUBLIC_PORT"));
+    }
+
+    #[test]
     fn the_state_volume_keeps_its_name_across_projects() {
         // Without an explicit `name:`, Compose prefixes the project name and the
         // volume becomes `docker_spark-dashboard-state` — which every
