@@ -77,6 +77,19 @@ pub(crate) fn repo_of(id: &str) -> Option<String> {
     (valid(org) && valid(name) && file_stem(name).is_none()).then(|| format!("{org}/{name}"))
 }
 
+/// `id` without what says where the model lies: a repo id or a bare name as it
+/// is, and only the last part of a path, a URL or a name with a registry in
+/// front. A directory `dir/name` cannot be told from a repo and stays whole.
+pub(crate) fn without_location(id: &str) -> String {
+    let id = normalize_model_id(id);
+    if repo_of(&id).is_some() {
+        return id;
+    }
+    let separators = ['/', '\\'];
+    let path = id.trim_end_matches(separators);
+    path.rsplit(separators).next().unwrap_or(path).to_string()
+}
+
 /// The model name in `id`: the last part of a path or repo id without its
 /// file extension, or a bare name. `None` when it says too little to look up,
 /// being without a digit once its format is taken off (`model-Q4_K_M.gguf`).
@@ -562,6 +575,39 @@ mod tests {
             ("dir/secret-7b.safetensors", None),
         ] {
             assert_eq!(repo_of(id).as_deref(), repo, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_name_without_its_location_keeps_repos_and_drops_directories_and_hosts() {
+        let whole = [
+            "Qwen/Qwen3-32B",
+            "Qwen/Qwen3-32B@refs/pr/1",
+            "qwen3-8b",
+            "qwen3:8b",
+            "bob/llama3:8b",
+            "hf.co/unsloth/Llama-3.2-3B-Instruct-GGUF:Q4_K_M",
+        ];
+        for id in whole {
+            assert_eq!(without_location(id), id);
+        }
+        for (id, name) in [
+            ("/home/op/models/my-7b.gguf", "my-7b.gguf"),
+            ("/models/Qwen3-32B/", "Qwen3-32B"),
+            ("models/my-7b.gguf", "my-7b.gguf"),
+            ("~/models/my-7b", "my-7b"),
+            ("../my-7b", "my-7b"),
+            ("a/b/my-7b", "my-7b"),
+            (r"C:\models\my-7b.gguf", "my-7b.gguf"),
+            ("s3://key:secret@bucket/my-7b", "my-7b"),
+            ("registry.internal:5000/team/my-7b:q4", "my-7b:q4"),
+            ("registry.internal/team/my-7b:q4", "my-7b:q4"),
+            (
+                "/home/op/.cache/huggingface/hub/models--Qwen--Qwen3-32B/snapshots/0a1b",
+                "Qwen/Qwen3-32B",
+            ),
+        ] {
+            assert_eq!(without_location(id), name);
         }
     }
 

@@ -14,19 +14,24 @@ use crate::config_store::{ConfigStore, Document, Private, MAX_DOCUMENT_BYTES};
 use crate::engines::retention::Retention;
 use crate::engines::EngineType;
 use crate::feed::MetricsFeed;
+use crate::public::PublicDashboard;
 
 #[derive(Embed)]
 #[folder = "frontend/dist"]
-struct FrontendAssets;
+pub(crate) struct FrontendAssets;
 
 /// The app shell among the [`FrontendAssets`].
-const SHELL: &str = "index.html";
+pub(crate) const SHELL: &str = "index.html";
 
 /// Reports that the dashboard configuration cannot be saved, so the client can
 /// show its read-only banner *before* the operator arranges panels and tries.
 /// Sent on every configuration response; the document itself has to come back
 /// byte-identical, so the status cannot ride along in the body.
 const READ_ONLY_HEADER: &str = "x-spark-dashboard-read-only";
+
+/// The port the public dashboard is served on. On the answers about either
+/// document while there is a public dashboard, and absent while there is none.
+const PUBLIC_PORT_HEADER: &str = "x-spark-dashboard-public-port";
 
 /// Everything the router's handlers need. The metrics feed is reachable
 /// through [`FromRef`], so `/ws` extracts `State<Arc<MetricsFeed>>` alone.
@@ -35,6 +40,8 @@ pub struct AppState {
     pub feed: Arc<MetricsFeed>,
     pub config: Arc<ConfigStore<Private>>,
     pub retention: Arc<Retention>,
+    /// The public dashboard, which the operator edits and previews here.
+    pub public: Option<PublicDashboard>,
 }
 
 impl FromRef<AppState> for Arc<MetricsFeed> {
@@ -45,12 +52,24 @@ impl FromRef<AppState> for Arc<MetricsFeed> {
 
 pub fn create_router(state: AppState) -> Router {
     let read_only = read_only_header(&state.config);
-    let api = Router::new()
-        .route("/dashboard", document_routes(state.config.clone()))
+    let public = state.public.clone();
+    let public_port = public.as_ref().map(|public| public.port);
+    let mut api = Router::new()
+        .route(
+            "/dashboard",
+            document_routes(state.config.clone(), public_port),
+        )
         .route(
             "/retention",
             with_headers(delete(delete_retention), read_only),
-        )
+        );
+    if let Some(public) = &public {
+        api = api.route(
+            "/public-dashboard",
+            document_routes(public.config.clone(), public_port),
+        );
+    }
+    let api = api
         // One cap, enforced twice at the same threshold: the layer stops the
         // server buffering anything larger, and the handler rejects a body that
         // is exactly one byte over so the limit is ours rather than a tower
@@ -61,8 +80,6 @@ pub fn create_router(state: AppState) -> Router {
         // would look like success.
         .fallback(api_not_found);
 
-    // `mut` is only exercised by the Linux-gated log-viewer block below.
-    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     let mut router = Router::new()
         .route("/ws", get(crate::ws::ws_handler))
         // Liveness probe for container HEALTHCHECK / orchestrators. Intentionally
@@ -72,6 +89,11 @@ pub fn create_router(state: AppState) -> Router {
         .nest("/api", api)
         .fallback(static_handler)
         .with_state(state);
+
+    if let Some(public) = public {
+        let snapshots = get(crate::ws::ws_handler).with_state(public.feed.snapshots());
+        router = router.route("/ws/public", snapshots);
+    }
 
     // Conditionally register the experimental log viewer endpoint.
     // Gated behind --enable-log-viewer so deployments can opt out of
@@ -88,9 +110,16 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
-/// The API of one stored document: read, replace, remove.
-fn document_routes<D: Document, S: Clone + 'static>(store: Arc<ConfigStore<D>>) -> MethodRouter<S> {
-    let headers = read_only_header(&store);
+/// The API of one stored document: read, replace, remove. Its answers name
+/// `public_port` where there is one.
+fn document_routes<D: Document, S: Clone + 'static>(
+    store: Arc<ConfigStore<D>>,
+    public_port: Option<u16>,
+) -> MethodRouter<S> {
+    let mut headers = read_only_header(&store);
+    if let Some(port) = public_port {
+        headers.insert(HeaderName::from_static(PUBLIC_PORT_HEADER), port.into());
+    }
     let routes = get(get_document)
         .put(put_document)
         .delete(delete_document)
@@ -127,7 +156,9 @@ fn with_headers<S: Clone + 'static>(
 /// Returns the stored document verbatim, or `204 No Content` when nothing has
 /// been stored. Absence is not an error — it is what a fresh install and a reset
 /// both look like, and the client renders the default preset for it.
-async fn get_document<D: Document>(State(store): State<Arc<ConfigStore<D>>>) -> Response {
+pub(crate) async fn get_document<D: Document>(
+    State(store): State<Arc<ConfigStore<D>>>,
+) -> Response {
     match store.load().await {
         // The server does not parse the document; the media type is the one
         // the resource is defined to carry, not a claim that these particular
@@ -289,7 +320,7 @@ async fn static_handler(uri: axum::http::Uri) -> Response {
 }
 
 /// The embedded frontend file at `path`, `None` when there is none.
-fn embedded_file(path: &str) -> Option<Response> {
+pub(crate) fn embedded_file(path: &str) -> Option<Response> {
     let file = FrontendAssets::get(path)?;
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     Some(([(CONTENT_TYPE, mime.as_ref())], file.data).into_response())
@@ -312,6 +343,7 @@ mod tests {
             feed: Arc::new(MetricsFeed::new(std::time::Duration::from_millis(500))),
             config,
             retention: retention.clone(),
+            public: None,
         };
         let app = create_router(state);
 

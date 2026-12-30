@@ -15,7 +15,7 @@ use super::{
     NetworkMetrics,
 };
 use crate::engines::{EngineSnapshot, EngineType};
-use crate::feed::MetricsFeed;
+use crate::feed::Feeds;
 use std::f64::consts::TAU;
 use std::time::{Duration, Instant};
 
@@ -147,7 +147,7 @@ pub fn snapshot(
 /// the way the platform collectors publish theirs. `start` is the moment
 /// the demo began, shared with the demo engines so both run on one clock.
 pub async fn collector(
-    feed: std::sync::Arc<MetricsFeed>,
+    feeds: Feeds,
     poll_interval_ms: u64,
     gpu_count: u32,
     engine_state: std::sync::Arc<tokio::sync::RwLock<Vec<EngineSnapshot>>>,
@@ -161,7 +161,7 @@ pub async fn collector(
         interval.tick().await;
         let elapsed_ms = start.elapsed().as_millis() as u64;
         let engines = engine_state.read().await.clone();
-        feed.publish(&snapshot(elapsed_ms, gpu_count, engines));
+        feeds.publish(snapshot(elapsed_ms, gpu_count, engines));
     }
 }
 

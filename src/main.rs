@@ -6,6 +6,7 @@ mod deploy_files;
 mod engines;
 mod feed;
 mod metrics;
+mod public;
 mod server;
 mod ws;
 
@@ -84,6 +85,32 @@ struct RunArgs {
     )]
     bind: String,
 
+    /// Port to serve the public dashboard on. Unset, there is no public dashboard
+    ///
+    /// The public dashboard is a second dashboard for visitors. They can look
+    /// at it and change nothing. You edit it from the normal dashboard, and it
+    /// is kept in `<state-dir>/public-dashboard.json`. Engine addresses, model
+    /// paths and the log viewer are not on it.
+    ///
+    /// Forward this port to the outside and never --port: the normal
+    /// dashboard has no login, and whoever reaches it can edit both.
+    #[arg(
+        long,
+        value_name = "PORT",
+        env = "SPARK_DASHBOARD_PUBLIC_PORT",
+        value_parser = clap::value_parser!(u16).range(1..)
+    )]
+    public_port: Option<u16>,
+
+    /// Address to bind the public dashboard to (use with --public-port)
+    #[arg(
+        long,
+        value_name = "ADDR",
+        env = "SPARK_DASHBOARD_PUBLIC_BIND",
+        default_value = "0.0.0.0"
+    )]
+    public_bind: String,
+
     /// How often to sample the hardware and poll the engines, in
     /// milliseconds: one snapshot goes out per interval
     #[arg(
@@ -96,7 +123,8 @@ struct RunArgs {
     poll_interval: u64,
 
     /// Directory holding mutable state: the dashboard configuration document
-    /// (`<state-dir>/dashboards.json`) and what each model has retained
+    /// (`<state-dir>/dashboards.json`), the public dashboard's
+    /// (`<state-dir>/public-dashboard.json`) and what each model has retained
     /// (`<state-dir>/retention.json`). The default is the path the
     /// unit's `StateDirectory=` grant yields; the container image points it at
     /// the same path, backed by a named volume.
@@ -344,18 +372,30 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         );
     }
 
-    let feed = Arc::new(feed::MetricsFeed::new(std::time::Duration::from_millis(
-        args.poll_interval,
-    )));
+    let poll_interval = std::time::Duration::from_millis(args.poll_interval);
+    let feed = Arc::new(feed::MetricsFeed::new(poll_interval));
 
     // Shared engine state: engine collector writes, metrics collector reads
     let engine_state: Arc<RwLock<Vec<engines::EngineSnapshot>>> = Arc::new(RwLock::new(Vec::new()));
 
-    // Persistence is always on: writing two small files is not the kind of
+    // Persistence is always on: writing a few small files is not the kind of
     // capability the opt-in flags gate (a Docker socket, an unbounded database).
     let state_dir = std::path::Path::new(&args.state_dir);
     let config = Arc::new(config_store::ConfigStore::new(state_dir).await);
     tracing::info!("Dashboard state directory: {}", args.state_dir);
+
+    let public = match args.public_port {
+        Some(port) => Some(public::PublicDashboard {
+            port,
+            feed: public::PublicFeed::new(poll_interval),
+            config: Arc::new(config_store::ConfigStore::new(state_dir).await),
+        }),
+        None => None,
+    };
+    let feeds = feed::Feeds {
+        private: feed.clone(),
+        public: public.as_ref().map(|public| public.feed.clone()),
+    };
 
     let retention = open_retention(args.demo, state_dir, config.is_read_only()).await;
     tokio::spawn(retention.clone().flush_every(RETENTION_FLUSH_PERIOD));
@@ -368,7 +408,7 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         api_keys,
         demo_start,
         retention.clone(),
-        std::time::Duration::from_millis(args.poll_interval),
+        poll_interval,
     ));
 
     // Pass engine_state to metrics collector so it includes engines in
@@ -377,14 +417,14 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
     let gpu_count = simulated_gpu_count(&args);
     let metrics_task = match demo_start {
         Some(start) => tokio::spawn(metrics::demo::collector(
-            feed.clone(),
+            feeds,
             args.poll_interval,
             gpu_count,
             engine_state.clone(),
             start,
         )),
         None => tokio::spawn(metrics::metrics_collector(
-            feed.clone(),
+            feeds,
             args.poll_interval,
             args.gpu_index,
             gpu_count,
@@ -406,16 +446,39 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         feed,
         config,
         retention,
+        public: public.clone(),
     });
+    let listener = bind("port", &args.bind, args.port).await?;
+    tracing::info!(
+        "Spark Dashboard running at http://{}:{}",
+        args.bind,
+        args.port
+    );
 
-    let addr = format!("{}:{}", args.bind, args.port);
-    let listener = tokio::net::TcpListener::bind(&addr).await?;
-    tracing::info!("Spark Dashboard running at http://{}", addr);
+    let public_listener = match public {
+        Some(dashboard) => {
+            let listener = bind("public port", &args.public_bind, dashboard.port).await?;
+            tracing::info!(
+                "Public dashboard (view-only) running at http://{}:{}",
+                args.public_bind,
+                dashboard.port
+            );
+            Some((listener, public::create_router(dashboard)))
+        }
+        None => None,
+    };
+    let serve_public = async {
+        match public_listener {
+            Some((listener, app)) => axum::serve(listener, app).await,
+            None => std::future::pending().await,
+        }
+    };
 
     // A dead collector would leave /healthz green while /ws goes silent or
     // stale, so exit non-zero and let the service manager restart us.
     let (task, result) = tokio::select! {
         served = axum::serve(listener, app) => return Ok(served?),
+        served = serve_public => return Ok(served?),
         result = engine_task => ("engine collector", result),
         result = metrics_task => ("metrics collector", result),
     };
@@ -424,6 +487,14 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
         Err(err) => err.to_string(),
     };
     Err(format!("{task} task ended ({reason}), exiting").into())
+}
+
+/// Listens on `port` of `address`. `name` says which of the two ports it is in
+/// the error, which by itself names neither.
+async fn bind(name: &str, address: &str, port: u16) -> Result<tokio::net::TcpListener, String> {
+    tokio::net::TcpListener::bind(format!("{address}:{port}"))
+        .await
+        .map_err(|err| format!("cannot listen on the {name} {port} of {address}: {err}"))
 }
 
 /// How often retention is stored.
@@ -595,6 +666,40 @@ mod tests {
         assert!(Cli::try_parse_from(["spark-dashboard", "--poll-interval", "0"]).is_err());
         assert_eq!(parse(&["--poll-interval", "1"]).poll_interval, 1);
         assert_eq!(parse(&[]).poll_interval, 500);
+    }
+
+    #[test]
+    fn there_is_no_public_dashboard_until_it_has_a_port() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let args = parse(&[]);
+        assert_eq!(args.public_port, None);
+        assert_eq!(args.public_bind, "0.0.0.0");
+        assert_eq!(parse(&["--public-port", "3001"]).public_port, Some(3001));
+        // The operator is told the port, so it cannot be one the system picks.
+        assert!(Cli::try_parse_from(["spark-dashboard", "--public-port", "0"]).is_err());
+    }
+
+    #[test]
+    fn the_public_port_and_address_read_their_env_vars() {
+        with_env_vars(
+            &[
+                ("SPARK_DASHBOARD_PUBLIC_PORT", "3001"),
+                ("SPARK_DASHBOARD_PUBLIC_BIND", "127.0.0.1"),
+            ],
+            || {
+                let args = parse(&[]);
+                assert_eq!(args.public_port, Some(3001));
+                assert_eq!(args.public_bind, "127.0.0.1");
+            },
+        );
+    }
+
+    #[tokio::test]
+    async fn a_port_that_is_taken_is_named_in_the_error() {
+        let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let error = bind("public port", "127.0.0.1", port).await.unwrap_err();
+        assert!(error.contains(&format!("public port {port}")), "{error}");
     }
 
     #[tokio::test]
