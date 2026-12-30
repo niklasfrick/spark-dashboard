@@ -104,6 +104,10 @@ SPARK_DASHBOARD_PUBLIC_PORT=3001
 After `docker compose up -d`, edit it from the private dashboard on
 `SPARK_DASHBOARD_PORT`, and open `http://<host>:3001` to see what visitors see.
 
+If you downloaded `docker-compose.yml` before this feature existed, setting it in
+`.env` does nothing, because that file does not pass it on. Download the file again,
+or add `- SPARK_DASHBOARD_PUBLIC_PORT` to its `environment:` list.
+
 **Forward only the public port to the outside, never the private one.** The
 private port has no login. Anyone who reaches it can edit both dashboards. On a
 host that is itself reachable from the internet, keep host networking and bind the
