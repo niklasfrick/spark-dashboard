@@ -21,10 +21,21 @@ const devtools = cdp()
 const release = (requestId: string) => devtools.send('Fetch.continueRequest', { requestId })
 /** The requests for files of the face, or null once they may go. */
 let held: string[] | null = null
+let intercepted = false
 devtools.on('Fetch.requestPaused', ({ requestId }) => {
+  intercepted = true
   if (held) held.push(requestId)
   else void release(requestId)
 })
+/** Holds back the files that match. `Fetch.enable` may answer before the page's
+ *  requests are intercepted, and a page drawn at once would get its files. So
+ *  this asks for one that matches until the request is seen. */
+async function hold(files: string) {
+  intercepted = false
+  await devtools.send('Fetch.enable', { patterns: [{ urlPattern: files }] })
+  while (!intercepted) await fetch(`/${files.replaceAll('*', '')}`)
+  held = []
+}
 async function letGo() {
   const waiting = held ?? []
   held = null
@@ -109,8 +120,7 @@ function layoutOf(container: HTMLElement): string[] {
 /** Draws the page while the files that match are held back, and again when they
  *  are here. */
 async function drawLate(files: string) {
-  held = []
-  await devtools.send('Fetch.enable', { patterns: [{ urlPattern: files }] })
+  await hold(files)
   const late = await open()
   await vi.waitFor(() => expect(held).not.toEqual([]))
   const without = layoutOf(late.container)
