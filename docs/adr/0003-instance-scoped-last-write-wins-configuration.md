@@ -1,6 +1,9 @@
 # One instance-scoped configuration, last write wins
 
-**Status:** accepted (2026-09)
+**Status:** accepted (2026-09). Since
+[ADR-0010](./0010-the-public-dashboard-has-its-own-port.md) an instance can have a
+second configuration, for its public dashboard. What is said here holds for each
+of the two.
 
 There is **one** dashboard configuration per instance, shared by everyone who
 opens it, and concurrent saves resolve by **last write wins**. There are no
