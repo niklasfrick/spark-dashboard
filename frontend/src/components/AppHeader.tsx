@@ -18,6 +18,9 @@ import { MobileMenu } from './MobileMenu'
  * There, and in a window too narrow for it beside the pages and the controls, the
  * status takes a line of its own below the row, for as long as there is one to
  * see.
+ *
+ * What the banner says holds in every one of these, so it stays under the row
+ * also while a phone's page scrolls.
  */
 export function AppHeader({
   pageName,
@@ -27,6 +30,7 @@ export function AppHeader({
   editing,
   controlsRef,
   menuGivesWay,
+  banner,
 }: {
   /** The page in view, which is all a phone's row has room to say. */
   pageName?: string
@@ -39,6 +43,8 @@ export function AppHeader({
   controlsRef: Ref<HTMLDivElement>
   /** See `MobileMenu`. */
   menuGivesWay?: boolean
+  /** Which dashboard this is, where it could be taken for another. */
+  banner?: ReactNode
 }) {
   const phone = useMediaQuery(PHONE)
   const narrow = useMediaQuery(NARROW)
@@ -54,9 +60,9 @@ export function AppHeader({
   if (editing) {
     return (
       <>
-        <header className={ROW}>
+        <HeaderRow banner={banner}>
           <div ref={controlsRef} className="min-w-0 flex-1" />
-        </header>
+        </HeaderRow>
         {phone && statusLine}
       </>
     )
@@ -65,11 +71,11 @@ export function AppHeader({
   if (phone) {
     return (
       <>
-        <header className={ROW}>
+        <HeaderRow banner={banner}>
           <MobileMenu pages={pages} controlsRef={controlsRef} givesWay={menuGivesWay} />
           <h1 className="min-w-0 truncate text-[15px] font-bold">{pageName ?? 'Spark Dashboard'}</h1>
           <div className="ml-auto">{time}</div>
-        </header>
+        </HeaderRow>
         {statusLine}
       </>
     )
@@ -77,14 +83,14 @@ export function AppHeader({
 
   return (
     <>
-      <header className={ROW}>
+      <HeaderRow banner={banner}>
         {/* The page's own name matters more where not both fit. */}
         <h1 className="shrink-0 text-[15px] font-bold max-lg:sr-only">Spark Dashboard</h1>
         {pages?.()}
         {!narrow && status}
         <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2" />
         {time}
-      </header>
+      </HeaderRow>
       {narrow && statusLine}
     </>
   )
@@ -92,5 +98,14 @@ export function AppHeader({
 
 const NARROW = '(max-width: 1199px)'
 
-const ROW =
-  'relative z-40 flex min-h-12 shrink-0 items-center gap-3 bg-page px-3 whitespace-nowrap phone:sticky phone:top-0 phone:min-h-14 phone:gap-1 phone:pl-1'
+function HeaderRow({ banner, children }: { banner: ReactNode; children: ReactNode }) {
+  return (
+    <header className="relative z-40 shrink-0 bg-page phone:sticky phone:top-0">
+      {/* Over the banner, which the phone's menu opens across. */}
+      <div className="relative z-10 flex min-h-12 items-center gap-3 px-3 whitespace-nowrap phone:min-h-14 phone:gap-1 phone:pl-1">
+        {children}
+      </div>
+      {banner}
+    </header>
+  )
+}

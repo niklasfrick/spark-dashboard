@@ -2,14 +2,21 @@ import { Plus } from 'lucide-react'
 import { useId } from 'react'
 import { Button, MENU_ROW } from '@/components/ui/controls'
 import { Popover } from '@/components/ui/Popover'
-import { defaultPanelTitle, panelTypesByGroup, type PanelType } from '@/lib/dashboard/panels'
+import { useSite } from '@/hooks/useSite'
+import {
+  defaultPanelTitle,
+  needsEndpoint,
+  panelTypesByGroup,
+  type PanelType,
+} from '@/lib/dashboard/panels'
 
 /**
- * Every panel type the dashboard can show, as a list to add from.
+ * Every panel type this dashboard can show, as a list to add from.
  *
  * This is where the full vocabulary becomes reachable rather than only
- * preset-placed. It lists the whole of it unconditionally, which is only safe
- * because the registry covers the whole of it — a type offered here and
+ * preset-placed. It leaves out only what its feed can never fill
+ * (`needsEndpoint`) and lists the rest whatever the host reports, which is only
+ * safe because the registry covers the whole of it — a type offered here and
  * rendered as an empty box is the bug #110 was; `panelRegistry.test` is what
  * holds the two together.
  *
@@ -29,6 +36,7 @@ export function PanelPalette({
   initiallyOpen?: boolean
 }) {
   const headingPrefix = useId()
+  const { namesEndpoints } = useSite()
 
   return (
     <Popover
@@ -52,7 +60,7 @@ export function PanelPalette({
             <h3 id={`${headingPrefix}-${id}`} className="px-2 pt-2 pb-1 text-xs text-ink-2">
               {label}
             </h3>
-            {types.map((type) => (
+            {types.filter((type) => namesEndpoints || !needsEndpoint(type)).map((type) => (
               <button
                 key={type}
                 type="button"

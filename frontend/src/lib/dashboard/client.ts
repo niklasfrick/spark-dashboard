@@ -23,8 +23,18 @@ import { serializeDashboardDocument, type DashboardDocument } from './schema'
 /** Set on every configuration response: whether storage can be written at all. */
 export const READ_ONLY_HEADER = 'x-spark-dashboard-read-only'
 
+/** Set on every configuration response while there is a public dashboard: the
+ *  port it is served on. */
+export const PUBLIC_PORT_HEADER = 'x-spark-dashboard-public-port'
+
 /** What the server had when asked. */
-export type StoredConfiguration =
+export type StoredConfiguration = StoredDocument & {
+  /** The port of the public dashboard. Not there where the server has none, or
+   *  was never reached. */
+  publicPort?: number
+}
+
+type StoredDocument =
   /** A document exists; `body` is its bytes, untouched. */
   | { status: 'stored'; body: string; readOnly: boolean }
   /** Nothing is stored. A fresh install and a reset both look like this. */
@@ -73,6 +83,10 @@ export async function fetchStoredConfiguration(url: string): Promise<StoredConfi
     return { status: 'unavailable', readOnly: false }
   }
 
+  return { ...(await readStoredDocument(response)), publicPort: readPublicPort(response) }
+}
+
+async function readStoredDocument(response: Response): Promise<StoredDocument> {
   const readOnly = isReadOnly(response)
 
   // 204 is absence, which is not a failure and gets no banner.
@@ -148,4 +162,9 @@ export async function deleteStoredConfiguration(url: string): Promise<ResetOutco
  */
 function isReadOnly(response: Response): boolean {
   return response.headers.get(READ_ONLY_HEADER) === 'true'
+}
+
+function readPublicPort(response: Response): number | undefined {
+  const port = Number(response.headers.get(PUBLIC_PORT_HEADER))
+  return Number.isInteger(port) && port > 0 ? port : undefined
 }

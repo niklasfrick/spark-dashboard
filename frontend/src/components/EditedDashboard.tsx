@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import type { DashboardConfigurationState } from '@/hooks/useDashboardConfiguration'
 import { usePageActions } from '@/hooks/usePageActions'
 import { useViewedPage } from '@/hooks/useViewedPage'
@@ -19,9 +19,15 @@ import { ThemeSwitch } from './ThemeSwitch'
 export function EditedDashboard({
   pageId,
   configuration,
+  banner,
+  tools,
 }: {
   pageId: string | null
   configuration: DashboardConfigurationState
+  /** Which dashboard this is: see `AppHeader`. */
+  banner?: ReactNode
+  /** Where else there is to go, before the page's own controls. */
+  tools?: ReactNode
 }) {
   // A null document means the load has not resolved. Rendering nothing beats
   // flashing the preset past an operator whose real page is milliseconds away.
@@ -66,6 +72,7 @@ export function EditedDashboard({
       page={page}
       editing={editing}
       covered={coloring && !editing}
+      banner={banner}
       notices={<ConfigurationNotices notices={notices} />}
       pages={(closeMenu) =>
         document && (
@@ -93,6 +100,7 @@ export function EditedDashboard({
               onSave={savePanels}
               tools={
                 <>
+                  {tools}
                   <ThemeSwitch />
                   <ColorsButton
                     ref={colorsButton}

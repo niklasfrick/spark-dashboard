@@ -71,6 +71,8 @@ export interface PanelTypeSpec {
    * engine metrics — the engine's identity, its logs, its request timeline.
    */
   metricGroups?: readonly MetricGroup[]
+  /** It asks the server for something of one engine, by the engine's endpoint. */
+  needsEndpoint?: true
 }
 
 /**
@@ -216,6 +218,7 @@ export const PANEL_TYPES = {
     size: { w: 6, h: 4 },
     windowed: false,
     bespoke: true,
+    needsEndpoint: true,
   },
 } as const satisfies Record<string, PanelTypeSpec>
 
@@ -285,6 +288,12 @@ export function defaultPanelSize(type: string): PanelSize {
  */
 export function isWindowedType(type: string): boolean {
   return isKnownPanelType(type) && panelSpec(type).windowed !== false
+}
+
+/** Whether the panel type has nothing to show where the feed keeps the engines'
+ *  endpoints to itself, as the public one does. */
+export function needsEndpoint(type: PanelType): boolean {
+  return panelSpec(type).needsEndpoint === true
 }
 
 const NO_METRIC_GROUPS: readonly MetricGroup[] = []

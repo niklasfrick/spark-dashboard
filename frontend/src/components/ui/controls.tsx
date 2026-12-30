@@ -17,6 +17,9 @@ const BUTTON = {
   quiet: 'border-transparent hovered:bg-hover pressed:bg-press',
 }
 
+const BUTTON_BOX =
+  'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-[7px] rounded-sm border px-3 whitespace-nowrap transition-colors phone:h-11'
+
 interface ButtonProps extends ComponentProps<'button'> {
   /** At most one primary on screen. Quiet is for icons and for removing. */
   kind?: keyof typeof BUTTON
@@ -30,7 +33,7 @@ export function Button({ kind = 'plain', square = false, className, ...props }: 
       type="button"
       {...props}
       className={cn(
-        'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-[7px] rounded-sm border px-3 whitespace-nowrap transition-colors phone:h-11',
+        BUTTON_BOX,
         square && 'w-8 px-0 phone:w-11',
         BUTTON[kind],
         OFF,
@@ -40,18 +43,29 @@ export function Button({ kind = 'plain', square = false, className, ...props }: 
   )
 }
 
+const ICON_OR_ROW = 'w-8 px-0 phone:w-full phone:justify-start phone:gap-2 phone:px-2'
+
 /** An icon in the header, and a row with its name in the phone's menu. */
 export function IconOrRow({ label, children, ...props }: ButtonProps & { label: string }) {
   return (
-    <Button
-      {...props}
-      kind="quiet"
-      title={label}
-      className="w-8 px-0 phone:w-full phone:justify-start phone:gap-2 phone:px-2"
-    >
+    <Button {...props} kind="quiet" title={label} className={ICON_OR_ROW}>
       {children}
       <span className="sr-only phone:not-sr-only">{label}</span>
     </Button>
+  )
+}
+
+/** The same, for what is at another address. */
+export function IconOrRowLink({
+  label,
+  children,
+  ...props
+}: ComponentProps<'a'> & { label: string }) {
+  return (
+    <a {...props} title={label} className={cn(BUTTON_BOX, BUTTON.quiet, ICON_OR_ROW)}>
+      {children}
+      <span className="sr-only phone:not-sr-only">{label}</span>
+    </a>
   )
 }
 

@@ -111,7 +111,10 @@ export function useMetrics(store: MetricsHistoryStore) {
     connectRef.current = connect
     connect()
     return () => {
-      wsRef.current?.close()
+      const ws = wsRef.current
+      // Its close event comes later, and would dial again for nobody.
+      if (ws) ws.onclose = null
+      ws?.close()
       if (reconnectTimeout.current) clearTimeout(reconnectTimeout.current)
     }
   }, [store, feedPath])

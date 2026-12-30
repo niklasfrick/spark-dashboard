@@ -5,6 +5,7 @@ import { Button, Chosen, Field, IconOrRow, MENU_ROW, TextInput } from '@/compone
 import { Popover } from '@/components/ui/Popover'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import type { PageActions } from '@/hooks/usePageActions'
+import { useSite } from '@/hooks/useSite'
 import {
   pageSourceChoices,
   pageSourceFromChoice,
@@ -67,6 +68,7 @@ function PageConfigForm({
   actions,
   close,
 }: PageConfigProps & { close: () => void }) {
+  const { deleteWarning } = useSite()
   const snapshot = useLatestSnapshot()
   const { value, choices } = pageSourceChoices(page.source, snapshot?.engines ?? [])
 
@@ -148,7 +150,11 @@ function PageConfigForm({
         <ConfirmAction
           action={`Delete “${page.name}”`}
           confirm="Delete page"
-          question={`${deleteQuestion(page)} This cannot be undone.`}
+          question={
+            <>
+              {deleteQuestion(page)} {deleteWarning}
+            </>
+          }
           label="Confirm delete"
           disabled={disabled || !canDelete}
           onConfirm={() => closeIfWritten(actions.remove())}
@@ -167,7 +173,11 @@ function PageConfigForm({
           controls. */}
       <ConfirmAction
         action="Reset dashboard"
-        question="Delete every page on this dashboard and go back to the default? This cannot be undone."
+        question={
+          <>
+            Delete every page on this dashboard and go back to the default? {deleteWarning}
+          </>
+        }
         label="Confirm reset"
         disabled={disabled}
         onConfirm={() => closeIfWritten(actions.resetEverything())}

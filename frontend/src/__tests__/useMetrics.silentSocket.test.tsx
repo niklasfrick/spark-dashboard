@@ -66,6 +66,19 @@ describe('useMetrics on a socket that goes silent without closing', () => {
     vi.useRealTimers()
   })
 
+  it('dials no more once nothing shows the feed', () => {
+    const store = new MetricsHistoryStore()
+    const { unmount } = renderHook(() => useMetrics(store))
+    act(() => MockWebSocket.instances[0].connect())
+
+    unmount()
+    MockWebSocket.flushCloseEvents()
+    vi.advanceTimersByTime(60_000)
+
+    expect(MockWebSocket.instances).toHaveLength(1)
+    expect(MockWebSocket.instances[0].readyState).toBe(3)
+  })
+
   it('drops the dead socket and dials exactly one new one', () => {
     const store = new MetricsHistoryStore()
     const { result } = renderHook(() => useMetrics(store))

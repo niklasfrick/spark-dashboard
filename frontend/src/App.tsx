@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import { EditedDashboard } from './components/EditedDashboard'
+import { PublicDashboardEditor } from './components/PublicDashboardEditor'
 import { ViewedDashboard } from './components/ViewedDashboard'
 import { LogStreamProvider } from './hooks/LogStreamProvider'
 import { MetricsStoreProvider } from './hooks/MetricsStoreProvider'
@@ -32,6 +33,7 @@ function PrivateDashboard({ pageId }: { pageId: string | null }) {
 
 const DASHBOARDS: Record<DashboardSite['name'], ComponentType<{ pageId: string | null }>> = {
   private: PrivateDashboard,
+  'public-editor': PublicDashboardEditor,
   'public-viewer': ViewedDashboard,
 }
 
