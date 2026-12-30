@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { parseRoute, type Route } from '@/lib/dashboard/routes'
+import { useSite } from './useSite'
 
 /**
  * The view the browser's current path names, kept current across history
@@ -8,8 +9,9 @@ import { parseRoute, type Route } from '@/lib/dashboard/routes'
  * navigation needs no custom event channel of its own.
  */
 export function useRoute(): Route {
+  const { basePath } = useSite()
   const pathname = useSyncExternalStore(subscribe, readPathname)
-  return useMemo(() => parseRoute(pathname), [pathname])
+  return useMemo(() => parseRoute(pathname, basePath), [pathname, basePath])
 }
 
 /**

@@ -2,6 +2,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useState } from 'r
 import { resolveTheme, type ResolvedTheme } from '@/lib/color/resolve'
 import type { DashboardColors } from '@/lib/dashboard/colors'
 import type { DashboardDocument } from '@/lib/dashboard/schema'
+import { useSite } from './useSite'
 import { useTheme } from './useTheme'
 
 /** The colors everything below is drawn in. */
@@ -35,6 +36,7 @@ export function useColors(): PageColors {
  * index.html put on it.
  */
 export function usePageColors(document: DashboardDocument | null): PageColors {
+  const cacheKey = `${useSite().storagePrefix}:colors-cache`
   const [draft, preview] = useState<DashboardColors | null>(null)
   const [name] = useTheme()
   const stored = document?.colors
@@ -46,8 +48,8 @@ export function usePageColors(document: DashboardDocument | null): PageColors {
     if (loaded) wear(theme)
   }, [loaded, theme])
   useLayoutEffect(() => {
-    if (loaded) keepForNextLoad(stored)
-  }, [loaded, stored])
+    if (loaded) keepForNextLoad(cacheKey, stored)
+  }, [loaded, cacheKey, stored])
 
   return useMemo(() => ({ colors, stored, theme, preview }), [colors, stored, theme])
 }
@@ -63,16 +65,14 @@ function wear({ tokens, accentAsEdge }: ResolvedTheme): void {
 
 /** What the script in index.html puts on the page before the document is here.
  *  The stylesheet has the default. */
-const CACHE_KEY = 'spark-dashboard:colors-cache'
-
-function keepForNextLoad(colors: DashboardColors | undefined): void {
+function keepForNextLoad(key: string, colors: DashboardColors | undefined): void {
   try {
     if (colors) {
       const tokens = (name: 'day' | 'night') => resolveTheme(colors, name).tokens
       const both = { day: tokens('day'), night: tokens('night') }
-      window.localStorage.setItem(CACHE_KEY, JSON.stringify(both))
+      window.localStorage.setItem(key, JSON.stringify(both))
     } else {
-      window.localStorage.removeItem(CACHE_KEY)
+      window.localStorage.removeItem(key)
     }
   } catch {
     // Without storage the next load shows the default colors for a moment.

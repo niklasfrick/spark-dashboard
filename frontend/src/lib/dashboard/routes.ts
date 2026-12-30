@@ -15,6 +15,9 @@
  * Every path that names nothing is the root, exactly as the whole site rendered
  * the dashboard before these routes existed.
  *
+ * All of it stands behind the base path of the site (`lib/site`), which no
+ * caller can leave out: without it a link would lead to another dashboard.
+ *
  * The root is a route of its own rather than a redirect to a page's URL. An
  * operator who bookmarked `/` asked for "this dashboard", not for one page — so
  * the root returns to the page this browser last opened, or the first page when
@@ -29,9 +32,10 @@ export type Route =
   /** One grid page, named by its stable id. */
   | { kind: 'page'; pageId: string }
 
-/** The view a browser path names. */
-export function parseRoute(pathname: string): Route {
-  const segments = pathname.split('/').filter(Boolean)
+/** The view a browser path names on the site at `basePath`. */
+export function parseRoute(pathname: string, basePath: string): Route {
+  if (!pathname.startsWith(`${basePath}/`)) return { kind: 'root' }
+  const segments = pathname.slice(basePath.length).split('/').filter(Boolean)
 
   if (segments[0] === 'pages' && segments[1]) {
     return { kind: 'page', pageId: decodeURIComponent(segments[1]) }
@@ -44,8 +48,8 @@ export function parseRoute(pathname: string): Route {
  * The canonical URL of a page. The slug is omitted when it adds nothing —
  * empty, or already what the id says.
  */
-export function pagePath(page: Pick<DashboardPage, 'id' | 'name'>): string {
-  const base = `/pages/${encodeURIComponent(page.id)}`
+export function pagePath(page: Pick<DashboardPage, 'id' | 'name'>, basePath: string): string {
+  const base = `${basePath}/pages/${encodeURIComponent(page.id)}`
   const slug = pageSlug(page.name)
   return slug && slug !== page.id ? `${base}/${slug}` : base
 }

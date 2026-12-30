@@ -32,6 +32,7 @@ import type { MigrationPath } from '@/lib/dashboard/migrations'
 import type { ConfigurationNotice } from '@/lib/dashboard/notices'
 import { defaultDashboardDocument } from '@/lib/dashboard/preset'
 import type { DashboardDocument } from '@/lib/dashboard/schema'
+import { useSite } from './useSite'
 
 type WriteFailureNotice = 'save-failed' | 'too-large' | 'reset-failed' | null
 
@@ -87,6 +88,7 @@ export interface DashboardConfigurationState {
  * reload on every render.
  */
 export function useDashboardConfiguration(path?: MigrationPath): DashboardConfigurationState {
+  const { documentUrl } = useSite()
   const [document, setDocument] = useState<DashboardDocument | null>(null)
   const [fallback, setFallback] = useState<ConfigurationFallbackReason | null>(null)
   const [unavailable, setUnavailable] = useState(false)
@@ -98,7 +100,7 @@ export function useDashboardConfiguration(path?: MigrationPath): DashboardConfig
     let live = true
 
     void (async () => {
-      const stored = await fetchStoredConfiguration()
+      const stored = await fetchStoredConfiguration(documentUrl)
       if (!live) return
 
       setReadOnly(stored.readOnly)
@@ -120,7 +122,7 @@ export function useDashboardConfiguration(path?: MigrationPath): DashboardConfig
     return () => {
       live = false
     }
-  }, [])
+  }, [documentUrl])
 
   const save = useCallback(
     async (next: DashboardDocument): Promise<SaveOutcome['status']> => {
@@ -128,7 +130,7 @@ export function useDashboardConfiguration(path?: MigrationPath): DashboardConfig
       // already has a banner for; a request would only fail the same way.
       if (readOnly) return 'read-only'
 
-      const outcome = await saveStoredConfiguration(next)
+      const outcome = await saveStoredConfiguration(documentUrl, next)
       setReadOnly(outcome.readOnly)
       setWriteFailure(SAVE_FAILURE_NOTICE[outcome.status])
 
@@ -143,13 +145,13 @@ export function useDashboardConfiguration(path?: MigrationPath): DashboardConfig
 
       return outcome.status
     },
-    [readOnly],
+    [readOnly, documentUrl],
   )
 
   const reset = useCallback(async (): Promise<ResetOutcome['status']> => {
     if (readOnly) return 'read-only'
 
-    const outcome = await deleteStoredConfiguration()
+    const outcome = await deleteStoredConfiguration(documentUrl)
     setReadOnly(outcome.readOnly)
     setWriteFailure(RESET_FAILURE_NOTICE[outcome.status])
 
@@ -166,7 +168,7 @@ export function useDashboardConfiguration(path?: MigrationPath): DashboardConfig
     }
 
     return outcome.status
-  }, [readOnly])
+  }, [readOnly, documentUrl])
 
   const notices = useMemo((): ConfigurationNotice[] => {
     const list: ConfigurationNotice[] = []

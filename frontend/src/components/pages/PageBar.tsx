@@ -1,5 +1,6 @@
 import { navigateTo } from '@/hooks/useRoute'
 import type { PageActions } from '@/hooks/usePageActions'
+import { useSite } from '@/hooks/useSite'
 import { pagePath } from '@/lib/dashboard/routes'
 import type { DashboardDocument } from '@/lib/dashboard/schema'
 import { NewPageControl } from './NewPageControl'
@@ -25,6 +26,7 @@ interface PageBarProps {
  * In the mobile menu the same pages and the same "+" are a list of rows.
  */
 export function PageBar({ document, activePageId, readOnly, actions, closeMenu }: PageBarProps) {
+  const { basePath } = useSite()
   const Pages = closeMenu ? PageList : PageTabs
 
   return (
@@ -33,7 +35,7 @@ export function PageBar({ document, activePageId, readOnly, actions, closeMenu }
       activePageId={activePageId}
       locked={actions.busy}
       onSelect={(selected) => {
-        navigateTo(pagePath(selected))
+        navigateTo(pagePath(selected, basePath))
         closeMenu?.()
       }}
       addPage={

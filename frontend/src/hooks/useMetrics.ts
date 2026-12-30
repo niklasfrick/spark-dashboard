@@ -9,6 +9,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { MetricsHistoryStore } from '../lib/metricsHistoryStore'
 import type { MetricsSnapshot } from '../types/metrics'
+import { useSite } from './useSite'
 
 // shortcut: assumes --poll-interval well under 15 s (the page cannot see it), send the interval in the snapshot if slower polls must be supported.
 const SILENT_SOCKET_MS = 15000
@@ -22,6 +23,7 @@ async function unpackHistory(gzipped: ArrayBuffer): Promise<MetricsSnapshot[]> {
 }
 
 export function useMetrics(store: MetricsHistoryStore) {
+  const { feedPath } = useSite()
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [isStale, setIsStale] = useState(false)
   const lastMessageTime = useRef<number>(0)
@@ -41,7 +43,7 @@ export function useMetrics(store: MetricsHistoryStore) {
     function connect() {
       const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
       const ws = new WebSocket(
-        `${scheme}//${window.location.host}/ws?since=${store.newestTimestamp()}`,
+        `${scheme}//${window.location.host}${feedPath}?since=${store.newestTimestamp()}`,
       )
       ws.binaryType = 'arraybuffer'
       wsRef.current = ws
@@ -112,7 +114,7 @@ export function useMetrics(store: MetricsHistoryStore) {
       wsRef.current?.close()
       if (reconnectTimeout.current) clearTimeout(reconnectTimeout.current)
     }
-  }, [store])
+  }, [store, feedPath])
 
   // The watchdog: the data path is receipt-driven (above), so this timer
   // exists solely to notice silence — the stale badge after 5 s, and a

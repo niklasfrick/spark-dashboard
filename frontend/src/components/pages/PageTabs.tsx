@@ -4,6 +4,7 @@ import { Button, Chosen, MENU_ROW } from '@/components/ui/controls'
 import { Popover } from '@/components/ui/Popover'
 import { useElementSize } from '@/hooks/useElementSize'
 import { NATURAL_ROW, useNaturalWidths } from '@/hooks/useNaturalWidths'
+import { useSite } from '@/hooks/useSite'
 import { pagePath } from '@/lib/dashboard/routes'
 import type { DashboardPage } from '@/lib/dashboard/schema'
 import { ADD_PAGE_BUTTON_SIZE, fitRow, ROW_GAP } from '@/lib/fitRow'
@@ -229,9 +230,10 @@ export function PageLink({
   /** A row of a menu rather than a tab. */
   row?: boolean
 }) {
+  const { basePath } = useSite()
   return (
     <a
-      href={pagePath(page)}
+      href={pagePath(page, basePath)}
       // The current page is announced as such rather than only drawn, so the
       // strip says where the operator is without relying on sight.
       aria-current={active ? 'page' : undefined}

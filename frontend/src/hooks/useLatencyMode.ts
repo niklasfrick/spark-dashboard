@@ -1,12 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { parseLatencyMode, serializeLatencyMode, type LatencyMode } from '@/lib/latencyMode'
-import { storedSetting } from '@/lib/storedSetting'
+import { siteSetting } from '@/lib/storedSetting'
+import { useSite } from './useSite'
 
-const setting = storedSetting(
-  'spark-dashboard:latency-mode',
-  parseLatencyMode,
-  serializeLatencyMode,
-)
+const settingOf = siteSetting('latency-mode', parseLatencyMode, serializeLatencyMode)
 
 /**
  * Which latency statistic the dashboard shows — average, or one of the
@@ -19,5 +16,6 @@ const setting = storedSetting(
  * cutover.
  */
 export function useLatencyMode(): [LatencyMode, (next: LatencyMode) => void] {
+  const setting = settingOf(useSite())
   return [useSyncExternalStore(setting.subscribe, setting.read), setting.choose]
 }

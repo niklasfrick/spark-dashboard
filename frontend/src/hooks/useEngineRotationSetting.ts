@@ -4,7 +4,8 @@ import {
   serializeEngineRotation,
   type EngineRotationSetting,
 } from '@/lib/engineRotation'
-import { storedSetting } from '@/lib/storedSetting'
+import { siteSetting } from '@/lib/storedSetting'
+import { useSite } from './useSite'
 
 /**
  * A new key rather than the pre-0.14 `spark-dashboard:engine-rotation-interval`.
@@ -12,11 +13,7 @@ import { storedSetting } from '@/lib/storedSetting'
  * key reads "on" in every browser that ever opened an old build — reusing it
  * would turn rotation on in browsers where nobody chose it.
  */
-const setting = storedSetting(
-  'spark-dashboard:engine-rotation',
-  parseEngineRotation,
-  serializeEngineRotation,
-)
+const settingOf = siteSetting('engine-rotation', parseEngineRotation, serializeEngineRotation)
 
 /**
  * Whether this browser rotates engines, and how fast — off, or one of the
@@ -27,5 +24,6 @@ export function useEngineRotationSetting(): [
   EngineRotationSetting,
   (next: EngineRotationSetting) => void,
 ] {
+  const setting = settingOf(useSite())
   return [useSyncExternalStore(setting.subscribe, setting.read), setting.choose]
 }
