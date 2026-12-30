@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import type { DashboardPage } from '@/lib/dashboard/schema'
 import { PageLink } from './PageTabs'
 
-/** The pages as full-width rows, for the mobile menu, with adding one last. */
+/** The pages as full-width rows, for the mobile menu, with adding one last where
+ *  that can be done. */
 export function PageList({
   pages,
   activePageId,
@@ -14,7 +15,7 @@ export function PageList({
   activePageId: string
   locked: boolean
   onSelect: (page: DashboardPage) => void
-  addPage: ReactNode
+  addPage?: ReactNode
 }) {
   return (
     <nav aria-label="Pages">
@@ -30,7 +31,7 @@ export function PageList({
             />
           </li>
         ))}
-        <li>{addPage}</li>
+        {addPage && <li>{addPage}</li>}
       </ul>
     </nav>
   )

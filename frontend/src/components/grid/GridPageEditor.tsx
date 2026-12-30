@@ -47,6 +47,7 @@ import { PHONE } from './breakpoint'
 import { EditModeBar, type Refusal } from './EditModeBar'
 import { EmptyPageHint } from './EmptyPageHint'
 import { GridPage, type GridEditing, type PanelChrome } from './GridPage'
+import { jumpToPanel } from './jumpToPanel'
 
 /** What the page last had no room for: a drop the grid would not take, a panel
  *  the palette could not place, or a removed panel Undo could not put back. */
@@ -356,18 +357,7 @@ export function GridPageEditor({
     return title ? { kind: 'drop', title } : null
   }, [shown, session?.refused, session?.removed])
 
-  const jumpTo = useCallback((panelId: string) => {
-    const frame = gridRef.current?.querySelector<HTMLElement>(
-      `[gs-id="${CSS.escape(panelId)}"] section`,
-    )
-    if (!frame) return
-    // Only for the jump: a panel that could always take the focus would take it
-    // from every click inside it.
-    frame.tabIndex = -1
-    frame.addEventListener('blur', () => frame.removeAttribute('tabindex'), { once: true })
-    frame.focus({ preventScroll: true })
-    frame.scrollIntoView({ block: 'nearest' })
-  }, [])
+  const jumpTo = useCallback((panelId: string) => jumpToPanel(gridRef.current, panelId), [])
 
   // An edit pauses the page, not the watch on it.
   const status = (
