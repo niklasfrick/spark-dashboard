@@ -79,6 +79,9 @@ for details on what each script does.
 - Memory breakdown — CPU RAM and GPU VRAM separately on discrete-GPU hosts,
   or a single unified pool on systems where CPU and GPU share memory
   (e.g. DGX Spark GB10, GH200)
+- Swap usage, and memory pressure: the share of the last ten seconds in which a
+  task waited for memory. It needs a Linux kernel that reports it in
+  `/proc/pressure/memory`
 - Disk and network I/O throughput
 
 **LLM Engine Monitoring** (vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt, TensorRT-LLM, TensorFold and DGPP via Prometheus metrics)
