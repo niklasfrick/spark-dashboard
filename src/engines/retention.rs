@@ -393,6 +393,7 @@ impl RetentionScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config_store::{ConfigStore, Private};
     use std::path::PathBuf;
 
     const REQUESTS: &str = "requests_total";
@@ -961,9 +962,8 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         lock(dir.path(), 0o555);
-        let read_only = crate::config_store::ConfigStore::new(dir.path())
-            .await
-            .is_read_only();
+        let store = ConfigStore::<Private>::new(dir.path()).await;
+        let read_only = store.is_read_only();
         if !read_only {
             lock(dir.path(), 0o755);
             eprintln!("skipping: running privileged, directory permissions do not apply");
