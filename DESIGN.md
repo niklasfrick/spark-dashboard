@@ -314,6 +314,14 @@ A panel's own controls stand beside the titles, never higher than those: the lat
 
 At 640 px wide or less, the page is one scrolling column, in reading order until the operator gives it another. The header is 56 px and stays at the top. It has the menu, the page's name, the status dot and the clock. Alarms are 44 px buttons below it, in two lines at the most: the worst one, then the next one beside a button that counts the rest. Without an alarm the panels start right under the header. Controls are at least 44 px. Panels are 220 px high, 116 for a one-row panel, 300 for four rows of small multiples. A panel uses the same size rules, so it needs no phone version.
 
+### The public dashboard
+
+The editor of the public dashboard looks like the private one, so a banner names it for as long as it is open, in edit mode too. It stands under the header, on `panel`, with a globe, "**Public dashboard.** Anyone can see it on port 3001.", and at the right two underlined links, "Open public address" and "Back to private dashboard". It is as calm as a panel, because it reports no fault, and never amber. On a phone it has one line of 12 px, stays under the header while the page scrolls, and its links are rows in the menu.
+
+In the private dashboard a globe leads there. It is the first of the icon buttons in the header, before the theme, and only there while the server has a public dashboard. On a phone it is a row in the menu.
+
+What a visitor sees has the same header without what changes the dashboard: the tabs, the alarms, the engine rotation, the theme, the status dot and the clock. A panel that has nothing to show says why, and leaves out what the operator could do about it.
+
 ## Elevation & Depth
 
 Flat. No shadows, gradients or blur. Depth is tone: `page`, then `panel`, then `plot`, with `band` the lightest. A menu or popover floats by a 2 px `ink` border.

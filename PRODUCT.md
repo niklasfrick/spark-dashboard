@@ -12,6 +12,8 @@ web
 
 The **operator**: the person running the dashboard on their own machine. There are no accounts, roles or per-user state, and everyone who opens an instance sees the same thing.
 
+The **visitor**: someone the operator shows the public dashboard to. They look at it on a port of its own and change nothing.
+
 They want to know what the hardware and the inference engines on a Linux host with NVIDIA GPUs are doing right now.
 
 - **Assumption:** they glance at it from across a desk, often on a second monitor for hours, then lean in to read exact figures and trends.
@@ -43,7 +45,7 @@ Hardware and engine metrics in one view the operator arranges. Every metric is a
 - Engines: throughput, latency, queue, requests, batch size, KV and prefix cache, and SLO goodput, for vLLM, SGLang, llama.cpp, infernix, Hibana, Basalt, TensorRT-LLM, TensorFold and DGPP. Ollama reports only its status and loaded models.
 - A panel sits on a 12-column grid with a hard row cap and binds to a GPU, an engine, or `follow`, which is the page's selection.
 - Memory is one unified pool on hosts such as the DGX Spark and is split into CPU and GPU memory on discrete-GPU hosts.
-- Panel type ids and page ids are persisted. The configuration is one document, and the last write wins.
+- Panel type ids and page ids are persisted. The configuration is one document, with a second for the public dashboard, and the last write wins.
 - Out of scope: alerting, per-panel thresholds, cost accounting, per-user layouts, import and export, hand-authored phone layouts beyond the order of the column, and flip cards that hide a chart.
 - The operator chooses a panel's chart type and which of its series it shows. A panel offers only the chart types its data can fill, and ADR-0006 says why.
 

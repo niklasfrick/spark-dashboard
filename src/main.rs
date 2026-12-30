@@ -88,11 +88,12 @@ struct RunArgs {
     /// Port to serve the public dashboard on. Unset, there is no public dashboard
     ///
     /// The public dashboard is a second dashboard for visitors. They can look
-    /// at it and change nothing. You edit it from the normal dashboard, and it
-    /// is kept in `<state-dir>/public-dashboard.json`. Engine addresses, model
-    /// paths and the log viewer are not on it.
+    /// at it and change nothing. You edit it from the private dashboard, and it
+    /// is kept in `<state-dir>/public-dashboard.json`. Model paths and the log
+    /// viewer are not on it. An alias stands for each engine address, but a LAN
+    /// address and its port can be worked out from the alias.
     ///
-    /// Forward this port to the outside and never --port: the normal
+    /// Forward this port to the outside and never --port: the private
     /// dashboard has no login, and whoever reaches it can edit both.
     #[arg(
         long,

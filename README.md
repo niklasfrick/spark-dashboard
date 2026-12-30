@@ -168,6 +168,9 @@ page is whatever set of panels you choose to put on it.
   one of its own
 - **Saved on the server**, shared by everyone who opens the instance, and
   outliving restarts, upgrades and container replacement
+- **A public dashboard** — a second, view-only dashboard on a port of its own, to
+  show to anyone. You edit it from the private one. Off by default. See
+  [Public dashboard](#public-dashboard)
 - **Figures that outlast a restart** — token and request totals, averages,
   latencies and goodput are kept per model across engine and dashboard
   restarts, until you reset them. See [Per-model retention](#per-model-retention)
@@ -290,7 +293,8 @@ sudo spark-dashboard service status       # same as `systemctl status`
 ```
 
 Optional overrides live in `/etc/spark-dashboard/config.env` — set
-`SPARK_DASHBOARD_PORT`, `SPARK_DASHBOARD_BIND`, `SPARK_DASHBOARD_POLL_INTERVAL`,
+`SPARK_DASHBOARD_PORT`, `SPARK_DASHBOARD_BIND`, `SPARK_DASHBOARD_PUBLIC_PORT`,
+`SPARK_DASHBOARD_PUBLIC_BIND`, `SPARK_DASHBOARD_POLL_INTERVAL`,
 `SPARK_DASHBOARD_GPU_INDEX`, `SPARK_DASHBOARD_STATE_DIR`,
 `SPARK_DASHBOARD_PROVIDER_API_KEY`, `HF_HUB_OFFLINE`, `RUST_LOG`, or any other variable listed
 under [CLI options](#cli-options), then `sudo systemctl restart spark-dashboard`.
@@ -329,6 +333,8 @@ spark-dashboard healthcheck [--port 3000]  probe /healthz, exit 0 or 1
 
   -p, --port <PORT>           Listen port [default: 3000] [env: SPARK_DASHBOARD_PORT]
   -b, --bind <BIND>           Bind address [default: 0.0.0.0] [env: SPARK_DASHBOARD_BIND]
+      --public-port <PORT>    Port of the public dashboard; unset, there is none [env: SPARK_DASHBOARD_PUBLIC_PORT]
+      --public-bind <ADDR>    Bind address of the public dashboard [default: 0.0.0.0] [env: SPARK_DASHBOARD_PUBLIC_BIND]
       --poll-interval <MS>    Sample and engine poll interval ms [default: 500] [env: SPARK_DASHBOARD_POLL_INTERVAL]
       --state-dir <DIR>       Directory for saved state [default: /var/lib/spark-dashboard] [env: SPARK_DASHBOARD_STATE_DIR]
       --gpu-index <IDX>       Optional NVML GPU index to monitor [env: SPARK_DASHBOARD_GPU_INDEX]
@@ -764,6 +770,11 @@ curl -X DELETE localhost:3000/api/dashboard                # reset
 
 Unmatched paths under `/api` return `404` rather than the app shell.
 
+While there is a [public dashboard](#public-dashboard), `/api/public-dashboard`
+does the same for its document, `<state-dir>/public-dashboard.json`, which you back
+up in the same way. Both routes then also answer with
+`x-spark-dashboard-public-port`, the port it is served on.
+
 ### Per-model retention
 
 The token totals, request totals, latency means and percentiles, SLO goodput
@@ -997,6 +1008,69 @@ panel names the engine (or *All models*) it is showing.
 - **It pauses while you edit a layout** and starts a fresh countdown after
   *Save layout* or *Discard*.
 
+### Public dashboard
+
+The public dashboard is a second dashboard that you can show to anyone. Visitors
+look at it on a port of its own and cannot change it. It is off until you give it
+a port:
+
+```bash
+spark-dashboard --public-port 3001
+```
+
+For the service, set `SPARK_DASHBOARD_PUBLIC_PORT=3001` in
+`/etc/spark-dashboard/config.env` and restart it. For containers, see
+[docker.md](./deploy/docker/docker.md#public-dashboard).
+
+**You edit it from the private dashboard**, which is the one on `--port`. The globe in
+its header, or *Public dashboard* in the menu on a phone, opens the public one under
+`/public`. A banner there says which dashboard you are on, and links to the public
+address and back. The public dashboard has pages, panels and colors of its own, and
+starts with the default page. Visitors see what you save the next time they load the
+page.
+
+**Visitors can** open its pages, go to the panel behind an alarm, and set the
+theme, the engine rotation, the latency statistic and the SLO targets for their own
+browser. **They cannot** change or save anything on the server, open the private
+dashboard, read engine logs or reset figures.
+
+**Forward only the public port to the outside, never `--port`.** The private
+dashboard has no login, so anyone who reaches its port can edit both. If the host
+itself can be reached from the internet, also bind the private dashboard to an address
+that visitors cannot reach, for example `--bind 127.0.0.1`.
+
+**Put a reverse proxy or a tunnel in front of the public port, for TLS and for rate
+limiting.** The dashboard speaks plain HTTP. The public port holds at most 256
+connections open and lets at most 100 visitors watch at once, so that a crowd there
+does not stop the private dashboard. It limits no rate and does not tell visitors
+apart, so without a limit per address one client can take every place. The proxy
+needs no rules for paths, because the port serves the public dashboard alone. It must
+pass WebSockets and the browser's `Host` header through unchanged (nginx:
+`proxy_set_header Host $host;`).
+
+**Visitors can read more than you show them.** Their browser receives the figures of
+every GPU and engine on the host, now and for the last 15 minutes, whichever panels
+you placed. Anyone can read these with the browser's developer tools:
+
+| Visitors receive | They do not receive |
+| --- | --- |
+| GPU and CPU names, and every hardware figure | The host name |
+| An alias for each engine's address, from which the address can be worked out (see below) | The address itself |
+| The device name of the disk (`nvme0n1`) and the network interface (`eth0`) | A disk or interface name that holds a path, a host or a hardware address |
+| Each engine's type, status, device, and whether it runs in Docker | Error messages, process ids and container ids |
+| The names of the models it serves, private ones too, and what is known of their weights | The directories and registries the models are in, but for a relative directory of two parts (`models/my-model`), which looks like a repo |
+| Every engine figure, and when each recent request ran and how fast | Prompts, answers and logs |
+| The pages and panels of the public dashboard, and the version of Spark Dashboard | The pages and panels of the private dashboard |
+
+An engine is named by its model and type. Two with the same of both also show an
+alias such as `engine-9c136dfa`, which is always in the data in place of the
+address. The alias keeps the address off the page and out of the feed, and does not
+keep it secret: someone who wants to can work out a LAN address and its port from it.
+The model logos come from Hugging Face, so a visitor's browser loads them from there.
+
+[ADR-0010](./docs/adr/0010-the-public-dashboard-has-its-own-port.md) says why it is
+a port and not a page or a login.
+
 ### Demo mode (`--demo`)
 
 `--demo` (or `SPARK_DASHBOARD_DEMO=1`) runs the dashboard on simulated data
@@ -1138,7 +1212,8 @@ real NVML/procfs parsing on Linux, with compile-time stubs on other platforms.
 │   ├── server.rs               Axum router, API, static file serving
 │   ├── ws.rs                   WebSocket handler
 │   ├── feed.rs                 Snapshot broadcast + 15 min history
-│   ├── config_store.rs         Saved dashboard document
+│   ├── config_store.rs         Saved dashboard documents
+│   ├── public/                 Public dashboard: its router, and what visitors get of a snapshot
 │   ├── logs.rs                 Container log streaming (opt-in)
 │   ├── cli/                    `service` and `healthcheck` subcommands
 │   ├── metrics/
