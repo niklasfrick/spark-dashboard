@@ -88,6 +88,11 @@ export function configurationWrites(fetchMock: FetchMock): string[] {
     .map(([, init]) => String(init?.body))
 }
 
+/** Every request the code under test issued, as `GET /api/dashboard`, in order. */
+export function configurationRequests(fetchMock: FetchMock): string[] {
+  return fetchMock.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${url}`)
+}
+
 /** How many resets the code under test issued. */
 export function configurationResets(fetchMock: FetchMock): number {
   return fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').length

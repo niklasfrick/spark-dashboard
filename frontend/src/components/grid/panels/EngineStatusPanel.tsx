@@ -1,5 +1,6 @@
 import { Info } from 'lucide-react'
 import { textWidth } from '@/components/charts/labels'
+import { useSite } from '@/hooks/useSite'
 import { cn } from '@/lib/utils'
 import { modelAvatar } from '@/lib/providerLogo'
 import {
@@ -53,9 +54,11 @@ export function EngineStatusPanel({ panel }: PanelContentProps) {
   // panel for that question, so the notice points at it rather than pretending.
   if (target.status === 'aggregate') {
     return (
-      <PanelNotice state="All models">
-        This page shows all models, and this panel describes one engine. Pick a source in the panel
-        settings, or use the “All engines” panel.
+      <PanelNotice
+        state="All models"
+        advice="Pick a source in the panel settings, or use the “All engines” panel."
+      >
+        This page shows all models, and this panel describes one engine.
       </PanelNotice>
     )
   }
@@ -83,7 +86,7 @@ function EngineIdentity({ engine }: { engine: EngineSnapshot }) {
   // With no list to keep the height for, that one row is all there is.
   const alone = beside && (small || !lists)
   const roomy = beside || (!small && (!lists || !isShort(size.height)))
-  const warning = modelMetadataWarning(engine.model_metadata_error)
+  const warning = modelMetadataWarning(engine.model_metadata_error, useSite().reader)
   const failure = engine.status.type === 'Error' ? engine.status.message : null
   // The backend joins an error to its causes, and what it came from is last.
   const cause = failure?.split(': ').at(-1)

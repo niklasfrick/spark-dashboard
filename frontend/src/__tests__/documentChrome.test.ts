@@ -90,6 +90,11 @@ describe('the document before the app loads', () => {
     })
   })
 
+  // The server looks for this text to write `public` into it.
+  it('has the marker of its address in it once, word for word', () => {
+    expect(indexHtml.split('<meta name="spark-dashboard-site" content="private" />')).toHaveLength(2)
+  })
+
   it('loads nothing from another host', () => {
     expect(shippedHead.innerHTML).not.toMatch(/https?:/)
   })

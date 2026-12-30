@@ -1,6 +1,7 @@
 import { useColors } from '@/hooks/useColors'
 import type { ElementSize } from '@/hooks/useElementSize'
 import { usePaint } from '@/hooks/usePaint'
+import { useSite } from '@/hooks/useSite'
 import { chosenColor } from '@/lib/dashboard/colors'
 import { expertFacts, expertSentence } from '@/lib/expertActivity'
 import { cn } from '@/lib/utils'
@@ -31,18 +32,18 @@ const FACT_GAP_PX = 8
  */
 export function ExpertActivityPanel({ panel }: PanelContentProps) {
   const target = useEnginePanel(panel)
+  const { reader } = useSite()
   const size = usePanelSize()
   const { colors } = useColors()
   // The color the Experts panel has for the experts themselves.
   const { color } = usePaint()(chosenColor(colors, { type: 'engine-experts' }, 'on-gpu'))
-  usePanelHeader(target.status === 'resolved' ? engineSource(target) : null)
+  usePanelHeader(target.status === 'resolved' ? engineSource(target, reader) : null)
 
   // Two models' experts have nothing in common, so there is no map of them all.
   if (target.status === 'aggregate') {
     return (
-      <PanelNotice state="All models">
-        This page shows all models, and this panel shows the experts of one. Pick a source in the
-        panel settings.
+      <PanelNotice state="All models" advice="Pick a source in the panel settings.">
+        This page shows all models, and this panel shows the experts of one.
       </PanelNotice>
     )
   }

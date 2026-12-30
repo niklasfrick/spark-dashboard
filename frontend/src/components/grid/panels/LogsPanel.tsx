@@ -1,5 +1,6 @@
 import { LogConsole } from '@/components/LogConsole'
 import { useLogStream } from '@/hooks/useLogStream'
+import { useSite } from '@/hooks/useSite'
 import { usePanelHeader } from '../panelFrame'
 import { engineSource } from './engineLabel'
 import { EnginePanelNotice, PanelNotice } from './PanelNotice'
@@ -25,13 +26,20 @@ export function LogsPanel({ panel }: PanelContentProps) {
   // output that explains why the engine is in that state.
   const target = useEngineTarget(panel)
 
+  // The palette offers no log panel here, but a document may still hold one.
+  if (!useSite().namesEndpoints) {
+    return (
+      <PanelNotice state="Not available">The public dashboard shows no engine logs.</PanelNotice>
+    )
+  }
+
   // A log stream is one container's output; interleaving several would produce
   // a transcript no engine ever wrote. So a page showing all models has no
   // stream for a following log panel, and the way to one is a pin.
   if (target.status === 'aggregate') {
     return (
-      <PanelNotice state="All models">
-        This page shows all models, and a log is one engine’s. Pick a source in the panel settings.
+      <PanelNotice state="All models" advice="Pick a source in the panel settings.">
+        This page shows all models, and a log is one engine’s.
       </PanelNotice>
     )
   }
@@ -44,6 +52,6 @@ export function LogsPanel({ panel }: PanelContentProps) {
 }
 
 function EngineLogs({ target }: { target: ResolvedEngineTarget }) {
-  usePanelHeader(engineSource(target))
+  usePanelHeader(engineSource(target, useSite().reader))
   return <LogConsole stream={useLogStream(target.engine.endpoint)} />
 }

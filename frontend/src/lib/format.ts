@@ -1,6 +1,7 @@
 import type { Unit } from '@/lib/dashboard/descriptions'
 import type { GroupCoverage } from '@/lib/engineAggregate'
 import type { EngineIdentity } from '@/lib/identity'
+import type { Reader } from '@/lib/site'
 import type {
   EngineSnapshot,
   EngineType,
@@ -335,10 +336,16 @@ export function coverageNote(coverage: GroupCoverage): string | null {
  * What a panel says when the engine runs with its metrics endpoint switched
  * off by a launch flag: not "does not report" (the metrics exist — the engine
  * was just started without the flag that publishes them) and not "not yet"
- * (no traffic will fix it). Names the flag so the fix is copy-pasteable.
+ * (no traffic will fix it). Names the flag so the fix is copy-pasteable, to who
+ * can use it.
  */
-export function metricsOffMessage(engine: EngineIdentity, flag: string): string {
-  return `${engineDescription(engine)} is running with metrics off — relaunch it with ${flag}.`
+export function metricsOffMessage(
+  engine: EngineIdentity,
+  flag: string,
+  reader: Reader = 'operator',
+): string {
+  const fact = `${engineDescription(engine)} is running with metrics off`
+  return reader === 'operator' ? `${fact} — relaunch it with ${flag}.` : `${fact}.`
 }
 
 /**
@@ -349,8 +356,13 @@ export function metricsOffMessage(engine: EngineIdentity, flag: string): string 
  * other panel notice does. Not `metricsOffMessage`: the engine publishes its
  * metrics, and relaunching it with a flag would change nothing.
  */
-export function metricsRefusedMessage(engine: EngineIdentity): string {
-  return `${engineDescription(engine)} requires authentication — configure the provider API key to read its metrics.`
+export function metricsRefusedMessage(
+  engine: EngineIdentity,
+  reader: Reader = 'operator',
+): string {
+  return reader === 'operator'
+    ? `${engineDescription(engine)} requires authentication — configure the provider API key to read its metrics.`
+    : `${engineDescription(engine)} does not share its metrics.`
 }
 
 /** "a", "a or b", "a, b or c" — the list a negated verb ranges over. */
@@ -473,9 +485,12 @@ export function formatRetainedSinceFull(sinceSeconds: number): string {
  */
 export function modelMetadataWarning(
   error: ModelMetadataError | null | undefined,
+  reader: Reader = 'operator',
 ): string | null {
   if (error !== 'AuthRequired') return null
-  return 'Engine requires authentication — configure the provider API key to read the model name.'
+  return reader === 'operator'
+    ? 'Engine requires authentication — configure the provider API key to read the model name.'
+    : 'The engine does not say which model it serves.'
 }
 
 /** Render a nullable metric as a rounded integer, '--' when absent. */

@@ -4,6 +4,7 @@ import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Button } from '@/components/ui/controls'
 import { Popover } from '@/components/ui/Popover'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
+import { useSite } from '@/hooks/useSite'
 import { formatEndpoint, formatRetainedSince, formatRetainedSinceFull } from '@/lib/format'
 import { resetRetention, type RetentionTarget } from '@/lib/retention'
 
@@ -19,7 +20,7 @@ interface RetentionControlProps {
 
 /**
  * Since when a model's retained figures count, and the reset that starts them
- * over (ADR-0005).
+ * over (ADR-0005), where the server can be told which engine's.
  */
 export function RetentionControl({ engine, since, compact = false }: RetentionControlProps) {
   const now = useLatestSnapshot()?.timestamp_ms ?? since * 1000
@@ -64,6 +65,7 @@ function RetentionDialog({
   full: string
   onReset: () => void
 }) {
+  const { namesEndpoints } = useSite()
   const [refused, setRefused] = useState<'read-only' | 'failed' | null>(null)
   const whose = `${engine.model?.name ?? 'the unnamed model'} on ${formatEndpoint(engine.endpoint)}`
 
@@ -83,15 +85,17 @@ function RetentionDialog({
 
       {refused && <RefusedNotice reason={refused} />}
 
-      <ConfirmAction
-        action="Reset retained figures"
-        confirm="Reset figures"
-        question={`Reset the retained figures of ${whose}? They restart from now, and the figures retained so far cannot be recovered.`}
-        label="Confirm reset"
-        disabled={refused === 'read-only'}
-        autoFocus
-        onConfirm={reset}
-      />
+      {namesEndpoints && (
+        <ConfirmAction
+          action="Reset retained figures"
+          confirm="Reset figures"
+          question={`Reset the retained figures of ${whose}? They restart from now, and the figures retained so far cannot be recovered.`}
+          label="Confirm reset"
+          disabled={refused === 'read-only'}
+          autoFocus
+          onConfirm={reset}
+        />
+      )}
     </div>
   )
 }
