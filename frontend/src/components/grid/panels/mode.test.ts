@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PANEL_DESCRIPTIONS, type DescribedPanelType } from '@/lib/dashboard/descriptions'
-import type { PanelForm } from '@/lib/dashboard/forms'
+import { hasHistory, type PanelForm } from '@/lib/dashboard/forms'
 import { defaultPanelTitle } from '@/lib/dashboard/panels'
 import type { SeriesReading } from '@/lib/dashboard/readings'
 import { makeReading } from '@/test/readings'
@@ -55,7 +55,7 @@ function readings(type: DescribedPanelType, only?: string[]): SeriesReading[] {
         unit: series.unit,
         max: series.max === undefined ? null : 100,
         limits: series.limits === undefined ? null : { warning: 80, critical: 95 },
-        charted: 'source' in series ? 'history' in series.source || 'latency' in series.source : true,
+        charted: hasHistory(series),
         headline: series.id === description.parts?.of,
         part: description.parts?.series.includes(series.id) ?? false,
       }),
@@ -224,6 +224,16 @@ describe('the totals under a form', () => {
 
   it('goes before the form does, in a low panel', () => {
     expect(drawn('engine-cache', 'line', 320, 180)).toMatchObject({ form: 'line', counts: [] })
+  })
+
+  it('shows swap and memory pressure in the low panel of the default page, on a laptop too', () => {
+    expect(totals('memory', 'stacked', 311, 180)).toEqual(['swap', 'pressure'])
+    expect(totals('memory', 'stacked', 311, 160)).toEqual(['swap', 'pressure'])
+  })
+
+  it('leaves them out where the plot would have no height left, and in a small panel', () => {
+    expect(drawn('memory', 'stacked', 205, 152)).toMatchObject({ form: 'stacked', counts: [] })
+    expect(totals('memory', 'stacked', 311, 149)).toEqual([])
   })
 })
 

@@ -320,6 +320,8 @@ describe('choosing the series', () => {
     await userEvent.click(series('GPU'))
     await userEvent.click(series('CPU'))
     await userEvent.click(within(settings()).getByRole('checkbox', { name: /^Free/ }))
+    await userEvent.click(series('Swap'))
+    await userEvent.click(series('Pressure'))
     expect((await save(fetchMock))[0]).not.toHaveProperty('series')
   })
 

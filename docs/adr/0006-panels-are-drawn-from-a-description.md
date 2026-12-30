@@ -58,6 +58,8 @@ document alone and show the preset with a banner instead.
 Version 5 added `shortenTotals` by the same rule. An older build would drop it, and
 nothing else in the document says that an operator wanted short totals.
 
+Version 6 added the series `swap` and `pressure` of the Memory panel.
+
 ## Considered options
 
 - **A metric catalog, with panels as free queries.** Every metric would be in one

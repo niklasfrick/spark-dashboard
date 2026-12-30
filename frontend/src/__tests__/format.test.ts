@@ -610,4 +610,14 @@ describe('formatReading', () => {
     expect(formatReading(99.94, 'percent-tenths')).toEqual({ value: '99.9', unit: '%' })
     expect(formatReading(100, 'percent-tenths')).toEqual({ value: '100', unit: '%' })
   })
+
+  it.each([
+    [0, '0.00'],
+    [0.04, '0.04'],
+    [12.3, '12.30'],
+    [99.99, '99.99'],
+    [100, '100'],
+  ])('keeps the hundredths of memory pressure: %f', (percent, value) => {
+    expect(formatReading(percent, 'percent-hundredths')).toEqual({ value, unit: '%' })
+  })
 })

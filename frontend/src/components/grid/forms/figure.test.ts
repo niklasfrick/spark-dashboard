@@ -13,6 +13,7 @@ describe('the room of a value', () => {
     ['percent', null, 100],
     ['percent-tenths', null, 100],
     ['percent-tenths', 100, 100],
+    ['percent-hundredths', null, 100],
     ['celsius', null, 150],
     ['watts', null, 999],
     ['watts', 1200, 1200],

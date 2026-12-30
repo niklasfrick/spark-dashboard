@@ -405,7 +405,7 @@ Expert activity shows how much a mixture-of-experts model uses its experts, as a
 - **Up to 3, same unit, no limits:** overlay them. Each in its own color, the first at 2.25 px, the others at 1.75 px. Write each name at its line's end. If names collide, move them apart and join each to its line with a thin leader. The header keeps a line key, name and value for each, side by side. *Smaller:* where they do not fit at 16 px, each has a row of 19 px under the title, and the names at the line ends go. The scale moves to the left.
 - **More than 3, different units, or a series with limits:** small multiples. One row each with its name, value and own scale from zero. All rows share one clock at the bottom, and its gridlines run through every row. A plate keeps 4 px from the name over it.
 - **Never two y-axes.** A row's scale loses its numbers before its name is cut. Show the names and values as a list with no plot under 200 px wide, where a row of small multiples would be under 28 px high or its plot under 60 px wide, and where the header cannot hold every figure, or its rows leave a plot under 64 px high.
-- **Totals.** A count without a history or a full scale has no place in a trend, a gauge or a level. It stands in one 28 px line under it, 12 px name and 14 px bold value. The line goes under 200 px of panel height. One that does not fit is left out, and on hover.
+- **Totals.** A count without a history or a full scale has no place in a trend, a gauge or a level. It stands in one 28 px line under it, 12 px name and 14 px bold value. Memory shows its swap and memory pressure in the same line. The line goes under 200 px of panel height, but in Memory only where the plot would have no height left. One that does not fit is left out, and on hover.
 
 ### Reading line
 
@@ -415,7 +415,7 @@ Moving over a time chart puts a 1 px `ink` line at that time on every time chart
 
 The panel keeps its slot, title and subtitle. A bold state name goes at the top of the body, then one sentence with the reason and the remedy. A small panel keeps the state name only.
 
-One series without a value, in a panel that has others, says so where its value would be. "Not reported" has no plot and no scale. A reading to come keeps both, empty: "No reading yet" until a request of the engine has counted, "No reading now" after, and "No reading" where that is all the room there is. A count that is only shown above zero, swapped or preempted requests, leaves its place empty until then. The name and these words are never cut in a panel of 2 by 2 cells or larger on a 1280 x 800 screen.
+One series without a value, in a panel that has others, says so where its value would be. "Not reported" has no plot and no scale. Memory pressure says "Unavailable" instead, on a kernel without it. A reading to come keeps both, empty: "No reading yet" until a request of the engine has counted, "No reading now" after, and "No reading" where that is all the room there is. A count that is only shown above zero, swapped or preempted requests, leaves its place empty until then. The name and these words are never cut in a panel of 2 by 2 cells or larger on a 1280 x 800 screen.
 
 - **No reading yet**, or **No reading now** of an engine that has counted requests: "Figures appear with the next request." During warmup: "The dashboard leaves out warmup requests. Figures appear after them." Never that there were no requests, because the dashboard does not count all of them. Totals above zero stay.
 - **Not reported:** "infernix on port 8001 does not report prefix cache."

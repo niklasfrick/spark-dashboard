@@ -274,7 +274,9 @@ export interface Drawn {
 
 /** The line of totals under a form, and the space over it. */
 export const COUNTS_PX = 28
-/** The panel height from which a form can spare it. */
+/** The panel height from which a form can spare it. A host's panel does at any
+ *  height: at this one the default page would have no swap and no memory pressure
+ *  on a laptop. */
 const COUNTS_FROM_PX = 200
 
 /**
@@ -315,7 +317,7 @@ export function drawnForm(
       insteadOf && !family && lacks === 'room' && asked.every((one) => fits(insteadOf, [one], box))
         ? asked.length
         : null,
-    counts: countsUnder(form, readings, box, fits(form, readings, box, COUNTS_PX)),
+    counts: countsUnder(form, description, readings, box, fits(form, readings, box, COUNTS_PX)),
   }
 }
 
@@ -323,13 +325,14 @@ export function drawnForm(
  *  cannot draw it, so it is written under them. */
 function countsUnder(
   form: PanelForm,
+  { source }: PanelDescription,
   readings: readonly SeriesReading[],
   box: ElementSize,
   fits: boolean,
 ): readonly SeriesReading[] {
   if (!isTrendForm(form) && form !== 'gauge' && form !== 'level') return []
   if (panelDensity(box) === 'small') return []
-  if (!fits || (box.height > 0 && box.height < COUNTS_FROM_PX)) return []
+  if (!fits || (source !== 'host' && box.height > 0 && box.height < COUNTS_FROM_PX)) return []
   return readings.filter(({ charted, max }) => !charted && max === null)
 }
 

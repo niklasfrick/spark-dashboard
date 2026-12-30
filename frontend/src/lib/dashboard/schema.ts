@@ -56,13 +56,14 @@ import { TIME_WINDOW_SECONDS, type TimeWindow } from '@/types/events'
  * - v4 added the optional `colors`, of the document and of a panel
  *   (`lib/dashboard/colors`).
  * - v5 added the optional per-panel `shortenTotals`.
+ * - v6 added the series `swap` and `pressure` of the Memory panel.
  *
  * The optional per-page `phoneOrder` (`lib/dashboard/phoneOrder`) came between
- * the last two, at v4 and on purpose: ADR-0009. An older build ignores it, and a
+ * v4 and v5, without a bump on purpose: ADR-0009. An older build ignores it, and a
  * save there loses the operator's order for phones and nothing else, while a bump
  * would have that build put the preset in place of every page.
  */
-export const DASHBOARD_SCHEMA_VERSION = 5
+export const DASHBOARD_SCHEMA_VERSION = 6
 
 /** Time window a panel's chart covers when the operator has not chosen one. */
 export const DEFAULT_TIME_WINDOW: TimeWindow = '5m'

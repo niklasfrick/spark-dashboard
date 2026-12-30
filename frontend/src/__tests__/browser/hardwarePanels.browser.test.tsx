@@ -1,11 +1,15 @@
-import { act, render, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { page as browserPage } from 'vitest/browser'
+import App from '@/App'
 import { GridPanel } from '@/components/grid/GridPanel'
 import { MetricsStoreProvider } from '@/hooks/MetricsStoreProvider'
 import { useMetricsStore } from '@/hooks/useMetricsStore'
 import { FOLLOW } from '@/lib/dashboard/bindings'
 import { DEFAULT_TIME_WINDOW, type DashboardPanel } from '@/lib/dashboard/schema'
+import { serveConfiguration } from '@/test/configurationServer'
+import { MockWebSocket, substituteWebSocket } from '@/test/websocket'
 import type { MetricsSnapshot } from '@/types/metrics'
 import '@/index.css'
 
@@ -136,5 +140,59 @@ describe('a hardware panel in the product stylesheet', () => {
       }
       unmount()
     }
+  })
+})
+
+describe('the Memory panel of the default page on a laptop', () => {
+  const desktop = { width: window.innerWidth, height: window.innerHeight }
+  const realWebSocket = globalThis.WebSocket
+  beforeAll(() => {
+    substituteWebSocket()
+    return () => {
+      globalThis.WebSocket = realWebSocket
+    }
+  })
+  afterEach(() => browserPage.viewport(desktop.width, desktop.height))
+
+  it.each([
+    ['0.04 %', 0.04],
+    ['Unavailable', null],
+  ])('shows swap and pressure whole: %s', async (pressure, pressure_some_avg10_percent) => {
+    await browserPage.viewport(1280, 800)
+    await document.fonts.ready
+    serveConfiguration()
+    render(<App />)
+    await screen.findByRole('region', { name: 'Memory' })
+    const { memory, ...rest } = snapshot(1000)
+    act(() =>
+      MockWebSocket.instances.at(-1)!.receive(
+        JSON.stringify({
+          ...rest,
+          memory: {
+            ...memory,
+            swap_total_bytes: 16 * GIB,
+            // The longest it can be.
+            swap_used_bytes: 999.9 * 1024 ** 2,
+            pressure_some_avg10_percent,
+          },
+        }),
+      ),
+    )
+
+    await waitFor(() => {
+      const panel = screen.getByRole('region', { name: 'Memory' })
+      const box = panel.getBoundingClientRect()
+      const line = panel.querySelector('dl[title]')!
+      const { bottom } = line.getBoundingClientRect()
+      expect(bottom).toBeLessThanOrEqual(box.bottom)
+      expect((line as HTMLElement).innerText.split(/\s+/).join(' ')).toBe(
+        `Swap 999.9 MB Pressure ${pressure}`,
+      )
+      for (const part of line.querySelectorAll('dt, dd')) {
+        const at = part.getBoundingClientRect()
+        expect(at.right, part.textContent!).toBeLessThanOrEqual(box.right)
+        expect(at.bottom, part.textContent!).toBeLessThanOrEqual(bottom)
+      }
+    })
   })
 })

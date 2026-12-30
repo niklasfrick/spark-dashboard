@@ -168,6 +168,61 @@ describe('the hardware panels on a grid page', () => {
     expect(screen.queryByText('This panel is not available yet.')).not.toBeInTheDocument()
   })
 
+  describe('swap and memory pressure', () => {
+    const show = async (memory: Partial<MetricsSnapshot['memory']>, panel: object = {}) => {
+      const fetchMock = serveConfiguration({
+        document: storedDocument([
+          { id: 'mem', type: 'memory', geometry: { x: 0, y: 0, w: 6, h: 4 }, ...panel },
+        ]),
+      })
+      render(<App />)
+      await configurationSettles(fetchMock)
+      const snapshot = makeSnapshot(1000)
+      receive({ ...snapshot, memory: { ...snapshot.memory, ...memory } })
+      return region('Memory')
+    }
+    const swap = { swap_total_bytes: 16 * GIB, swap_used_bytes: 1.5 * GIB }
+
+    it('stand under the plot of the Memory panel', async () => {
+      const memory = await show({ ...swap, pressure_some_avg10_percent: 0.04 })
+      expect(memory).toHaveTextContent(/Swap\s*1\.5\s*GB\s*Pressure\s*0\.04\s*%/)
+    })
+
+    it('have a row each in its table, with the size of the swap', async () => {
+      const memory = await show(
+        { ...swap, pressure_some_avg10_percent: 0.04 },
+        { form: 'table', series: ['swap', 'pressure'] },
+      )
+      expect(within(memory).getByRole('row', { name: /Swap/ })).toHaveTextContent('1.5 GB / 16.0 GB')
+      expect(within(memory).getByRole('row', { name: /Pressure/ })).toHaveTextContent(/0\.04\s*%/)
+    })
+
+    it('read 0.00 % while no task waits for memory', async () => {
+      const memory = await show({ pressure_some_avg10_percent: 0 })
+      expect(memory).toHaveTextContent(/Pressure\s*0\.00\s*%/)
+      expect(memory).not.toHaveTextContent(/unavailable/i)
+    })
+
+    it.each(['stacked', 'table', 'figure'])(
+      'read unavailable, and not zero, where the kernel does not report the pressure: %s',
+      async (form) => {
+        const memory = await show(
+          { ...swap, pressure_some_avg10_percent: null },
+          { form, series: ['gpu', 'cpu', 'pressure'] },
+        )
+        expect(memory).toHaveTextContent(/Pressure\s*unavailable/)
+        expect(memory).not.toHaveTextContent(/Pressure\s*0/)
+        expect(memory).not.toHaveTextContent(/not reported/i)
+      },
+    )
+
+    it('say so in place of a panel that shows the pressure alone', async () => {
+      const memory = await show({ pressure_some_avg10_percent: null }, { series: ['pressure'] })
+      expect(within(memory).getByText('Unavailable')).toBeInTheDocument()
+      expect(within(memory).getByText('This host does not report Pressure.')).toBeInTheDocument()
+    })
+  })
+
   it('names the hardware each panel is reading', async () => {
     // "76%" without saying what is at 76% is only useful to someone who
     // already knows the machine — and on a host with several GPUs, or a

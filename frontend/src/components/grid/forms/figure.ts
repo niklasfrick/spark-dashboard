@@ -68,6 +68,7 @@ export const WARN_EDGE =
 const LONGEST: Record<Unit, [value: string, unit: string]> = {
   percent: ['100', '%'],
   'percent-tenths': ['99.9', '%'],
+  'percent-hundredths': ['99.99', '%'],
   celsius: ['100', '°C'],
   watts: ['999', 'W'],
   mhz: ['9,999', 'MHz'],
