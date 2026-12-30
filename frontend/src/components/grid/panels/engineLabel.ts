@@ -6,6 +6,7 @@ import {
   modelMetadataWarning,
 } from '@/lib/format'
 import { engineProviderLogo, type ProviderLogo } from '@/lib/providerLogo'
+import type { Reader } from '@/lib/site'
 import type { PanelHeader } from '../panelFrame'
 import type { AggregateEngineTarget, ResolvedEngineTarget } from './useEnginePanel'
 
@@ -69,6 +70,7 @@ export interface EngineIdentity {
  */
 export function engineIdentity(
   resolution: ResolvedEngineTarget | (AggregateEngineTarget & { coverage?: GroupCoverage }),
+  reader: Reader = 'operator',
 ): EngineIdentity {
   if (resolution.status === 'aggregate') {
     return {
@@ -91,7 +93,7 @@ export function engineIdentity(
     label: engineDescription(engine),
     model: engineModelLabel(engine),
     logo: engineProviderLogo(engine),
-    modelWarning: modelMetadataWarning(engine.model_metadata_error),
+    modelWarning: modelMetadataWarning(engine.model_metadata_error, reader),
     coverage: null,
   }
 }
@@ -100,8 +102,9 @@ export function engineIdentity(
  *  the model it serves. */
 export function engineSource(
   target: ResolvedEngineTarget | (AggregateEngineTarget & { coverage?: GroupCoverage }),
+  reader: Reader,
 ): Pick<PanelHeader, 'source' | 'sourceTitle' | 'logo' | 'warning'> {
-  const { model, label, coverage, logo, modelWarning } = engineIdentity(target)
+  const { model, label, coverage, logo, modelWarning } = engineIdentity(target, reader)
   const parts = [model, label, coverage].filter((part) => part !== null)
   if (parts.length === 0 && target.status === 'resolved') {
     return { source: engineModelLabel(target.engine) ?? engineDescription(target.engine) }

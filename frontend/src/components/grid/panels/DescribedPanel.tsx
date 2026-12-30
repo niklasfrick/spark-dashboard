@@ -14,6 +14,7 @@ import { useConnectionLost } from '@/hooks/useConnectionLost'
 import type { ElementSize } from '@/hooks/useElementSize'
 import { useLatencyMode } from '@/hooks/useLatencyMode'
 import { useLatestSnapshot, useMetricsStore } from '@/hooks/useMetricsStore'
+import { useSite } from '@/hooks/useSite'
 import { useSloSettings } from '@/hooks/useSloSettings'
 import {
   panelDescription,
@@ -38,6 +39,7 @@ import { contributesGroup, reportedMetricGroups } from '@/lib/engineMetrics'
 import { goodputNotReportedMessage } from '@/lib/format'
 import { engineKey } from '@/lib/identity'
 import type { LatencyMode } from '@/lib/latencyMode'
+import type { Reader } from '@/lib/site'
 import type { EngineSnapshot, MetricsSnapshot } from '@/types/metrics'
 import { CellsForm } from '../forms/CellsForm'
 import { CountsLine } from '../forms/CountsLine'
@@ -163,7 +165,7 @@ function EngineReadings({
     return subject && { description, subject }
   }, [resolution, description, statistic, thresholds])
 
-  const source = sourceOf(resolution, multiEngine, adornment?.timed === true)
+  const source = sourceOf(resolution, multiEngine, adornment?.timed === true, useSite().reader)
   if (!described || (resolution.status !== 'resolved' && resolution.status !== 'aggregate')) {
     return (
       <Unfilled source={source}>
@@ -257,11 +259,16 @@ const ADORNMENTS: Partial<Record<string, Adornment>> = {
 }
 
 /** Whose numbers a panel shows, or would. */
-function sourceOf(resolution: EnginePanelResolution, multiEngine: boolean, timed: boolean): Source {
-  if (resolution.status === 'aggregate') return engineSource(resolution)
+function sourceOf(
+  resolution: EnginePanelResolution,
+  multiEngine: boolean,
+  timed: boolean,
+  reader: Reader,
+): Source {
+  if (resolution.status === 'aggregate') return engineSource(resolution, reader)
   if (!('engine' in resolution)) return NO_SOURCE
   const { engine } = resolution
-  const source = engineSource({ status: 'resolved', engine, multiEngine })
+  const source = engineSource({ status: 'resolved', engine, multiEngine }, reader)
   const partly = timed && resolution.status === 'resolved' ? timedRequests(engine) : null
   return partly
     ? {

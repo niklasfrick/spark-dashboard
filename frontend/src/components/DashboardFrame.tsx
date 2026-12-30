@@ -114,7 +114,7 @@ function MissingPage({ pageId }: { pageId: string }) {
   return (
     <PageMessage title="No page at this address">
       <p className="text-ink-2">
-        The dashboard configuration has no page “{pageId}”. It may have been deleted.
+        This dashboard has no page “{pageId}”. It may have been deleted.
       </p>
       <p>
         <a href={`${basePath}/`} className="underline underline-offset-2">

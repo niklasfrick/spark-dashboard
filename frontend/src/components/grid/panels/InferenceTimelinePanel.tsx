@@ -2,6 +2,7 @@ import { useColors } from '@/hooks/useColors'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import type { ElementSize } from '@/hooks/useElementSize'
 import { usePaint } from '@/hooks/usePaint'
+import { useSite } from '@/hooks/useSite'
 import { paintStyle } from '@/lib/color/resolve'
 import { chosenColor } from '@/lib/dashboard/colors'
 import { formatAge, formatReading } from '@/lib/format'
@@ -46,6 +47,7 @@ import type { PanelContentProps } from '../panelRegistry'
  */
 export function InferenceTimelinePanel({ panel }: PanelContentProps) {
   const { target, requests } = useEngineRequests(panel)
+  const { reader } = useSite()
   const snapshot = useLatestSnapshot()
   const size = usePanelSize()
   const small = panelDensity(size) === 'small'
@@ -56,7 +58,7 @@ export function InferenceTimelinePanel({ panel }: PanelContentProps) {
   // combined timeline is every engine's requests on one axis, and the header
   // says so, exactly as it does on the metric panels.
   const shown = target.status === 'resolved' || target.status === 'aggregate' ? target : null
-  usePanelHeader(shown && engineSource(shown))
+  usePanelHeader(shown && engineSource(shown, reader))
   if (target.status !== 'resolved' && target.status !== 'aggregate') {
     return <EnginePanelNotice resolution={target} />
   }

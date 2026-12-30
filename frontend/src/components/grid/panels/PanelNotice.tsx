@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useSite } from '@/hooks/useSite'
 import {
   engineDescription,
   metricsRefusedMessage,
@@ -16,7 +17,17 @@ import type { GpuPanelResolution } from './useGpuPanel'
  * and the remedy. A small panel has room for the name alone, and a screen
  * reader gets the rest.
  */
-export function PanelNotice({ state, children }: { state: string; children?: ReactNode }) {
+export function PanelNotice({
+  state,
+  advice,
+  children,
+}: {
+  state: string
+  /** What the operator can do about it, after the reason. A visitor never sees it. */
+  advice?: string
+  children?: ReactNode
+}) {
+  const { reader } = useSite()
   const density = panelDensity(usePanelSize())
   return (
     <div className="flex h-full min-h-0 flex-col gap-1 overflow-y-auto pt-1">
@@ -35,11 +46,14 @@ export function PanelNotice({ state, children }: { state: string; children?: Rea
           }
         >
           {children}
+          {advice && reader === 'operator' && ` ${advice}`}
         </p>
       )}
     </div>
   )
 }
+
+const ANOTHER_SOURCE = 'Pick another source in the panel settings.'
 
 /** Nothing on this host serves a model. */
 export function NoEngineNotice() {
@@ -62,6 +76,7 @@ export function WaitingNotice() {
  * at nothing, and a panel never fills the gap with another engine's numbers.
  */
 export function EnginePanelNotice({ resolution }: { resolution: EnginePanelNoticeState }) {
+  const { reader, namesEndpoints } = useSite()
   switch (resolution.status) {
     case 'waiting':
       return <WaitingNotice />
@@ -86,14 +101,16 @@ export function EnginePanelNotice({ resolution }: { resolution: EnginePanelNotic
     case 'metrics-off':
       return (
         <PanelNotice state="Metrics off">
-          {metricsOffMessage(resolution.engine, resolution.flag)}
+          {metricsOffMessage(resolution.engine, resolution.flag, reader)}
         </PanelNotice>
       )
     // The metrics are on, and the engine refused the dashboard its key — the
     // fix the Engine panel names for a refused model name, said of the metrics.
     case 'metrics-refused':
       return (
-        <PanelNotice state="Key needed">{metricsRefusedMessage(resolution.engine)}</PanelNotice>
+        <PanelNotice state={reader === 'operator' ? 'Key needed' : 'Not available'}>
+          {metricsRefusedMessage(resolution.engine, reader)}
+        </PanelNotice>
       )
     case 'starting':
       return (
@@ -109,16 +126,18 @@ export function EnginePanelNotice({ resolution }: { resolution: EnginePanelNotic
       )
     case 'missing':
       return (
-        <PanelNotice state="Engine not found">
-          No engine at {resolution.requested}. Pick another source in the panel settings.
+        <PanelNotice state="Engine not found" advice={ANOTHER_SOURCE}>
+          {namesEndpoints
+            ? `No engine at ${resolution.requested}.`
+            : `${resolution.requested} is not on this host.`}
         </PanelNotice>
       )
     case 'unselected':
       return <NoEngineNotice />
     case 'unreadable':
       return (
-        <PanelNotice state="Engine not found">
-          This panel’s pinned engine could not be read. Pick another source in the panel settings.
+        <PanelNotice state="Engine not found" advice={ANOTHER_SOURCE}>
+          This panel’s pinned engine could not be read.
         </PanelNotice>
       )
   }
@@ -138,16 +157,16 @@ export function GpuPanelNotice({
       return <WaitingNotice />
     case 'missing':
       return (
-        <PanelNotice state="GPU not found">
-          {resolution.requested} is not on this host. Pick another source in the panel settings.
+        <PanelNotice state="GPU not found" advice={ANOTHER_SOURCE}>
+          {resolution.requested} is not on this host.
         </PanelNotice>
       )
     case 'unselected':
       return <PanelNotice state="No GPU">There is no GPU on this host.</PanelNotice>
     case 'unreadable':
       return (
-        <PanelNotice state="GPU not found">
-          This panel’s pinned GPU could not be read. Pick another source in the panel settings.
+        <PanelNotice state="GPU not found" advice={ANOTHER_SOURCE}>
+          This panel’s pinned GPU could not be read.
         </PanelNotice>
       )
   }
