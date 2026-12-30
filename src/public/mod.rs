@@ -6,18 +6,36 @@
 //! listener names every route it serves, and none of them writes. Its state,
 //! [`PublicDashboard`], leads to nothing private.
 
+mod listener;
 mod snapshot;
 
 use crate::config_store::{ConfigStore, Public};
 use crate::feed::MetricsFeed;
 use crate::metrics::MetricsSnapshot;
 use crate::server::{embedded_file, get_document, FrontendAssets, SHELL};
-use axum::http::{StatusCode, Uri};
+use crate::ws::{ws_handler, Sockets};
+use axum::http::header::CONNECTION;
+use axum::http::{HeaderValue, StatusCode, Uri};
+use axum::middleware::map_response;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
+use listener::CappedListener;
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::net::TcpListener;
+
+/// How many visitors can watch at once. One more is refused with a 503. At two
+/// snapshots of 6 KB a second each, this many take about 10 Mbit/s.
+const MAX_VISITORS: usize = 100;
+
+/// How many connections the public port holds open at once. The rest wait. It is
+/// one for each of the [`MAX_VISITORS`], and 156 for pages that load, at up to six
+/// each. A connection is a file descriptor, and one more while the document is read
+/// for it. So these are at most half of the 1024 that systemd allows the process.
+/// With none left, the private dashboard could accept nobody.
+const MAX_CONNECTIONS: usize = 256;
 
 /// Everything the public listener serves from. It exists only while
 /// `--public-port` is set.
@@ -47,9 +65,16 @@ impl PublicFeed {
     }
 }
 
+/// Serves `dashboard` on `listener`.
+pub async fn serve(listener: TcpListener, dashboard: PublicDashboard) -> io::Result<()> {
+    let listener = CappedListener::new(listener, MAX_CONNECTIONS);
+    axum::serve(listener, create_router(dashboard)).await
+}
+
 /// The public listener's routes. A path not named here is a 404, and so is a
 /// file that is not embedded: there is no fallback to the app shell.
-pub fn create_router(dashboard: PublicDashboard) -> Router {
+fn create_router(dashboard: PublicDashboard) -> Router {
+    let visitors = Sockets::capped(dashboard.feed.snapshots(), MAX_VISITORS);
     let mut router = Router::new()
         .route("/", get(app_shell))
         .route("/pages/{id}", get(app_shell))
@@ -57,10 +82,6 @@ pub fn create_router(dashboard: PublicDashboard) -> Router {
         .route(
             "/api/dashboard",
             get(get_document).with_state(dashboard.config),
-        )
-        .route(
-            "/ws",
-            get(crate::ws::ws_handler).with_state(dashboard.feed.snapshots()),
         );
     // A route per file, so that a path has to equal a file's name. A lookup by
     // path would find the private shell at `/./index.html` in a debug build.
@@ -68,6 +89,16 @@ pub fn create_router(dashboard: PublicDashboard) -> Router {
         router = router.route(&format!("/{file}"), get(asset));
     }
     router
+        .layer(map_response(close_connection))
+        .route("/ws", get(ws_handler).with_state(visitors))
+}
+
+/// A browser would otherwise keep the five connections it loaded the page on for
+/// minutes, and some forty visitors would hold all [`MAX_CONNECTIONS`].
+async fn close_connection(mut answer: Response) -> Response {
+    let close = HeaderValue::from_static("close");
+    answer.headers_mut().insert(CONNECTION, close);
+    answer
 }
 
 /// The embedded file whose route `uri` matched.
@@ -131,11 +162,16 @@ mod tests {
         state_dir: tempfile::TempDir,
     }
 
+    async fn free_port() -> (TcpListener, String) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        (listener, addr)
+    }
+
     async fn serve(router: Router) -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+        let (listener, addr) = free_port().await;
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        addr.to_string()
+        addr
     }
 
     async fn private_router(
@@ -152,6 +188,11 @@ mod tests {
     }
 
     async fn instance() -> Instance {
+        instance_holding(MAX_CONNECTIONS).await
+    }
+
+    /// An instance whose public listener holds `connections` open at most.
+    async fn instance_holding(connections: usize) -> Instance {
         let state_dir = tempfile::tempdir().unwrap();
         let interval = Duration::from_millis(500);
         let dashboard = PublicDashboard {
@@ -168,9 +209,13 @@ mod tests {
             feeds.private.clone(),
             Some(dashboard.clone()),
         );
+        let (listener, public) = free_port().await;
+        let listener = CappedListener::new(listener, connections);
+        let router = create_router(dashboard);
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         Instance {
             private: serve(private.await).await,
-            public: serve(create_router(dashboard)).await,
+            public,
             feeds,
             state_dir,
         }
@@ -502,6 +547,83 @@ mod tests {
         };
         assert_eq!(status("https://evil.example".into()).await, 403);
         assert_eq!(status(format!("http://{}", on.public)).await, 101);
+    }
+
+    #[tokio::test]
+    async fn one_visitor_too_many_is_refused_until_another_leaves() {
+        let on = instance().await;
+        let url = format!("ws://{}/ws", on.public);
+        let mut visitors = Vec::new();
+        for _ in 0..MAX_VISITORS {
+            let (visitor, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+            visitors.push(visitor);
+        }
+        let status = || async {
+            match tokio_tungstenite::connect_async(&url).await {
+                Ok(_) => 101,
+                Err(tungstenite::Error::Http(answer)) => answer.status().as_u16(),
+                Err(err) => panic!("{err}"),
+            }
+        };
+        assert_eq!(status().await, 503);
+        let operator = format!("ws://{}/ws/public", on.private);
+        assert!(tokio_tungstenite::connect_async(operator).await.is_ok());
+
+        visitors.pop();
+        // The server notices as it sends: the next snapshots make room.
+        let let_in = async {
+            while status().await != 101 {
+                on.feeds.publish(demo::snapshot(0, 1, Vec::new()));
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let let_in = tokio::time::timeout(Duration::from_secs(5), let_in).await;
+        assert!(
+            let_in.is_ok(),
+            "the place of the visitor who left stays taken"
+        );
+    }
+
+    /// Whoever holds every connection there is keeps other visitors out, and
+    /// nobody else.
+    #[tokio::test]
+    async fn open_connections_can_fill_the_public_port_and_not_the_private_one() {
+        let on = instance_holding(2).await;
+        let idle = tokio::net::TcpStream::connect(&on.public).await.unwrap();
+        let feed = format!("ws://{}/ws", on.public);
+        let _visitor = tokio_tungstenite::connect_async(feed).await.unwrap();
+
+        let visit = tokio::spawn({
+            let public = on.public.clone();
+            async move { raw(&public, "GET", "/api/dashboard").await }
+        });
+        let saved = send(Method::PUT, &on.private, "/api/public-dashboard", "new").await;
+        assert_eq!(saved.status(), 204);
+        let alive = send(Method::GET, &on.private, "/healthz", "").await;
+        assert_eq!(alive.status(), 200);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!visit.is_finished(), "a third connection was served");
+
+        drop(idle);
+        let answer = tokio::time::timeout(Duration::from_secs(5), visit).await;
+        let answer = answer.expect("the place that is free").unwrap();
+        assert!(answer.ends_with("\r\n\r\nnew"), "{answer}");
+    }
+
+    #[tokio::test]
+    async fn a_connection_is_closed_after_its_answer() {
+        let on = instance().await;
+        let file = FrontendAssets::iter().next().expect("an embedded file");
+        for path in ["/", "/api/dashboard", "/nope", &format!("/{file}")] {
+            let mut stream = tokio::net::TcpStream::connect(&on.public).await.unwrap();
+            let request = format!("GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n", on.public);
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut answer = Vec::new();
+            let closed = stream.read_to_end(&mut answer);
+            let closed = tokio::time::timeout(Duration::from_secs(5), closed).await;
+            assert!(closed.is_ok(), "{path} keeps its connection");
+            assert!(answer.starts_with(b"HTTP/1.1 "), "{path}");
+        }
     }
 
     /// Under `--demo`, too, the public feed is filled.

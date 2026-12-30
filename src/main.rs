@@ -463,13 +463,13 @@ async fn run_server_inner(args: RunArgs) -> Result<(), Box<dyn std::error::Error
                 args.public_bind,
                 dashboard.port
             );
-            Some((listener, public::create_router(dashboard)))
+            Some((listener, dashboard))
         }
         None => None,
     };
     let serve_public = async {
         match public_listener {
-            Some((listener, app)) => axum::serve(listener, app).await,
+            Some((listener, dashboard)) => public::serve(listener, dashboard).await,
             None => std::future::pending().await,
         }
     };
