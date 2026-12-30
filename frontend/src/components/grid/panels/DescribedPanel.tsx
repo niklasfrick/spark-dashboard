@@ -341,7 +341,10 @@ function Readings({ panel, described, source, note }: ReadingsProps) {
     () => resolveReadings(described, panel, colors),
     [described, panel, colors],
   )
-  const notice = noticeOf(described) ?? unreported(readings, source.source)
+  const notice =
+    noticeOf(described) ??
+    // The memory panel's source is a size, which cannot be what reports.
+    unreported(readings, described.description.source === 'host' ? 'This host' : source.source)
   return notice ? (
     <Unfilled source={source}>{notice}</Unfilled>
   ) : (

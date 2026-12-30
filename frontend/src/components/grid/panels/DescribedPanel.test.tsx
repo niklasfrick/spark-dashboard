@@ -112,6 +112,14 @@ describe('DescribedPanel on an engine', () => {
   })
 })
 
+describe('DescribedPanel on the host', () => {
+  it('says that the host does not report a value, and not its memory size', () => {
+    show('memory', { series: ['gpu'] }, [])
+    expect(screen.getByText('Not reported')).toBeInTheDocument()
+    expect(screen.getByText('This host does not report GPU.')).toBeInTheDocument()
+  })
+})
+
 describe('DescribedPanel in a form its box cannot hold', () => {
   it('tells the frame which form the operator asked for', () => {
     const header = show('gpu-temperature', { form: 'stacked' }, [])
