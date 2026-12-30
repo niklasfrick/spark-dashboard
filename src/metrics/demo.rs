@@ -31,6 +31,7 @@ const GIB: u64 = 1024 * 1024 * 1024;
 const MIB: f64 = 1024.0 * 1024.0;
 const CORES: usize = 20;
 const MEMORY_TOTAL_BYTES: u64 = 128 * GIB;
+const SWAP_TOTAL_BYTES: u64 = 16 * GIB;
 
 /// A sine wave of `period_s` seconds, shifted by `phase` radians.
 fn wave(t: f64, period_s: f64, phase: f64) -> f64 {
@@ -82,6 +83,9 @@ fn memory(elapsed_ms: u64, primary_gpu: &super::GpuMetrics) -> MemoryMetrics {
         used_bytes,
         available_bytes,
         cached_bytes: (available_bytes as f64 * 0.45) as u64,
+        swap_total_bytes: SWAP_TOTAL_BYTES,
+        swap_used_bytes: (SWAP_TOTAL_BYTES as f64 * (0.12 + 0.08 * wave(t, 240.0, 0.7))) as u64,
+        pressure_some_avg10_percent: Some((0.6 + 0.6 * wave(t, 73.0, 1.7)) as f32),
         gpu_estimated_bytes: None,
         gpu_memory_total_bytes: primary_gpu.memory_total_bytes,
         gpu_memory_used_bytes: primary_gpu.memory_used_bytes,
@@ -249,6 +253,9 @@ mod tests {
             assert_eq!(mem.used_bytes + mem.available_bytes, mem.total_bytes);
             assert!(mem.cached_bytes <= mem.available_bytes);
             assert!(mem.used_bytes > 0 && mem.used_bytes < mem.total_bytes);
+            assert!(mem.swap_used_bytes > 0 && mem.swap_used_bytes < mem.swap_total_bytes);
+            let pressure = mem.pressure_some_avg10_percent.unwrap();
+            assert!((0.0..=100.0).contains(&pressure));
             assert_eq!(mem.gpu_memory_used_bytes, snap.gpus[0].memory_used_bytes);
 
             let ceiling = 8 * GIB;
@@ -275,6 +282,11 @@ mod tests {
         let (a, b) = (snapshot(0, 2, Vec::new()), snapshot(10_000, 2, Vec::new()));
         assert_ne!(a.cpu.aggregate_percent, b.cpu.aggregate_percent);
         assert_ne!(a.memory.used_bytes, b.memory.used_bytes);
+        assert_ne!(a.memory.swap_used_bytes, b.memory.swap_used_bytes);
+        assert_ne!(
+            a.memory.pressure_some_avg10_percent,
+            b.memory.pressure_some_avg10_percent
+        );
         assert_ne!(a.disk.read_bytes_per_sec, b.disk.read_bytes_per_sec);
         assert_ne!(a.network.rx_bytes_per_sec, b.network.rx_bytes_per_sec);
         assert_ne!(a.gpus[0].utilization_percent, b.gpus[0].utilization_percent);

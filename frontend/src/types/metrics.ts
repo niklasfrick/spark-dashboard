@@ -70,6 +70,11 @@ export interface MemoryMetrics {
   used_bytes: number
   available_bytes: number
   cached_bytes: number
+  swap_total_bytes: number
+  swap_used_bytes: number
+  /** The share of the last ten seconds in which at least one task waited for
+   *  memory. Null where the kernel does not report it. */
+  pressure_some_avg10_percent: number | null
   gpu_estimated_bytes: number | null
   gpu_memory_total_bytes: number | null
   gpu_memory_used_bytes: number | null
