@@ -1,6 +1,6 @@
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{DefaultBodyLimit, FromRef, Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::map_response;
@@ -15,6 +15,7 @@ use crate::engines::retention::Retention;
 use crate::engines::EngineType;
 use crate::feed::MetricsFeed;
 use crate::public::PublicDashboard;
+use crate::ws::{ws_handler, Sockets};
 
 #[derive(Embed)]
 #[folder = "frontend/dist"]
@@ -33,8 +34,7 @@ const READ_ONLY_HEADER: &str = "x-spark-dashboard-read-only";
 /// document while there is a public dashboard, and absent while there is none.
 const PUBLIC_PORT_HEADER: &str = "x-spark-dashboard-public-port";
 
-/// Everything the router's handlers need. The metrics feed is reachable
-/// through [`FromRef`], so `/ws` extracts `State<Arc<MetricsFeed>>` alone.
+/// Everything the router's handlers need.
 #[derive(Clone)]
 pub struct AppState {
     pub feed: Arc<MetricsFeed>,
@@ -42,12 +42,6 @@ pub struct AppState {
     pub retention: Arc<Retention>,
     /// The public dashboard, which the operator edits and previews here.
     pub public: Option<PublicDashboard>,
-}
-
-impl FromRef<AppState> for Arc<MetricsFeed> {
-    fn from_ref(state: &AppState) -> Self {
-        state.feed.clone()
-    }
 }
 
 pub fn create_router(state: AppState) -> Router {
@@ -81,7 +75,7 @@ pub fn create_router(state: AppState) -> Router {
         .fallback(api_not_found);
 
     let mut router = Router::new()
-        .route("/ws", get(crate::ws::ws_handler))
+        .route("/ws", snapshots(state.feed.clone()))
         // Liveness probe for container HEALTHCHECK / orchestrators. Intentionally
         // dependency-free: it reports that the HTTP server is up, not that any
         // engine/GPU is healthy (that's surfaced over /ws).
@@ -91,8 +85,7 @@ pub fn create_router(state: AppState) -> Router {
         .with_state(state);
 
     if let Some(public) = public {
-        let snapshots = get(crate::ws::ws_handler).with_state(public.feed.snapshots());
-        router = router.route("/ws/public", snapshots);
+        router = router.route("/ws/public", snapshots(public.feed.snapshots()));
     }
 
     // Conditionally register the experimental log viewer endpoint.
@@ -104,6 +97,11 @@ pub fn create_router(state: AppState) -> Router {
     }
 
     router
+}
+
+/// The WebSocket that streams `feed` to every client of this listener.
+fn snapshots<S: Clone + 'static>(feed: Arc<MetricsFeed>) -> MethodRouter<S> {
+    get(ws_handler).with_state(Sockets::unlimited(feed))
 }
 
 async fn healthz() -> &'static str {
