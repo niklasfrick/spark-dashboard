@@ -13,12 +13,11 @@
  * rendering anything.
  */
 
-import { engineDescription } from '@/lib/format'
+import type { EngineNames, NamedEngine } from '@/lib/engineNames'
 import {
   findEngineByEndpoint,
   findGpuByIndex,
   gpuIndexOf,
-  type EngineIdentity,
   type GpuIdentity,
 } from '@/lib/identity'
 import type { GpuMetrics } from '@/types/metrics'
@@ -71,7 +70,8 @@ export function bindingChoices(
   kind: PanelBindingKind,
   binding: PanelBinding,
   gpus: readonly GpuChoiceSource[],
-  engines: readonly EngineIdentity[],
+  engines: readonly NamedEngine[],
+  names: EngineNames,
 ): BindingControl {
   if (kind === 'none') return { value: FOLLOW_CHOICE, choices: [] }
 
@@ -83,7 +83,7 @@ export function bindingChoices(
     // and the operator's next move is to replace it.
     ...(readable ? [] : [unreadableChoice()]),
     { value: FOLLOW_CHOICE, label: followLabel(kind) },
-    ...(kind === 'gpu' ? gpus.map(gpuChoice) : engines.map(engineChoice)),
+    ...(kind === 'gpu' ? gpus.map(gpuChoice) : engines.map((engine) => engineChoice(engine, names))),
   ]
 
   const value = pinned ? choiceOf(pinned) : readable ? FOLLOW_CHOICE : UNREADABLE_CHOICE
@@ -131,9 +131,9 @@ function gpuChoice(gpu: GpuChoiceSource): BindingChoice {
   return { value: choiceOf(pin), label: `${pinLabel(pin)} — ${gpu.name}` }
 }
 
-function engineChoice(engine: EngineIdentity): BindingChoice {
+function engineChoice(engine: NamedEngine, names: EngineNames): BindingChoice {
   const pin = { kind: 'engine', endpoint: engine.endpoint } as const
-  return { value: choiceOf(pin), label: engineDescription(engine) }
+  return { value: choiceOf(pin), label: names.nameAlone(engine) }
 }
 
 function unreadableChoice(): BindingChoice {
@@ -148,7 +148,7 @@ function absentChoice(pin: PinnedBinding): BindingChoice {
 function onThisHost(
   pin: PinnedBinding,
   gpus: readonly GpuChoiceSource[],
-  engines: readonly EngineIdentity[],
+  engines: readonly NamedEngine[],
 ): boolean {
   return pin.kind === 'gpu'
     ? findGpuByIndex(gpus, pin.index) !== undefined

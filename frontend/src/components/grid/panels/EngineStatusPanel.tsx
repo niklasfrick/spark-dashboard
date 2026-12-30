@@ -1,5 +1,6 @@
 import { Info } from 'lucide-react'
 import { textWidth } from '@/components/charts/labels'
+import { useEngineNames } from '@/hooks/useEngineNames'
 import { useSite } from '@/hooks/useSite'
 import { cn } from '@/lib/utils'
 import { modelAvatar } from '@/lib/providerLogo'
@@ -8,7 +9,6 @@ import {
   engineDisplayName,
   engineModelLabel,
   formatContextLength,
-  formatEndpoint,
   formatGpuIndexes,
   formatLoadedModelSize,
   formatUnloadTime,
@@ -45,9 +45,8 @@ export function EngineStatusPanel({ panel }: PanelContentProps) {
   // wants to read it. Gating on metrics would blank the panel that explains why
   // there are none.
   const target = useEngineTarget(panel)
-  usePanelHeader(
-    target.status === 'resolved' ? { source: formatEndpoint(target.engine.endpoint) } : null,
-  )
+  const { address } = useEngineNames()
+  usePanelHeader(target.status === 'resolved' ? { source: address(target.engine) } : null)
 
   // The identity of "all models" is no identity at all: there is no one model,
   // status or deployment to describe. The "All engines" overview panel is the

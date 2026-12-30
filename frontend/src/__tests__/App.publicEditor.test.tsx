@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { configurationRequests, serveConfiguration, serveNothing } from '../test/configurationServer'
 import { gridSubstitute } from '../test/gridSubstitute'
-import { OTHER_ALIAS, publicEngine, publicSnapshot } from '../test/publicFeed'
+import { ALIAS, OTHER_ALIAS, publicEngine, publicSnapshot } from '../test/publicFeed'
 import { renderSite } from '../test/renderSite'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
 import { stubWindowWidth } from '../test/windowWidth'
@@ -39,11 +39,10 @@ const serve = (options: Parameters<typeof serveConfiguration>[0] = {}) =>
 const open = (fetchMock = serve(), pathname = '/public') =>
   renderSite('private', pathname, fetchMock)
 
-function receive() {
+function receive(engines = [publicEngine(), publicEngine(OTHER_ALIAS)]) {
   act(() => {
     const [socket] = MockWebSocket.instances
     socket.connect()
-    const engines = [publicEngine(), publicEngine(OTHER_ALIAS)]
     socket.receive(JSON.stringify(publicSnapshot(engines)))
   })
 }
@@ -160,6 +159,43 @@ describe('the editor of the public dashboard', () => {
       /on engine-3fa9c1d0/,
     )
     expect(screen.queryByRole('button', { name: /Reset retained/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('the engines the editor offers for a panel and a page', () => {
+  const gemma = { ...publicEngine().model!, name: 'google/gemma-3-27b' }
+  const texts = (elements: HTMLElement[]) => elements.map((element) => element.textContent)
+
+  /** Every engine that is offered, without the choices before them. */
+  async function openLists() {
+    await press('Page config')
+    const sources = screen.getByRole('group', { name: 'Model shown' })
+    const page = texts(within(sources).getAllByRole('button')).slice(2)
+    await press('Page config')
+    await press('Edit layout')
+    await press('Configure Latency')
+    const pins = screen.getByLabelText('Source')
+    return { page, panel: texts(within(pins).getAllByRole('option')).slice(1) }
+  }
+
+  it('are told apart by their models', async () => {
+    await open()
+    receive([publicEngine(), publicEngine(OTHER_ALIAS, { model: gemma })])
+
+    expect(await openLists()).toEqual({
+      page: ['Qwen3-8B — vLLM', 'gemma-3-27b — vLLM'],
+      panel: ['Qwen3-8B, vLLM', 'gemma-3-27b, vLLM'],
+    })
+  })
+
+  it('have their aliases where their models are the same', async () => {
+    await open()
+    receive()
+
+    expect(await openLists()).toEqual({
+      page: [`Qwen3-8B — vLLM ${ALIAS}`, `Qwen3-8B — vLLM ${OTHER_ALIAS}`],
+      panel: [`Qwen3-8B, vLLM ${ALIAS}`, `Qwen3-8B, vLLM ${OTHER_ALIAS}`],
+    })
   })
 })
 

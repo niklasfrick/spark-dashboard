@@ -4,7 +4,9 @@ import {
   pageSourceChoices,
   pageSourceFromChoice,
   readPageSource,
+  type PageSource,
 } from './pageSource'
+import { engineNames } from '@/lib/engineNames'
 import { HF_QWEN, OLLAMA_ENDPOINT, TINYLLAMA, ollamaEngine } from '@/test/ollama'
 import type { EngineSnapshot } from '@/types/metrics'
 
@@ -33,6 +35,10 @@ function engine(endpoint: string, model: string | null): EngineSnapshot {
   }
 }
 
+/** The choices on the private dashboard. */
+const choicesOf = (source: PageSource | undefined, engines: EngineSnapshot[]) =>
+  pageSourceChoices(source, engines, engineNames(engines, true))
+
 describe('readPageSource', () => {
   it('reads the two stored kinds', () => {
     expect(readPageSource({ kind: 'all' })).toEqual({ kind: 'all' })
@@ -59,7 +65,7 @@ describe('pageSourceChoices', () => {
   ]
 
   it('offers automatic, all models, and every engine, named by its model', () => {
-    const { value, choices } = pageSourceChoices(undefined, engines)
+    const { value, choices } = choicesOf(undefined, engines)
 
     expect(value).toBe('auto')
     expect(choices.map((choice) => choice.label)).toEqual([
@@ -71,15 +77,15 @@ describe('pageSourceChoices', () => {
   })
 
   it('selects the stored source', () => {
-    expect(pageSourceChoices(ALL_MODELS, engines).value).toBe('all')
+    expect(choicesOf(ALL_MODELS, engines).value).toBe('all')
     expect(
-      pageSourceChoices({ kind: 'engine', endpoint: 'http://localhost:8001' }, engines).value,
+      choicesOf({ kind: 'engine', endpoint: 'http://localhost:8001' }, engines).value,
     ).toBe('engine:http://localhost:8001')
   })
 
   it('keeps a configured engine that is not on this host, marked absent', () => {
     // Hiding it is how a page would silently end up showing something else.
-    const { value, choices } = pageSourceChoices(
+    const { value, choices } = choicesOf(
       { kind: 'engine', endpoint: 'http://localhost:9999' },
       engines,
     )
@@ -93,7 +99,7 @@ describe('pageSourceChoices', () => {
   })
 
   it('round-trips every choice it offers', () => {
-    const { choices } = pageSourceChoices(undefined, engines)
+    const { choices } = choicesOf(undefined, engines)
 
     expect(pageSourceFromChoice(choices[0].value)).toBeNull()
     expect(pageSourceFromChoice(choices[1].value)).toEqual({ kind: 'all' })
@@ -104,7 +110,7 @@ describe('pageSourceChoices', () => {
   })
 
   it('names an Ollama engine by what it has loaded — none, one or several', () => {
-    const label = (engine: EngineSnapshot) => pageSourceChoices(undefined, [engine]).choices[2].label
+    const label = (engine: EngineSnapshot) => choicesOf(undefined, [engine]).choices[2].label
 
     expect(label(ollamaEngine([]))).toBe('No model loaded — Ollama localhost:11434')
     expect(label(ollamaEngine([TINYLLAMA]))).toBe('tinyllama:latest — Ollama localhost:11434')
@@ -117,8 +123,8 @@ describe('pageSourceChoices', () => {
     // The option value is what the page stores; a model loading or unloading
     // must not turn the stored source into one that is "not on this host".
     const source = { kind: 'engine', endpoint: OLLAMA_ENDPOINT } as const
-    const before = pageSourceChoices(source, [ollamaEngine([TINYLLAMA])])
-    const after = pageSourceChoices(source, [ollamaEngine([HF_QWEN, TINYLLAMA])])
+    const before = choicesOf(source, [ollamaEngine([TINYLLAMA])])
+    const after = choicesOf(source, [ollamaEngine([HF_QWEN, TINYLLAMA])])
 
     expect(after.value).toBe(before.value)
     expect(after.choices.map((choice) => choice.value)).toEqual(

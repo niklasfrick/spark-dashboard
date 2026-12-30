@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Button, Chosen, Field, IconOrRow, MENU_ROW, TextInput } from '@/components/ui/controls'
 import { Popover } from '@/components/ui/Popover'
+import { useEngineNames } from '@/hooks/useEngineNames'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import type { PageActions } from '@/hooks/usePageActions'
 import { useSite } from '@/hooks/useSite'
@@ -70,7 +71,11 @@ function PageConfigForm({
 }: PageConfigProps & { close: () => void }) {
   const { deleteWarning } = useSite()
   const snapshot = useLatestSnapshot()
-  const { value, choices } = pageSourceChoices(page.source, snapshot?.engines ?? [])
+  const { value, choices } = pageSourceChoices(
+    page.source,
+    snapshot?.engines ?? [],
+    useEngineNames(),
+  )
 
   const disabled = readOnly || actions.busy
   const closeIfWritten = async (write: Promise<boolean>) => {

@@ -1,10 +1,6 @@
 import type { GroupCoverage } from '@/lib/engineAggregate'
-import {
-  coverageNote,
-  engineDescription,
-  engineModelLabel,
-  modelMetadataWarning,
-} from '@/lib/format'
+import type { EngineNames } from '@/lib/engineNames'
+import { coverageNote, engineModelLabel, modelMetadataWarning } from '@/lib/format'
 import { engineProviderLogo, type ProviderLogo } from '@/lib/providerLogo'
 import type { Reader } from '@/lib/site'
 import type { PanelHeader } from '../panelFrame'
@@ -25,14 +21,15 @@ import type { AggregateEngineTarget, ResolvedEngineTarget } from './useEnginePan
  */
 export function engineLabel(
   resolution: ResolvedEngineTarget | AggregateEngineTarget,
+  nameOf: EngineNames['name'],
 ): string | null {
   if (resolution.status === 'aggregate') return 'All models'
-  return resolution.multiEngine ? engineDescription(resolution.engine) : null
+  return resolution.multiEngine ? nameOf(resolution.engine) : null
 }
 
 /** How a panel says which engine it is showing. */
 export interface EngineIdentity {
-  /** The engine process, named by provider and endpoint. Null on a
+  /** The engine process, named as `EngineNames` has it. Null on a
    *  single-engine host. */
   label: string | null
   /** The model it is serving, without its organization prefix — for an engine
@@ -70,6 +67,7 @@ export interface EngineIdentity {
  */
 export function engineIdentity(
   resolution: ResolvedEngineTarget | (AggregateEngineTarget & { coverage?: GroupCoverage }),
+  names: EngineNames,
   reader: Reader = 'operator',
 ): EngineIdentity {
   if (resolution.status === 'aggregate') {
@@ -90,7 +88,7 @@ export function engineIdentity(
 
   const { engine } = resolution
   return {
-    label: engineDescription(engine),
+    label: names.name(engine),
     model: engineModelLabel(engine),
     logo: engineProviderLogo(engine),
     modelWarning: modelMetadataWarning(engine.model_metadata_error, reader),
@@ -102,12 +100,13 @@ export function engineIdentity(
  *  the model it serves. */
 export function engineSource(
   target: ResolvedEngineTarget | (AggregateEngineTarget & { coverage?: GroupCoverage }),
+  names: EngineNames,
   reader: Reader,
 ): Pick<PanelHeader, 'source' | 'sourceTitle' | 'logo' | 'warning'> {
-  const { model, label, coverage, logo, modelWarning } = engineIdentity(target, reader)
+  const { model, label, coverage, logo, modelWarning } = engineIdentity(target, names, reader)
   const parts = [model, label, coverage].filter((part) => part !== null)
   if (parts.length === 0 && target.status === 'resolved') {
-    return { source: engineModelLabel(target.engine) ?? engineDescription(target.engine) }
+    return { source: engineModelLabel(target.engine) ?? names.name(target.engine) }
   }
   return {
     source: parts.join(', '),

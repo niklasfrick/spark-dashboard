@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
+import { useEngineNames } from '@/hooks/useEngineNames'
 import { useSite } from '@/hooks/useSite'
 import {
-  engineDescription,
   metricsRefusedMessage,
   metricsOffMessage,
   notReportedByAnyMessage,
@@ -77,6 +77,7 @@ export function WaitingNotice() {
  */
 export function EnginePanelNotice({ resolution }: { resolution: EnginePanelNoticeState }) {
   const { reader, namesEndpoints } = useSite()
+  const { name } = useEngineNames()
   switch (resolution.status) {
     case 'waiting':
       return <WaitingNotice />
@@ -86,7 +87,7 @@ export function EnginePanelNotice({ resolution }: { resolution: EnginePanelNotic
     case 'not-reported':
       return (
         <PanelNotice state="Not reported">
-          {notReportedMessage(resolution.engine, resolution.groups)}
+          {notReportedMessage(name(resolution.engine), resolution.groups)}
         </PanelNotice>
       )
     // The same, for all models: no running engine reports the panel's groups,
@@ -101,7 +102,7 @@ export function EnginePanelNotice({ resolution }: { resolution: EnginePanelNotic
     case 'metrics-off':
       return (
         <PanelNotice state="Metrics off">
-          {metricsOffMessage(resolution.engine, resolution.flag, reader)}
+          {metricsOffMessage(name(resolution.engine), resolution.flag, reader)}
         </PanelNotice>
       )
     // The metrics are on, and the engine refused the dashboard its key — the
@@ -109,19 +110,19 @@ export function EnginePanelNotice({ resolution }: { resolution: EnginePanelNotic
     case 'metrics-refused':
       return (
         <PanelNotice state={reader === 'operator' ? 'Key needed' : 'Not available'}>
-          {metricsRefusedMessage(resolution.engine, reader)}
+          {metricsRefusedMessage(name(resolution.engine), reader)}
         </PanelNotice>
       )
     case 'starting':
       return (
         <PanelNotice state="Warming up">
-          {engineDescription(resolution.engine)} has no metrics yet.
+          {name(resolution.engine)} has no metrics yet.
         </PanelNotice>
       )
     case 'offline':
       return (
         <PanelNotice state="Engine offline">
-          {engineDescription(resolution.engine)} {resolution.detail}
+          {name(resolution.engine)} {resolution.detail}
         </PanelNotice>
       )
     case 'missing':
@@ -129,7 +130,7 @@ export function EnginePanelNotice({ resolution }: { resolution: EnginePanelNotic
         <PanelNotice state="Engine not found" advice={ANOTHER_SOURCE}>
           {namesEndpoints
             ? `No engine at ${resolution.requested}.`
-            : `${resolution.requested} is not on this host.`}
+            : 'This panel’s engine is not on this host.'}
         </PanelNotice>
       )
     case 'unselected':

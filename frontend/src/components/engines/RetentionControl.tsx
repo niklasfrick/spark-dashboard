@@ -3,9 +3,10 @@ import { useState } from 'react'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Button } from '@/components/ui/controls'
 import { Popover } from '@/components/ui/Popover'
+import { useEngineNames } from '@/hooks/useEngineNames'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import { useSite } from '@/hooks/useSite'
-import { formatEndpoint, formatRetainedSince, formatRetainedSinceFull } from '@/lib/format'
+import { formatRetainedSince, formatRetainedSinceFull } from '@/lib/format'
 import { resetRetention, type RetentionTarget } from '@/lib/retention'
 
 interface RetentionControlProps {
@@ -67,7 +68,8 @@ function RetentionDialog({
 }) {
   const { namesEndpoints } = useSite()
   const [refused, setRefused] = useState<'read-only' | 'failed' | null>(null)
-  const whose = `${engine.model?.name ?? 'the unnamed model'} on ${formatEndpoint(engine.endpoint)}`
+  const address = useEngineNames().address(engine)
+  const whose = [engine.model?.name ?? 'the unnamed model', address].filter(Boolean).join(' on ')
 
   const reset = async () => {
     const outcome = await resetRetention(engine)

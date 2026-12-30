@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import type { PanelDescription } from '@/lib/dashboard/descriptions'
 import { FOLLOW } from '@/lib/dashboard/bindings'
 import type { DashboardPanel } from '@/lib/dashboard/schema'
+import { engineNames } from '@/lib/engineNames'
 import { MetricsHistoryStore } from '@/lib/metricsHistoryStore'
 import { ollamaEngine } from '@/test/ollama'
 import { snapshotAt } from '@/test/snapshot'
@@ -53,6 +54,7 @@ function alarmsOf(panels: DashboardPanel[], kv: number, prefixHit: number) {
     chosen: {},
     source: undefined,
     statistic: 'avg',
+    names: engineNames([engine], true),
     rotating: false,
   }).map(({ panelId, label, value }) => `${panelId}: ${label} ${value}`)
 }

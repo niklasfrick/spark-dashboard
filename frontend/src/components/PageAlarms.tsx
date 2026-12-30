@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { useEngineNames } from '@/hooks/useEngineNames'
 import { useEngineRotationSetting } from '@/hooks/useEngineRotationSetting'
 import { useLatencyMode } from '@/hooks/useLatencyMode'
 import { useLatestSnapshot, useMetricsStore } from '@/hooks/useMetricsStore'
@@ -25,6 +26,7 @@ export function PageAlarms({
   const snapshot = useLatestSnapshot()
   const { chosen, source, selectEngine } = usePageSelection()
   const [statistic] = useLatencyMode()
+  const names = useEngineNames()
   const [rotation] = useEngineRotationSetting()
 
   const now = JSON.stringify(
@@ -35,6 +37,7 @@ export function PageAlarms({
         chosen,
         source,
         statistic,
+        names,
         rotating: rotation !== null,
       }),
   )
