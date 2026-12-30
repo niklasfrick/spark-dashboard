@@ -96,6 +96,15 @@ describe('every form of current values', () => {
     },
   )
 
+  it.each(['figure', 'gauge', 'level', 'table'] as const)(
+    'as a %s has the word a series gives for what is missing',
+    (form) => {
+      show(form, [power, { ...silent, now: { state: 'not-reported', word: 'unavailable' } }], { width: 620, height: 380 })
+      expect(screen.getByText('unavailable')).toBeInTheDocument()
+      expect(screen.queryByText('not reported')).not.toBeInTheDocument()
+    },
+  )
+
   it.each(['gauge', 'level'] as const)('as a %s draws no scale for one that is not reported, and keeps that of one to come', (form) => {
     const { container } = show(
       form,

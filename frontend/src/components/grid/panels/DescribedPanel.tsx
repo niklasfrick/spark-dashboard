@@ -37,7 +37,7 @@ import {
 } from '@/lib/dashboard/readings'
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
 import { contributesGroup, reportedMetricGroups } from '@/lib/engineMetrics'
-import { goodputNotReportedMessage } from '@/lib/format'
+import { NOT_REPORTED, goodputNotReportedMessage } from '@/lib/format'
 import type { EngineNames } from '@/lib/engineNames'
 import { engineKey } from '@/lib/identity'
 import type { LatencyMode } from '@/lib/latencyMode'
@@ -496,8 +496,10 @@ function noticeOf({ description, subject }: Described): ReactNode {
 function unreported(readings: readonly SeriesReading[], source: string | null): ReactNode {
   if (!readings.every(({ now }) => now.state === 'not-reported')) return null
   const names = readings.map(({ label }) => label).join(', ')
+  const words = new Set(readings.map((reading) => readingText(reading).value))
+  const [state] = words.size === 1 ? words : [NOT_REPORTED]
   return (
-    <PanelNotice state="Not reported">{`${source ?? 'This source'} does not report ${names}.`}</PanelNotice>
+    <PanelNotice state={state[0].toUpperCase() + state.slice(1)}>{`${source ?? 'This source'} does not report ${names}.`}</PanelNotice>
   )
 }
 

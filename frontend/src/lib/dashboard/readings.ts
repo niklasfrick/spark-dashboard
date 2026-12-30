@@ -47,9 +47,9 @@ export type Reading =
   /** Reported, nothing there. Reads "no reading yet", or "no reading now" on an
    *  engine that has served requests. */
   | { state: 'pending'; served?: boolean }
-  /** The source never gives it. Reads "not reported", never a zero or a dash
-   *  (ADR-0004). */
-  | { state: 'not-reported' }
+  /** The source never gives it. Reads "not reported", or the series' own word
+   *  for that, never a zero or a dash (ADR-0004). */
+  | { state: 'not-reported'; word?: string }
 
 /** One series as a form draws it. */
 export interface SeriesReading {
@@ -230,7 +230,7 @@ function measureHardware<S, H extends string>(
 ): Measured {
   const value = series.read(subject)
   return {
-    now: value === null ? NOT_REPORTED : { state: 'value', value },
+    now: value === null ? { ...NOT_REPORTED, word: series.missing } : { state: 'value', value },
     max: fullScale(typeof series.max === 'function' ? series.max(subject) : series.max),
     limits: (typeof series.limits === 'function' ? series.limits(subject) : series.limits) ?? null,
     targets: [],

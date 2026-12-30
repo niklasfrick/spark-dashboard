@@ -3,7 +3,7 @@ import { scalesItsUnit } from '@/components/charts/scale'
 import type { ElementSize } from '@/hooks/useElementSize'
 import type { Excursion, LimitState } from '@/lib/dashboard/limits'
 import type { Unit } from '@/lib/dashboard/descriptions'
-import type { SeriesReading } from '@/lib/dashboard/readings'
+import type { Reading, SeriesReading } from '@/lib/dashboard/readings'
 import { NOT_REPORTED, NO_READING, formatNumber, formatReading, noReading } from '@/lib/format'
 import type { TimeWindow } from '@/types/events'
 
@@ -42,8 +42,10 @@ export function readingText({
     const text = formatReading(now.value, unit, max)
     return fullTo && now.value <= fullTo ? { ...text, value: formatNumber(now.value) } : text
   }
-  return { value: now.state === 'pending' ? noReading(now.served) : NOT_REPORTED, unit: '' }
+  return { value: now.state === 'pending' ? noReading(now.served) : missingWord(now), unit: '' }
 }
+
+const missingWord = ({ word }: Extract<Reading, { state: 'not-reported' }>) => word ?? NOT_REPORTED
 
 /** Whether two values of a series can be written in different units. */
 export const changesUnit = ({ unit, max }: Pick<SeriesReading, 'unit' | 'max'>) =>
@@ -119,7 +121,7 @@ export const hasKeys = (readings: readonly SeriesReading[]) =>
 /** The width in px of the words in place of a value, for a series that can have
  *  any. They have one size. */
 export function wordsWidth({ now, awaited }: SeriesReading): number {
-  if (now.state === 'not-reported') return Math.ceil(textWidth(NOT_REPORTED))
+  if (now.state === 'not-reported') return Math.ceil(textWidth(missingWord(now)))
   return awaited ? Math.ceil(textWidth(NO_READING)) : 0
 }
 
