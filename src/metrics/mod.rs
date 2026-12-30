@@ -313,6 +313,11 @@ pub struct MemoryMetrics {
     pub used_bytes: u64,
     pub available_bytes: u64,
     pub cached_bytes: u64,
+    pub swap_total_bytes: u64,
+    pub swap_used_bytes: u64,
+    /// The share of the last ten seconds in which at least one task waited for
+    /// memory. `None` where the kernel does not report it.
+    pub pressure_some_avg10_percent: Option<f32>,
     pub gpu_estimated_bytes: Option<u64>,
     pub gpu_memory_total_bytes: Option<u64>,
     pub gpu_memory_used_bytes: Option<u64>,

@@ -102,6 +102,21 @@ pub fn select_display_total(
     sys_total_bytes
 }
 
+/// Swap in bytes: how much there is, and how much of it is used.
+#[cfg(target_os = "linux")]
+fn swap(meminfo: &procfs::Meminfo) -> (u64, u64) {
+    let total = meminfo.swap_total;
+    (total, total.saturating_sub(meminfo.swap_free))
+}
+
+/// `None` where the kernel has no pressure data: before 4.20, built without
+/// `CONFIG_PSI` or booted with `psi=0`. Nothing is logged, because that stays so
+/// for every tick.
+#[cfg(target_os = "linux")]
+fn pressure_some_avg10(read: procfs::ProcResult<procfs::MemoryPressure>) -> Option<f32> {
+    read.ok().map(|pressure| pressure.some.avg10)
+}
+
 /// Collect memory metrics from /proc/meminfo, and GPU VRAM from NVML when a
 /// device is available. Detects unified vs discrete memory topology by
 /// comparing NVML VRAM total to system RAM total.
@@ -125,6 +140,7 @@ pub fn collect_memory_metrics(device: Option<&nvml_wrapper::Device>) -> MemoryMe
             (0, 0, 0)
         }
     };
+    let (swap_total_bytes, swap_used_bytes) = meminfo.as_ref().map_or((0, 0), swap);
 
     let used_bytes = total_bytes.saturating_sub(available_bytes);
 
@@ -165,6 +181,9 @@ pub fn collect_memory_metrics(device: Option<&nvml_wrapper::Device>) -> MemoryMe
         used_bytes,
         available_bytes,
         cached_bytes,
+        swap_total_bytes,
+        swap_used_bytes,
+        pressure_some_avg10_percent: pressure_some_avg10(procfs::MemoryPressure::current()),
         gpu_estimated_bytes,
         gpu_memory_total_bytes,
         gpu_memory_used_bytes,
@@ -187,6 +206,9 @@ pub fn collect_memory_metrics(sys: &sysinfo::System) -> MemoryMetrics {
         cached_bytes: total_bytes
             .saturating_sub(used_bytes)
             .saturating_sub(available_bytes),
+        swap_total_bytes: sys.total_swap(),
+        swap_used_bytes: sys.used_swap(),
+        pressure_some_avg10_percent: None,
         gpu_estimated_bytes: None,
         gpu_memory_total_bytes: None,
         gpu_memory_used_bytes: None,
@@ -387,6 +409,91 @@ mod tests {
     fn select_display_total_falls_back_when_nvml_missing_and_not_unified() {
         let kernel = 16 * GB;
         assert_eq!(select_display_total(false, None, kernel), kernel);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn meminfo(swap_total_kb: u64, swap_free_kb: u64) -> procfs::Meminfo {
+        use procfs::FromBufRead;
+        let rest = [
+            "MemTotal",
+            "MemFree",
+            "Buffers",
+            "Cached",
+            "SwapCached",
+            "Active",
+            "Inactive",
+            "Dirty",
+            "Writeback",
+            "Mapped",
+            "Slab",
+            "Committed_AS",
+            "VmallocTotal",
+            "VmallocUsed",
+            "VmallocChunk",
+        ]
+        .map(|field| format!("{field}: 0 kB\n"))
+        .concat();
+        let text = format!("{rest}SwapTotal: {swap_total_kb} kB\nSwapFree: {swap_free_kb} kB\n");
+        procfs::Meminfo::from_buf_read(text.as_bytes()).unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn swap_used_is_what_is_not_free() {
+        assert_eq!(swap(&meminfo(16_777_216, 12_582_912)), (16 * GIB, 4 * GIB));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn swap_is_zero_on_a_host_without_any() {
+        assert_eq!(swap(&meminfo(0, 0)), (0, 0));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pressure_is_the_ten_second_share_of_some_tasks() {
+        use procfs::FromBufRead;
+        let avg10 = |text: &str| {
+            pressure_some_avg10(procfs::MemoryPressure::from_buf_read(text.as_bytes()))
+        };
+        assert_eq!(
+            avg10(
+                "some avg10=4.50 avg60=0.91 avg300=0.10 total=681245\n\
+                 full avg10=2.10 avg60=0.12 avg300=0.00 total=391926\n"
+            ),
+            Some(4.5)
+        );
+        assert_eq!(
+            avg10(
+                "some avg10=0.04 avg60=0.91 avg300=0.10 total=681245\n\
+                 full avg10=0.00 avg60=0.12 avg300=0.00 total=391926\n"
+            ),
+            Some(0.04)
+        );
+        assert_eq!(avg10(""), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pressure_is_none_on_a_kernel_without_it() {
+        let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert_eq!(pressure_some_avg10(Err(missing.into())), None);
+        let switched_off = std::io::Error::from(std::io::ErrorKind::Unsupported);
+        assert_eq!(pressure_some_avg10(Err(switched_off.into())), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn missing_pressure_is_null_on_the_wire() {
+        let metrics = MemoryMetrics {
+            pressure_some_avg10_percent: None,
+            ..collect_memory_metrics(None)
+        };
+        let json = serde_json::to_value(&metrics).unwrap();
+        assert_eq!(
+            json.get("pressure_some_avg10_percent"),
+            Some(&serde_json::Value::Null)
+        );
     }
 
     #[cfg(target_os = "linux")]
