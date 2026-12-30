@@ -16,6 +16,7 @@ import { defaultDashboardDocument } from '@/lib/dashboard/preset'
 import { pagePath } from '@/lib/dashboard/routes'
 import type { DashboardDocument } from '@/lib/dashboard/schema'
 import type { StartingLayout } from '@/lib/dashboard/startingLayouts'
+import { useSite } from './useSite'
 
 /**
  * Every write an operator can make outside an edit session. Each resolves to
@@ -59,6 +60,7 @@ export function usePageActions(
   save: (document: DashboardDocument) => Promise<SaveOutcome['status']>,
   reset: () => Promise<ResetOutcome['status']>,
 ): PageActions {
+  const { basePath } = useSite()
   // One lock for every page write. The loser of a race would be written from a
   // document that never had the winner's change.
   const [busy, setBusy] = useState(false)
@@ -81,7 +83,7 @@ export function usePageActions(
   ): Promise<boolean> {
     if ((await save(next)) !== 'saved') return false
     const landing = next.pages.find((candidate) => candidate.id === target)
-    if (landing) (replace ? replacePath : navigateTo)(pagePath(landing))
+    if (landing) (replace ? replacePath : navigateTo)(pagePath(landing, basePath))
     return true
   }
 
@@ -127,7 +129,7 @@ export function usePageActions(
         // The stored document is gone, so what renders now is the preset, and
         // the page the operator was on is very likely not one of its pages.
         const first = defaultDashboardDocument().pages[0]
-        if (first) navigateTo(pagePath(first))
+        if (first) navigateTo(pagePath(first, basePath))
         return true
       }),
   }

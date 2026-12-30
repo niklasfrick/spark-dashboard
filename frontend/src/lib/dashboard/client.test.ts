@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  CONFIGURATION_URL,
   READ_ONLY_HEADER,
   deleteStoredConfiguration,
   fetchStoredConfiguration,
@@ -8,6 +7,8 @@ import {
 } from './client'
 import { defaultDashboardDocument } from './preset'
 import { serializeDashboardDocument } from './schema'
+
+const CONFIGURATION_URL = '/api/dashboard'
 
 /** Installs a fetch that answers with `response`, and hands back the spy. */
 function respondWith(response: Response | Promise<Response>) {
@@ -37,7 +38,7 @@ describe('fetchStoredConfiguration', () => {
     // normalized would be a second reader of a schema only the loader knows.
     respondWith(body('{"version":1,"pages":[]}', { headers: writable }))
 
-    expect(await fetchStoredConfiguration()).toEqual({
+    expect(await fetchStoredConfiguration(CONFIGURATION_URL)).toEqual({
       status: 'stored',
       body: '{"version":1,"pages":[]}',
       readOnly: false,
@@ -47,7 +48,7 @@ describe('fetchStoredConfiguration', () => {
   it('asks the configuration endpoint', async () => {
     const fetchMock = respondWith(new Response(null, { status: 204 }))
 
-    await fetchStoredConfiguration()
+    await fetchStoredConfiguration(CONFIGURATION_URL)
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0][0]).toBe(CONFIGURATION_URL)
@@ -56,13 +57,13 @@ describe('fetchStoredConfiguration', () => {
   it('reports absence rather than failure when nothing is stored', async () => {
     respondWith(new Response(null, { status: 204, headers: writable }))
 
-    expect(await fetchStoredConfiguration()).toEqual({ status: 'absent', readOnly: false })
+    expect(await fetchStoredConfiguration(CONFIGURATION_URL)).toEqual({ status: 'absent', readOnly: false })
   })
 
   it('reports read-only storage from the header', async () => {
     respondWith(body('{"version":1,"pages":[]}', { headers: readOnly }))
 
-    expect(await fetchStoredConfiguration()).toMatchObject({ readOnly: true })
+    expect(await fetchStoredConfiguration(CONFIGURATION_URL)).toMatchObject({ readOnly: true })
   })
 
   it('reports read-only storage even when nothing is stored', async () => {
@@ -70,7 +71,7 @@ describe('fetchStoredConfiguration', () => {
     // there never will be one, which the operator has to be told.
     respondWith(new Response(null, { status: 204, headers: readOnly }))
 
-    expect(await fetchStoredConfiguration()).toEqual({ status: 'absent', readOnly: true })
+    expect(await fetchStoredConfiguration(CONFIGURATION_URL)).toEqual({ status: 'absent', readOnly: true })
   })
 
   it('reports the document unreadable when the server could not read it', async () => {
@@ -78,7 +79,7 @@ describe('fetchStoredConfiguration', () => {
     // and cannot be read — which is the operator's problem, not the network's.
     respondWith(new Response('Failed to read the dashboard configuration', { status: 500 }))
 
-    expect(await fetchStoredConfiguration()).toMatchObject({ status: 'unreadable' })
+    expect(await fetchStoredConfiguration(CONFIGURATION_URL)).toMatchObject({ status: 'unreadable' })
   })
 
   it('reports unavailable when the server cannot be reached', async () => {
@@ -87,7 +88,7 @@ describe('fetchStoredConfiguration', () => {
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     )
 
-    expect(await fetchStoredConfiguration()).toEqual({ status: 'unavailable', readOnly: false })
+    expect(await fetchStoredConfiguration(CONFIGURATION_URL)).toEqual({ status: 'unavailable', readOnly: false })
   })
 
   it('does not claim read-only when the response never said', async () => {
@@ -98,7 +99,7 @@ describe('fetchStoredConfiguration', () => {
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     )
 
-    expect(await fetchStoredConfiguration()).toMatchObject({ readOnly: false })
+    expect(await fetchStoredConfiguration(CONFIGURATION_URL)).toMatchObject({ readOnly: false })
   })
 })
 
@@ -107,7 +108,7 @@ describe('saveStoredConfiguration', () => {
     const fetchMock = respondWith(new Response(null, { status: 204, headers: writable }))
     const document = defaultDashboardDocument()
 
-    expect(await saveStoredConfiguration(document)).toEqual({ status: 'saved', readOnly: false })
+    expect(await saveStoredConfiguration(CONFIGURATION_URL, document)).toEqual({ status: 'saved', readOnly: false })
 
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe(CONFIGURATION_URL)
@@ -123,7 +124,7 @@ describe('saveStoredConfiguration', () => {
       }),
     )
 
-    expect(await saveStoredConfiguration(defaultDashboardDocument())).toEqual({
+    expect(await saveStoredConfiguration(CONFIGURATION_URL, defaultDashboardDocument())).toEqual({
       status: 'read-only',
       readOnly: true,
     })
@@ -139,7 +140,7 @@ describe('saveStoredConfiguration', () => {
       }),
     )
 
-    expect(await saveStoredConfiguration(defaultDashboardDocument())).toMatchObject({
+    expect(await saveStoredConfiguration(CONFIGURATION_URL, defaultDashboardDocument())).toMatchObject({
       status: 'too-large',
     })
   })
@@ -154,7 +155,7 @@ describe('saveStoredConfiguration', () => {
       }),
     )
 
-    expect(await saveStoredConfiguration(defaultDashboardDocument())).toEqual({
+    expect(await saveStoredConfiguration(CONFIGURATION_URL, defaultDashboardDocument())).toEqual({
       status: 'failed',
       readOnly: false,
     })
@@ -166,7 +167,7 @@ describe('saveStoredConfiguration', () => {
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     )
 
-    expect(await saveStoredConfiguration(defaultDashboardDocument())).toEqual({
+    expect(await saveStoredConfiguration(CONFIGURATION_URL, defaultDashboardDocument())).toEqual({
       status: 'failed',
       readOnly: false,
     })
@@ -179,7 +180,7 @@ describe('deleteStoredConfiguration', () => {
     // reworded in a later release reach every dashboard that was ever reset.
     const fetchMock = respondWith(new Response(null, { status: 204, headers: writable }))
 
-    expect(await deleteStoredConfiguration()).toEqual({ status: 'reset', readOnly: false })
+    expect(await deleteStoredConfiguration(CONFIGURATION_URL)).toEqual({ status: 'reset', readOnly: false })
 
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe(CONFIGURATION_URL)
@@ -195,7 +196,7 @@ describe('deleteStoredConfiguration', () => {
       }),
     )
 
-    expect(await deleteStoredConfiguration()).toEqual({ status: 'read-only', readOnly: true })
+    expect(await deleteStoredConfiguration(CONFIGURATION_URL)).toEqual({ status: 'read-only', readOnly: true })
   })
 
   it('reports a failure when the removal itself failed', async () => {
@@ -206,7 +207,7 @@ describe('deleteStoredConfiguration', () => {
       }),
     )
 
-    expect(await deleteStoredConfiguration()).toEqual({ status: 'failed', readOnly: false })
+    expect(await deleteStoredConfiguration(CONFIGURATION_URL)).toEqual({ status: 'failed', readOnly: false })
   })
 
   it('reports a failure when the server cannot be reached', async () => {
@@ -215,6 +216,6 @@ describe('deleteStoredConfiguration', () => {
       vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     )
 
-    expect(await deleteStoredConfiguration()).toEqual({ status: 'failed', readOnly: false })
+    expect(await deleteStoredConfiguration(CONFIGURATION_URL)).toEqual({ status: 'failed', readOnly: false })
   })
 })

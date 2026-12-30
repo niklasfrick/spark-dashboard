@@ -1,3 +1,5 @@
+import type { DashboardSite } from './site'
+
 /**
  * One setting this browser keeps: in `localStorage`, and in no dashboard
  * configuration, since it is about this screen rather than about what everyone
@@ -43,5 +45,24 @@ export function storedSetting<T>(
       }
       for (const listener of listeners) listener()
     },
+  }
+}
+
+/**
+ * Such a setting for each site, because two of them can share this browser's
+ * storage, and what is chosen on one must not change the other.
+ */
+export function siteSetting<T>(
+  name: string,
+  parse: (raw: string | null) => T,
+  serialize: (value: T) => string,
+) {
+  const settings = new Map<string, ReturnType<typeof storedSetting<T>>>()
+  return ({ storagePrefix }: DashboardSite) => {
+    const known = settings.get(storagePrefix)
+    if (known) return known
+    const setting = storedSetting(`${storagePrefix}:${name}`, parse, serialize)
+    settings.set(storagePrefix, setting)
+    return setting
   }
 }

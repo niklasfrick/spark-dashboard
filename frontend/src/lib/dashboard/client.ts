@@ -11,15 +11,14 @@
  * never has to ask separately, and a directory that became unwritable after
  * startup surfaces on the next save rather than staying stale until a reload.
  *
+ * Which document it is follows from the site (`lib/site`), and every caller says it.
+ *
  * Nothing here reads or writes browser-local storage. The configuration is
  * shared by everyone who opens the instance, so a per-browser copy would be an
  * invisible second source of truth — worse than a visible failure.
  */
 
 import { serializeDashboardDocument, type DashboardDocument } from './schema'
-
-/** The instance-scoped configuration resource. */
-export const CONFIGURATION_URL = '/api/dashboard'
 
 /** Set on every configuration response: whether storage can be written at all. */
 export const READ_ONLY_HEADER = 'x-spark-dashboard-read-only'
@@ -66,10 +65,10 @@ export interface ResetOutcome {
 }
 
 /** Reads the stored document. Never throws: every failure is a state above. */
-export async function fetchStoredConfiguration(): Promise<StoredConfiguration> {
+export async function fetchStoredConfiguration(url: string): Promise<StoredConfiguration> {
   let response: Response
   try {
-    response = await fetch(CONFIGURATION_URL)
+    response = await fetch(url)
   } catch {
     return { status: 'unavailable', readOnly: false }
   }
@@ -91,10 +90,13 @@ export async function fetchStoredConfiguration(): Promise<StoredConfiguration> {
 }
 
 /** Replaces the stored document. Never throws. */
-export async function saveStoredConfiguration(document: DashboardDocument): Promise<SaveOutcome> {
+export async function saveStoredConfiguration(
+  url: string,
+  document: DashboardDocument,
+): Promise<SaveOutcome> {
   let response: Response
   try {
-    response = await fetch(CONFIGURATION_URL, {
+    response = await fetch(url, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: serializeDashboardDocument(document),
@@ -121,10 +123,10 @@ export async function saveStoredConfiguration(document: DashboardDocument): Prom
  * disk — so a preset reworded in a later release reaches every dashboard that
  * was reset, instead of freezing today's arrangement into a document forever.
  */
-export async function deleteStoredConfiguration(): Promise<ResetOutcome> {
+export async function deleteStoredConfiguration(url: string): Promise<ResetOutcome> {
   let response: Response
   try {
-    response = await fetch(CONFIGURATION_URL, { method: 'DELETE' })
+    response = await fetch(url, { method: 'DELETE' })
   } catch {
     return { status: 'failed', readOnly: false }
   }

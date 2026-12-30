@@ -7,6 +7,7 @@ import { useMetricsStore } from './hooks/useMetricsStore'
 import { useLastViewedPage } from './hooks/useLastViewedPage'
 import { usePageActions } from './hooks/usePageActions'
 import { useRoute } from './hooks/useRoute'
+import { useSite } from './hooks/useSite'
 import { LogStreamProvider } from './hooks/LogStreamProvider'
 import { MetricsStoreProvider } from './hooks/MetricsStoreProvider'
 import { AppHeader } from './components/AppHeader'
@@ -188,6 +189,7 @@ function DashboardPageView({ pageId }: { pageId: string | null }) {
  * something to show.
  */
 function MissingPage({ pageId }: { pageId: string }) {
+  const { basePath } = useSite()
   return (
     <div className="grid h-full place-content-center gap-2 p-4 text-center">
       <h2 className="text-lg font-bold">No page at this address</h2>
@@ -195,7 +197,7 @@ function MissingPage({ pageId }: { pageId: string }) {
         The dashboard configuration has no page “{pageId}”. It may have been deleted.
       </p>
       <p>
-        <a href="/" className="underline underline-offset-2">
+        <a href={`${basePath}/`} className="underline underline-offset-2">
           Back to the dashboard
         </a>
       </p>
