@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.24.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.23.0...spark-dashboard-v0.24.0) (2026-12-30)
+
+
+### Features
+
+* **engines:** report how busy a mixture of experts' experts are ([@niklasfrick](https://github.com/niklasfrick)) ([0daa35b](https://github.com/niklasfrick/spark-dashboard/commit/0daa35b49dc094fe6fb1a177e01c4b7d72d160a6))
+* **frontend:** let figures get smaller for a token total in full ([@niklasfrick](https://github.com/niklasfrick)) ([b2493ea](https://github.com/niklasfrick/spark-dashboard/commit/b2493ea14aacb1141598889214b0325b7d7415bb))
+* **frontend:** let the operator shorten a panel's token totals ([@niklasfrick](https://github.com/niklasfrick)) ([ddef802](https://github.com/niklasfrick/spark-dashboard/commit/ddef802d76f9f3555fc763cace0931abf5883cea))
+* **frontend:** show a model's experts light up as they are used ([@niklasfrick](https://github.com/niklasfrick)) ([fdb3f0d](https://github.com/niklasfrick/spark-dashboard/commit/fdb3f0db1b6eb6496416b3e6343aba1d3185df4c))
+* **frontend:** write token totals in full where a panel has room ([@niklasfrick](https://github.com/niklasfrick)) ([79eee2c](https://github.com/niklasfrick/spark-dashboard/commit/79eee2cda3bc56cd6a9484b6f986ee1b707cb884))
+
+
+### Bug Fixes
+
+* **frontend:** carry a rounded 1000K token count into millions ([@monlex13](https://github.com/monlex13)) ([427df96](https://github.com/niklasfrick/spark-dashboard/commit/427df9664cbac756eb80191498975a40fd421b14))
+
+
+### Performance Improvements
+
+* **feed:** keep the expert activity of the newest snapshot alone ([@niklasfrick](https://github.com/niklasfrick)) ([52f4aa6](https://github.com/niklasfrick/spark-dashboard/commit/52f4aa6e6003fe223636e46e121728711835e831))
+
 ## [0.23.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.22.1...spark-dashboard-v0.23.0) (2026-12-29)
 
 
