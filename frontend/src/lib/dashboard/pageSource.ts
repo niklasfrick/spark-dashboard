@@ -16,7 +16,8 @@
  * document.
  */
 
-import { NO_MODEL_LOADED, engineDescription, engineModelLabel } from '@/lib/format'
+import type { EngineNames } from '@/lib/engineNames'
+import { NO_MODEL_LOADED, engineModelLabel } from '@/lib/format'
 import type { EngineSnapshot } from '@/types/metrics'
 import { isRecord } from './json'
 
@@ -85,11 +86,12 @@ export interface PageSourceControlModel {
 export function pageSourceChoices(
   source: PageSource | undefined,
   engines: readonly EngineSnapshot[],
+  names: EngineNames,
 ): PageSourceControlModel {
   const choices: PageSourceChoice[] = [
     { value: AUTO_CHOICE, label: 'Automatic — first serving model' },
     { value: ALL_CHOICE, label: 'All models — combined' },
-    ...engines.map(engineChoice),
+    ...engines.map((engine) => engineChoice(engine, names)),
   ]
 
   const value =
@@ -127,9 +129,9 @@ export function pageSourceFromChoice(value: string): PageSource | null {
  * two engines can serve the same model. The value is the endpoint alone, so an
  * engine whose loaded models change (Ollama) stays the same choice.
  */
-function engineChoice(engine: EngineSnapshot): PageSourceChoice {
+function engineChoice(engine: EngineSnapshot, names: EngineNames): PageSourceChoice {
   const model = engineModelLabel(engine) ?? NO_MODEL_LOADED
-  return { value: choiceOf(engine.endpoint), label: `${model} — ${engineDescription(engine)}` }
+  return { value: choiceOf(engine.endpoint), label: `${model} — ${names.name(engine)}` }
 }
 
 /** The one place an endpoint becomes an option value, mirroring `bindingChoices`. */

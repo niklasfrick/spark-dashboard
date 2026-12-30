@@ -1,6 +1,5 @@
 import type { Unit } from '@/lib/dashboard/descriptions'
 import type { GroupCoverage } from '@/lib/engineAggregate'
-import type { EngineIdentity } from '@/lib/identity'
 import type { Reader } from '@/lib/site'
 import type {
   EngineSnapshot,
@@ -179,16 +178,6 @@ export function formatEndpoint(endpoint: string): string {
   }
 }
 
-/**
- * How an engine reads in a panel label or a placeholder: its provider plus the
- * host and port of the instance. Both halves are needed — a machine can run
- * several engines of the same provider, which is exactly when a panel has to say
- * which one it is showing.
- */
-export function engineDescription(engine: EngineIdentity): string {
-  return `${engineDisplayName(engine.engine_type)} ${formatEndpoint(engine.endpoint)}`
-}
-
 /** What a tile shows in place of a figure its engine does not report. */
 export const NOT_REPORTED = 'not reported'
 /** And in place of one its engine reports and has nothing to say about. One that
@@ -281,15 +270,12 @@ export function metricGroupsPhrase(groups: readonly MetricGroup[]): string {
 /**
  * What a panel says when the engine it is bound to reports none of the metric
  * groups it shows: "llama.cpp localhost:8080 does not report KV cache or prefix
- * cache." The engine is named by type and endpoint, like every other engine
+ * cache." The engine is named (`lib/engineNames`), like in every other engine
  * placeholder, so the operator knows whose limitation it is — and it reads as
  * a property of the engine, not as data that has yet to arrive.
  */
-export function notReportedMessage(
-  engine: EngineIdentity,
-  groups: readonly MetricGroup[],
-): string {
-  return `${engineDescription(engine)} does not report ${metricGroupsPhrase(groups)}.`
+export function notReportedMessage(engine: string, groups: readonly MetricGroup[]): string {
+  return `${engine} does not report ${metricGroupsPhrase(groups)}.`
 }
 
 /** What an all-models panel says when no running engine reports any of its groups:
@@ -304,9 +290,9 @@ export function notReportedByAnyMessage(groups: readonly MetricGroup[]): string 
  *  engine) or `notReportedByAnyMessage` (without) when TTFT's p50 and p95 are
  *  reported but no histogram goodput is read off: its groups' phrase, "latency
  *  percentiles", would deny the two that are (ADR-0004). */
-export function goodputNotReportedMessage(engine: EngineIdentity | null): string {
+export function goodputNotReportedMessage(engine: string | null): string {
   return engine
-    ? `${engineDescription(engine)} does not report SLO goodput.`
+    ? `${engine} does not report SLO goodput.`
     : 'No running engine reports SLO goodput.'
 }
 
@@ -340,11 +326,11 @@ export function coverageNote(coverage: GroupCoverage): string | null {
  * can use it.
  */
 export function metricsOffMessage(
-  engine: EngineIdentity,
+  engine: string,
   flag: string,
   reader: Reader = 'operator',
 ): string {
-  const fact = `${engineDescription(engine)} is running with metrics off`
+  const fact = `${engine} is running with metrics off`
   return reader === 'operator' ? `${fact} — relaunch it with ${flag}.` : `${fact}.`
 }
 
@@ -356,13 +342,10 @@ export function metricsOffMessage(
  * other panel notice does. Not `metricsOffMessage`: the engine publishes its
  * metrics, and relaunching it with a flag would change nothing.
  */
-export function metricsRefusedMessage(
-  engine: EngineIdentity,
-  reader: Reader = 'operator',
-): string {
+export function metricsRefusedMessage(engine: string, reader: Reader = 'operator'): string {
   return reader === 'operator'
-    ? `${engineDescription(engine)} requires authentication — configure the provider API key to read its metrics.`
-    : `${engineDescription(engine)} does not share its metrics.`
+    ? `${engine} requires authentication — configure the provider API key to read its metrics.`
+    : `${engine} does not share its metrics.`
 }
 
 /** "a", "a or b", "a, b or c" — the list a negated verb ranges over. */

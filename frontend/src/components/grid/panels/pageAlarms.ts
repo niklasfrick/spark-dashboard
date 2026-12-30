@@ -7,6 +7,7 @@ import { resolveReadings, type Described, type SeriesReading } from '@/lib/dashb
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
 import type { SelectedTargets } from '@/lib/dashboard/selection'
 import { rotationCycle } from '@/lib/engineRotation'
+import type { EngineNames } from '@/lib/engineNames'
 import { formatReading } from '@/lib/format'
 import { engineKey, gpuIndexOf } from '@/lib/identity'
 import type { LatencyMode } from '@/lib/latencyMode'
@@ -22,6 +23,7 @@ interface PageReadings {
   chosen: SelectedTargets
   source: PageSource | undefined
   statistic: LatencyMode
+  names: EngineNames
   /** The page steps through its engines: `useEngineRotation`. */
   rotating: boolean
 }
@@ -100,7 +102,7 @@ function targetsOf(panel: DashboardPanel, page: PageReadings): Target[] {
 
 function targetOf(
   panel: DashboardPanel,
-  { snapshot, chosen, source, statistic }: PageReadings,
+  { snapshot, chosen, source, statistic, names }: PageReadings,
 ): Target | null {
   const description = panelDescription(panel.type)
   switch (description?.source) {
@@ -120,7 +122,8 @@ function targetOf(
       )
       const engine = resolution.status === 'resolved' ? resolution.engine : null
       const slo = storedSlo(engine && engineKey(engine), engine?.model?.name ?? null)
-      const subject = engineSubject(resolution, statistic, slo)
+      // An alarm stands in the header, away from the panel that names the model.
+      const subject = engineSubject(resolution, statistic, slo, names.nameAlone)
       return subject && { described: { description, subject }, id: subject.historyKey, name: subject.label }
     }
     case undefined:

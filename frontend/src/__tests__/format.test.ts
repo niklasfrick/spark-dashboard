@@ -8,7 +8,6 @@ import {
   formatContextLength,
   formatAcceptanceLength,
   formatEndpoint,
-  engineDescription,
   engineDisplayName,
   engineIconPath,
   engineModelLabel,
@@ -132,16 +131,6 @@ describe('formatAge', () => {
   })
 })
 
-describe('engineDescription', () => {
-  it('names the provider and the instance', () => {
-    // Both halves are needed: a host can run several engines of one provider,
-    // which is exactly when a panel has to say which one it shows.
-    expect(engineDescription({ engine_type: 'Vllm', endpoint: 'http://localhost:8001' })).toBe(
-      'vLLM localhost:8001',
-    )
-  })
-})
-
 describe('engineDisplayName and engineIconPath', () => {
   it('names each engine type and points at its own icon', () => {
     expect(engineDisplayName('Vllm')).toBe('vLLM')
@@ -157,52 +146,40 @@ describe('engineDisplayName and engineIconPath', () => {
   it('names an Ollama engine and points at its own icon', () => {
     expect(engineDisplayName('Ollama')).toBe('Ollama')
     expect(engineIconPath('Ollama')).toBe('/icons/ollama.svg')
-    expect(engineDescription({ engine_type: 'Ollama', endpoint: 'http://localhost:11434' })).toBe(
-      'Ollama localhost:11434',
-    )
   })
 
   it('names a Basalt engine and points at its own icon', () => {
     expect(engineDisplayName('Basalt')).toBe('Basalt')
     expect(engineIconPath('Basalt')).toBe('/icons/basalt.svg')
-    expect(engineDescription({ engine_type: 'Basalt', endpoint: 'http://localhost:8080' })).toBe(
-      'Basalt localhost:8080',
-    )
   })
 
   it('names a TensorRT-LLM engine, points at its own icon and names its YAML key', () => {
-    const engine = { engine_type: 'TensorRtLlm', endpoint: 'http://localhost:8000' } as const
     expect(engineDisplayName('TensorRtLlm')).toBe('TensorRT-LLM')
     expect(engineIconPath('TensorRtLlm')).toBe('/icons/tensorrt-llm.svg')
-    expect(engineDescription(engine)).toBe('TensorRT-LLM localhost:8000')
-    expect(metricsOffMessage(engine, 'return_perf_metrics: true in its --config YAML')).toBe(
+    expect(
+      metricsOffMessage(
+        'TensorRT-LLM localhost:8000',
+        'return_perf_metrics: true in its --config YAML',
+      ),
+    ).toBe(
       'TensorRT-LLM localhost:8000 is running with metrics off — relaunch it with ' +
         'return_perf_metrics: true in its --config YAML.',
     )
   })
 
-  it('names a TensorFold engine, points at its own icon and asks for its key', () => {
-    const engine = { engine_type: 'TensorFold', endpoint: 'http://localhost:8080' } as const
+  it('names a TensorFold engine and points at its own icon', () => {
     expect(engineDisplayName('TensorFold')).toBe('TensorFold')
     expect(engineIconPath('TensorFold')).toBe('/icons/tensorfold.svg')
-    expect(engineDescription(engine)).toBe('TensorFold localhost:8080')
-    expect(metricsRefusedMessage(engine)).toContain('TensorFold localhost:8080')
   })
 
   it('names a Hibana engine and points at its own icon', () => {
     expect(engineDisplayName('Hibana')).toBe('Hibana')
     expect(engineIconPath('Hibana')).toBe('/icons/hibana.svg')
-    expect(engineDescription({ engine_type: 'Hibana', endpoint: 'http://localhost:30007' })).toBe(
-      'Hibana localhost:30007',
-    )
   })
 
-  it('names a DGPP engine, points at its own icon and asks for its key', () => {
-    const engine = { engine_type: 'Dgpp', endpoint: 'http://localhost:8000' } as const
+  it('names a DGPP engine and points at its own icon', () => {
     expect(engineDisplayName('Dgpp')).toBe('DGPP')
     expect(engineIconPath('Dgpp')).toBe('/icons/dgpp.svg')
-    expect(engineDescription(engine)).toBe('DGPP localhost:8000')
-    expect(metricsRefusedMessage(engine)).toContain('DGPP localhost:8000')
   })
 })
 
@@ -382,9 +359,7 @@ describe('metricsRefusedMessage', () => {
     // The metrics endpoint refused the dashboard for want of the engine's key:
     // the same fix as a refused /v1/models — and not a launch flag, so not the
     // metrics-off wording either.
-    expect(
-      metricsRefusedMessage({ engine_type: 'Sglang', endpoint: 'http://localhost:30000' }),
-    ).toBe(
+    expect(metricsRefusedMessage('SGLang localhost:30000')).toBe(
       'SGLang localhost:30000 requires authentication — configure the provider API key to read its metrics.',
     )
   })
@@ -487,9 +462,9 @@ describe('metricGroupsPhrase', () => {
 })
 
 describe('notReportedMessage', () => {
-  const engine = { engine_type: 'Vllm' as const, endpoint: 'http://localhost:8080' }
+  const engine = 'vLLM localhost:8080'
 
-  it('names the engine by type and endpoint, and the group it does not report', () => {
+  it('names the engine, and the group it does not report', () => {
     expect(notReportedMessage(engine, ['SpeculativeDecoding'])).toBe(
       'vLLM localhost:8080 does not report speculative decoding.',
     )

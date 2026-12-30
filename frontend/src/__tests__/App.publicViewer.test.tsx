@@ -12,6 +12,7 @@ import { ALIAS, OTHER_ALIAS, publicEngine, publicSnapshot } from '../test/public
 import { renderSite } from '../test/renderSite'
 import { MockWebSocket, substituteWebSocket } from '../test/websocket'
 import { stubWindowWidth } from '../test/windowWidth'
+import { PANEL_TYPES } from '../lib/dashboard/panels'
 import { DASHBOARD_SCHEMA_VERSION } from '../lib/dashboard/schema'
 import type { EngineSnapshot, MetricsSnapshot } from '../types/metrics'
 
@@ -138,7 +139,7 @@ describe('the public address', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Retained since / }))
 
     const dialog = screen.getByRole('dialog', { name: 'Retained figures' })
-    expect(dialog).toHaveTextContent(/^Counting since .* of Qwen\/Qwen3-8B on engine-3fa9c1d0 /)
+    expect(dialog).toHaveTextContent(/^Counting since .* of Qwen\/Qwen3-8B count from then/)
     expect(within(dialog).queryByRole('button')).not.toBeInTheDocument()
   })
 
@@ -192,14 +193,14 @@ describe('what the public address says to a visitor', () => {
     [
       'an engine with its metrics off',
       publicEngine(ALIAS, { metrics_off: '--metrics' }),
-      'vLLM engine-3fa9c1d0 is running with metrics off.',
+      'vLLM is running with metrics off.',
     ],
     [
       'an engine that wants a key',
       publicEngine(ALIAS, { metrics_error: 'AuthRequired' }),
-      'vLLM engine-3fa9c1d0 does not share its metrics.',
+      'vLLM does not share its metrics.',
     ],
-    ['an engine that is gone', publicEngine(OTHER_ALIAS), 'engine-3fa9c1d0 is not on this host.'],
+    ['an engine that is gone', publicEngine(OTHER_ALIAS), 'This panel’s engine is not on this host.'],
   ])('gives the reason for %s, and no advice', async (_what, engine, sentence) => {
     const pin = { kind: 'engine', endpoint: ALIAS }
     await open(serveConfiguration({ document: storedDocument(panel('p', 'engine-requests', 0, pin)) }))
@@ -227,3 +228,45 @@ describe('what the public address says to a visitor', () => {
   })
 })
 
+describe('how the public address names an engine', () => {
+  const EVERY_TYPE = Object.keys(PANEL_TYPES).map((type, index) => panel(type, type, index % 4 * 3))
+  const gemma = { ...publicEngine().model!, name: 'google/gemma-3-27b' }
+
+  it('is by model and type, in every panel, tooltip and label there is', async () => {
+    await open(serveConfiguration({ document: storedDocument(...EVERY_TYPE) }))
+    receive(publicSnapshot([publicEngine(), publicEngine(OTHER_ALIAS, { model: gemma })]))
+
+    expect(screen.getByRole('region', { name: 'Latency' })).toHaveTextContent('Qwen3-8B, vLLM')
+    expect(document.body.innerHTML).not.toMatch(/engine-[0-9a-f]{8}/)
+  })
+
+  it('is by the alias too beside another engine with the same type and model', async () => {
+    await open(serveConfiguration({ document: storedDocument(...EVERY_TYPE) }))
+    receive(publicSnapshot([publicEngine(), publicEngine(OTHER_ALIAS)]))
+
+    expect(screen.getByRole('region', { name: 'Latency' })).toHaveTextContent(
+      `Qwen3-8B, vLLM ${ALIAS}`,
+    )
+    expect(screen.getByRole('region', { name: 'All engines' }).innerHTML).toContain(OTHER_ALIAS)
+  })
+
+  it('has the model in an alarm that a panel of each of two engines raises', async () => {
+    const pinned = (endpoint: string, x: number) =>
+      panel(endpoint, 'engine-cache', x, { kind: 'engine', endpoint })
+    await open(
+      serveConfiguration({ document: storedDocument(pinned(ALIAS, 0), pinned(OTHER_ALIAS, 3)) }),
+    )
+    const metrics = { ...publicEngine().metrics!, kv_cache_percent: 97 }
+    const engines = [
+      publicEngine(ALIAS, { metrics }),
+      publicEngine(OTHER_ALIAS, { metrics, model: gemma }),
+    ]
+    receive(publicSnapshot(engines), publicSnapshot(engines, { seconds: 4 }))
+
+    const alarms = names('button').filter((name) => name.startsWith('KV cache'))
+    expect(alarms).toEqual([
+      expect.stringMatching(/^KV cache, Qwen3-8B, vLLM\b(?! engine)/),
+      expect.stringMatching(/^KV cache, gemma-3-27b, vLLM\b(?! engine)/),
+    ])
+  })
+})

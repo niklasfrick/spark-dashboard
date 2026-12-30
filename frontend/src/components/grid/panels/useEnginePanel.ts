@@ -18,6 +18,7 @@ import {
   reportedMetricGroups,
   type EngineMetricReader,
 } from '@/lib/engineMetrics'
+import type { EngineNames } from '@/lib/engineNames'
 import { engineKey } from '@/lib/identity'
 import type { LatencyMode } from '@/lib/latencyMode'
 import { ALL_ENGINES_KEY } from '@/lib/metricsHistoryStore'
@@ -284,6 +285,7 @@ export function engineSubject(
   resolution: EnginePanelResolution,
   statistic: LatencyMode,
   slo: SloThresholds,
+  nameOf: EngineNames['name'],
 ): EngineSubject | null {
   if (resolution.status !== 'resolved' && resolution.status !== 'aggregate') return null
   return {
@@ -292,7 +294,7 @@ export function engineSubject(
     historyKey: resolution.status === 'resolved' ? engineKey(resolution.engine) : ALL_ENGINES_KEY,
     statistic,
     slo,
-    label: engineLabel(resolution),
+    label: engineLabel(resolution, nameOf),
     aggregate: resolution.status === 'aggregate',
   }
 }

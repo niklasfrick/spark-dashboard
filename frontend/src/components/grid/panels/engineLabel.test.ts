@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { HF_QWEN, QWEN_AVATAR, TINYLLAMA, ollamaEngine } from '@/test/ollama'
+import { engineNames } from '@/lib/engineNames'
 import type { EngineSnapshot } from '@/types/metrics'
 import { engineIdentity } from './engineLabel'
 
+const NAMES = engineNames([], true)
+
 /** The identity row a metric panel wears for `engine` on a multi-engine host. */
 function row(engine: EngineSnapshot) {
-  return engineIdentity({ status: 'resolved', engine, multiEngine: true })
+  return engineIdentity({ status: 'resolved', engine, multiEngine: true }, NAMES)
 }
 
 // The row names an engine by its model first. An Ollama engine has a list in
@@ -42,7 +45,10 @@ describe('engineIdentity for an Ollama engine', () => {
 
   it('wears no row on a host running only this engine, like any other', () => {
     expect(
-      engineIdentity({ status: 'resolved', engine: ollamaEngine([TINYLLAMA]), multiEngine: false }),
+      engineIdentity(
+        { status: 'resolved', engine: ollamaEngine([TINYLLAMA]), multiEngine: false },
+        NAMES,
+      ),
     ).toEqual({ label: null, model: null, logo: null, modelWarning: null, coverage: null })
   })
 })

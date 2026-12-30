@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/ColorField'
 import { Button, Field, FIELD_LABEL, Segmented, Select, TextInput } from '@/components/ui/controls'
 import { useColors } from '@/hooks/useColors'
+import { useEngineNames } from '@/hooks/useEngineNames'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useLatestSnapshot } from '@/hooks/useMetricsStore'
 import { colorName, seriesNotes } from '@/lib/color/notes'
@@ -121,6 +122,7 @@ export function PanelSettings({
     panel.binding,
     snapshot ? snapshotGpus(snapshot) : [],
     snapshot?.engines ?? [],
+    useEngineNames(),
   )
 
   return (

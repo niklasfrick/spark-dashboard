@@ -12,6 +12,7 @@ import {
 import { useColors } from '@/hooks/useColors'
 import { useConnectionLost } from '@/hooks/useConnectionLost'
 import type { ElementSize } from '@/hooks/useElementSize'
+import { useEngineNames } from '@/hooks/useEngineNames'
 import { useLatencyMode } from '@/hooks/useLatencyMode'
 import { useLatestSnapshot, useMetricsStore } from '@/hooks/useMetricsStore'
 import { useSite } from '@/hooks/useSite'
@@ -37,6 +38,7 @@ import {
 import { panelTitle, type DashboardPanel } from '@/lib/dashboard/schema'
 import { contributesGroup, reportedMetricGroups } from '@/lib/engineMetrics'
 import { goodputNotReportedMessage } from '@/lib/format'
+import type { EngineNames } from '@/lib/engineNames'
 import { engineKey } from '@/lib/identity'
 import type { LatencyMode } from '@/lib/latencyMode'
 import type { Reader } from '@/lib/site'
@@ -159,13 +161,15 @@ function EngineReadings({
   const { width } = usePanelSize()
   const snapshot = useLatestSnapshot()
   const multiEngine = (snapshot?.engines.length ?? 0) > 1
+  const names = useEngineNames()
   const adornment = ADORNMENTS[panel.type]
   const described = useMemo(() => {
-    const subject = engineSubject(resolution, statistic, thresholds)
+    const subject = engineSubject(resolution, statistic, thresholds, names.name)
     return subject && { description, subject }
-  }, [resolution, description, statistic, thresholds])
+  }, [resolution, description, statistic, thresholds, names])
 
-  const source = sourceOf(resolution, multiEngine, adornment?.timed === true, useSite().reader)
+  const { reader } = useSite()
+  const source = sourceOf(resolution, multiEngine, adornment?.timed === true, names, reader)
   if (!described || (resolution.status !== 'resolved' && resolution.status !== 'aggregate')) {
     return (
       <Unfilled source={source}>
@@ -263,12 +267,13 @@ function sourceOf(
   resolution: EnginePanelResolution,
   multiEngine: boolean,
   timed: boolean,
+  names: EngineNames,
   reader: Reader,
 ): Source {
-  if (resolution.status === 'aggregate') return engineSource(resolution, reader)
+  if (resolution.status === 'aggregate') return engineSource(resolution, names, reader)
   if (!('engine' in resolution)) return NO_SOURCE
   const { engine } = resolution
-  const source = engineSource({ status: 'resolved', engine, multiEngine }, reader)
+  const source = engineSource({ status: 'resolved', engine, multiEngine }, names, reader)
   const partly = timed && resolution.status === 'resolved' ? timedRequests(engine) : null
   return partly
     ? {
@@ -288,6 +293,7 @@ function EngineNotice({
   goodput: boolean
 }) {
   const snapshot = useLatestSnapshot()
+  const { name } = useEngineNames()
   // An engine can report TTFT's p50 and p95 without the histogram goodput is
   // read off. Its groups' name, latency percentiles, would deny those two.
   if (goodput) {
@@ -297,7 +303,7 @@ function EngineNotice({
     ) {
       return (
         <PanelNotice state="Not reported">
-          {goodputNotReportedMessage(resolution.engine)}
+          {goodputNotReportedMessage(name(resolution.engine))}
         </PanelNotice>
       )
     }

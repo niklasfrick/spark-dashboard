@@ -1,11 +1,12 @@
 import { TrendPlot } from '@/components/charts/TrendPlot'
 import { useColors } from '@/hooks/useColors'
+import { useEngineNames } from '@/hooks/useEngineNames'
 import { useLatestSnapshot, useMetricsStore } from '@/hooks/useMetricsStore'
 import { chosenColor, type ColorChoice } from '@/lib/dashboard/colors'
 import { hasServed, type SeriesReading } from '@/lib/dashboard/readings'
 import { aggregateEngines } from '@/lib/engineAggregate'
 import { contributesGroup, reportedMetricGroups, reportsMetrics } from '@/lib/engineMetrics'
-import { NOT_REPORTED, engineDescription, engineModelLabel, formatReading, noReading } from '@/lib/format'
+import { NOT_REPORTED, engineModelLabel, formatReading, noReading } from '@/lib/format'
 import { engineKey } from '@/lib/identity'
 import { ALL_ENGINES_KEY, engineSeries } from '@/lib/metricsHistoryStore'
 import { engineProviderLogo } from '@/lib/providerLogo'
@@ -80,6 +81,7 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
   const snapshot = useLatestSnapshot()
   const store = useMetricsStore()
   const { colors } = useColors()
+  const { name } = useEngineNames()
   const size = usePanelSize()
   const engines = snapshot?.engines ?? []
   const running = engines.filter(({ status }) => status.type === 'Running').length
@@ -127,7 +129,7 @@ export function EnginesOverviewPanel({ panel }: PanelContentProps) {
           rowKey={({ engine }) => (engine ? engineKey(engine) : ALL_ENGINES_KEY)}
           rowTitle={({ engine }) =>
             engine
-              ? [engineModelLabel(engine), engineDescription(engine)].filter(Boolean).join(', ')
+              ? [engineModelLabel(engine), name(engine)].filter(Boolean).join(', ')
               : undefined
           }
           rowNote={narrow ? undefined : rowNote}
@@ -212,7 +214,7 @@ const NARROW_COLUMNS: Column<Row>[] = [
       return (
         <div className="py-1 text-xs wrap-anywhere whitespace-normal">
           <p className="line-clamp-3 text-ink-2">
-            {row.engine ? (engineModelLabel(row.engine) ?? engineDescription(row.engine)) : 'All'}
+            {row.engine ? <ModelOrEngine engine={row.engine} /> : 'All'}
           </p>
           <div className="flex h-5 items-center">
             {note ? (
@@ -229,20 +231,28 @@ const NARROW_COLUMNS: Column<Row>[] = [
   },
 ]
 
+/** The model, or the engine while it has none to name. */
+function ModelOrEngine({ engine }: { engine: EngineSnapshot }) {
+  const { name } = useEngineNames()
+  return engineModelLabel(engine) ?? name(engine)
+}
+
 /** The model first, because that is what an operator thinks in. */
 function Name({ engine }: { engine: EngineSnapshot | null }) {
   const { width } = usePanelSize()
+  const { name } = useEngineNames()
   if (!engine) return <b>All engines</b>
-  const model = engineModelLabel(engine)
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <ProviderMark
         logo={engineProviderLogo(engine)}
         fallback={<EngineMark type={engine.engine_type} />}
       />
-      <span className="truncate">{model ?? engineDescription(engine)}</span>
-      {model && (width === 0 || width >= ENDPOINT_FROM_PX) && (
-        <span className="truncate text-xs text-ink-2">{engineDescription(engine)}</span>
+      <span className="truncate">
+        <ModelOrEngine engine={engine} />
+      </span>
+      {engineModelLabel(engine) && (width === 0 || width >= ENDPOINT_FROM_PX) && (
+        <span className="truncate text-xs text-ink-2">{name(engine)}</span>
       )}
     </span>
   )

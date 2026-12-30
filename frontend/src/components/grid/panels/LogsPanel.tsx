@@ -1,4 +1,5 @@
 import { LogConsole } from '@/components/LogConsole'
+import { useEngineNames } from '@/hooks/useEngineNames'
 import { useLogStream } from '@/hooks/useLogStream'
 import { useSite } from '@/hooks/useSite'
 import { usePanelHeader } from '../panelFrame'
@@ -52,6 +53,6 @@ export function LogsPanel({ panel }: PanelContentProps) {
 }
 
 function EngineLogs({ target }: { target: ResolvedEngineTarget }) {
-  usePanelHeader(engineSource(target, useSite().reader))
+  usePanelHeader(engineSource(target, useEngineNames(), useSite().reader))
   return <LogConsole stream={useLogStream(target.engine.endpoint)} />
 }
