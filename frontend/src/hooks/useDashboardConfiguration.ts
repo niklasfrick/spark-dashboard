@@ -67,6 +67,9 @@ export interface DashboardConfigurationState {
   notices: ConfigurationNotice[]
   /** Whether saving is available at all. False also while the load is in flight. */
   readOnly: boolean
+  /** The port of the public dashboard, or null where the server has none.
+   *  Undefined until it has said, and where it was never reached. */
+  publicPort: number | null | undefined
   /**
    * Stores `document`, replacing what the server had. Returns how it went so an
    * edit session can stay open on a failure rather than discarding work the
@@ -93,6 +96,7 @@ export function useDashboardConfiguration(path?: MigrationPath): DashboardConfig
   const [fallback, setFallback] = useState<ConfigurationFallbackReason | null>(null)
   const [unavailable, setUnavailable] = useState(false)
   const [readOnly, setReadOnly] = useState(false)
+  const [publicPort, setPublicPort] = useState<number | null>()
   const [writeFailure, setWriteFailure] = useState<WriteFailureNotice>(null)
   const pathRef = useRef(path)
 
@@ -108,6 +112,7 @@ export function useDashboardConfiguration(path?: MigrationPath): DashboardConfig
       // that could not be read, and the operator's next move differs: check that
       // the dashboard is up, versus look at what is on disk.
       setUnavailable(stored.status === 'unavailable')
+      setPublicPort(stored.status === 'unavailable' ? undefined : (stored.publicPort ?? null))
 
       // Anything that is not a document reads as "nothing stored", which
       // resolves to the preset. Whether that is a fault is decided above.
@@ -179,5 +184,5 @@ export function useDashboardConfiguration(path?: MigrationPath): DashboardConfig
     return list
   }, [fallback, unavailable, readOnly, writeFailure])
 
-  return { document, notices, readOnly, save, reset }
+  return { document, notices, readOnly, publicPort, save, reset }
 }

@@ -4,7 +4,7 @@
  * through `useSite`.
  */
 export interface DashboardSite {
-  name: 'private' | 'public-viewer'
+  name: 'private' | 'public-editor' | 'public-viewer'
   /** What the browser's tab says. */
   title: string
   /** What stands in front of every page's address. */
@@ -23,6 +23,9 @@ export interface DashboardSite {
    */
   namesEndpoints: boolean
   reader: Reader
+  /** The last word before a page or the whole document is deleted. Null where
+   *  nothing can be. */
+  deleteWarning: string | null
 }
 
 /** Whom the page speaks to. How to set something up or put it right is only for
@@ -38,6 +41,21 @@ export const PRIVATE_SITE: DashboardSite = {
   storagePrefix: 'spark-dashboard',
   namesEndpoints: true,
   reader: 'operator',
+  deleteWarning: 'This cannot be undone.',
+}
+
+/** Where the operator changes the dashboard visitors see. It is on the private
+ *  address, so its paths and its settings stand beside the private one's. */
+export const PUBLIC_EDITOR_SITE: DashboardSite = {
+  name: 'public-editor',
+  title: 'Edit public dashboard',
+  basePath: '/public',
+  documentUrl: '/api/public-dashboard',
+  feedPath: '/ws/public',
+  storagePrefix: 'spark-dashboard:public',
+  namesEndpoints: false,
+  reader: 'operator',
+  deleteWarning: 'This changes the public dashboard and cannot be undone.',
 }
 
 /** What visitors of the public address see. That address serves its own document
@@ -51,13 +69,19 @@ export const PUBLIC_VIEWER_SITE: DashboardSite = {
   storagePrefix: 'spark-dashboard',
   namesEndpoints: false,
   reader: 'visitor',
+  deleteWarning: null,
 }
 
 /** The `<meta>` of index.html that names the address it was served from. */
 export const SITE_MARKER = 'spark-dashboard-site'
 
-/** The site for what the marker says. Only `private` gets a page that can write,
- *  so a marker nobody knows shows a dashboard and changes none. */
-export function chooseSite(marker: string | undefined): DashboardSite {
-  return marker === 'private' ? PRIVATE_SITE : PUBLIC_VIEWER_SITE
+/** The site for what the marker says and the path the page was opened at. Only
+ *  `private` gets a page that can write, so a marker nobody knows shows a
+ *  dashboard and changes none. */
+export function chooseSite(marker: string | undefined, pathname: string): DashboardSite {
+  if (marker !== 'private') return PUBLIC_VIEWER_SITE
+  const { basePath } = PUBLIC_EDITOR_SITE
+  return pathname === basePath || pathname.startsWith(`${basePath}/`)
+    ? PUBLIC_EDITOR_SITE
+    : PRIVATE_SITE
 }

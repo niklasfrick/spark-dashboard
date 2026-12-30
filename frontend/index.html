@@ -30,9 +30,13 @@
           (choice !== 'day' && matchMedia('(prefers-color-scheme: dark)').matches)
         const theme = night ? 'night' : 'day'
         document.documentElement.dataset.theme = theme
+        // The public dashboard's editor keeps colors of its own: lib/site.ts.
+        const kept = /^\/public(\/|$)/.test(location.pathname)
+          ? 'spark-dashboard:public:colors-cache'
+          : 'spark-dashboard:colors-cache'
         let colors = {}
         try {
-          colors = JSON.parse(localStorage.getItem('spark-dashboard:colors-cache'))?.[theme] ?? {}
+          colors = JSON.parse(localStorage.getItem(kept))?.[theme] ?? {}
         } catch {
           // Nothing kept: the stylesheet has the default colors.
         }

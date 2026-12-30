@@ -3,14 +3,15 @@
  * that drives the application through the fetch seam.
  *
  * It answers the way `src/server.rs` does — 204 for nothing stored, the bytes
- * verbatim otherwise, and the read-only header on every response — so a spec
- * describes what the server said rather than how `fetch` is shaped. One copy,
+ * verbatim otherwise, and the read-only header on every response, with the public
+ * dashboard's port while there is one — so a spec describes what the server said
+ * rather than how `fetch` is shaped. One copy,
  * because two stubs of the same endpoint under the same name and different
  * signatures is how the specs drift from the contract they encode.
  */
 
 import { vi } from 'vitest'
-import { READ_ONLY_HEADER } from '@/lib/dashboard/client'
+import { PUBLIC_PORT_HEADER, READ_ONLY_HEADER } from '@/lib/dashboard/client'
 
 /** Typed with fetch's own signature, so recorded calls read as URL plus init. */
 export type FetchMock = ReturnType<
@@ -20,6 +21,10 @@ export type FetchMock = ReturnType<
 export interface ConfigurationServerOptions {
   /** The stored document's bytes, or null for "nothing stored" (204). */
   document?: string | null
+  /** The port of the public dashboard. Without one there is no such document. */
+  publicPort?: number
+  /** The public dashboard's document, as the private address serves it. */
+  publicDocument?: string | null
   /** What the state directory reports; sets the header on every response. */
   readOnly?: boolean
   /** Overrides the read's status — 500 for a document the server cannot read. */
@@ -39,18 +44,31 @@ export interface ConfigurationServerOptions {
  * spec claim a round trip it never made.
  */
 export function serveConfiguration(options: ConfigurationServerOptions = {}): FetchMock {
-  const { document = null, readOnly = false, getStatus, putStatus = 204, deleteStatus = 204 } =
-    options
-  const headers = { [READ_ONLY_HEADER]: String(readOnly) }
-  let stored = document
+  const {
+    document = null,
+    publicPort,
+    publicDocument = null,
+    readOnly = false,
+    getStatus,
+    putStatus = 204,
+    deleteStatus = 204,
+  } = options
+  const headers = {
+    [READ_ONLY_HEADER]: String(readOnly),
+    ...(publicPort && { [PUBLIC_PORT_HEADER]: String(publicPort) }),
+  }
+  const documents = new Map([['/api/dashboard', document]])
+  if (publicPort) documents.set('/api/public-dashboard', publicDocument)
 
-  const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+    const stored = documents.get(url)
+    if (stored === undefined) return Promise.resolve(new Response('not found', { status: 404 }))
     if (init?.method === 'PUT') {
-      if (accepted(putStatus)) stored = String(init.body)
+      if (accepted(putStatus)) documents.set(url, String(init.body))
       return Promise.resolve(new Response(null, { status: putStatus, headers }))
     }
     if (init?.method === 'DELETE') {
-      if (accepted(deleteStatus)) stored = null
+      if (accepted(deleteStatus)) documents.set(url, null)
       return Promise.resolve(new Response(null, { status: deleteStatus, headers }))
     }
     if (getStatus !== undefined && getStatus !== 200) {

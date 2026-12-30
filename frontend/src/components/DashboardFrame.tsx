@@ -35,6 +35,8 @@ interface DashboardFrameProps {
   editing?: boolean
   /** A dialog has the lower half of a phone, and the menu gives way to it. */
   covered?: boolean
+  /** Which dashboard this is: see `AppHeader`. */
+  banner?: ReactNode
   /** Said between the header and the page. */
   notices?: ReactNode
   children: (header: HeaderSlots) => ReactNode
@@ -55,6 +57,7 @@ export function DashboardFrame({
   pages,
   editing = false,
   covered = false,
+  banner,
   notices,
   children,
 }: DashboardFrameProps) {
@@ -75,6 +78,8 @@ export function DashboardFrame({
       <div
         className={cn(
           'flex h-dvh flex-col overflow-hidden phone:scroll-pt-28 phone:overflow-x-hidden phone:overflow-y-auto',
+          // What is scrolled to stops under the edit bar, and under the banner.
+          banner && 'phone:scroll-pt-40',
           // The last panels scroll clear of the dialog in the lower half.
           covered && 'phone:pb-[calc(max(55dvh,320px)+16px)]',
         )}
@@ -87,6 +92,7 @@ export function DashboardFrame({
           controlsRef={setControls}
           menuGivesWay={covered}
           pages={pages}
+          banner={banner}
         />
 
         {notices}

@@ -16,7 +16,7 @@ export async function renderSite(
 ): Promise<void> {
   window.history.replaceState(null, '', pathname)
   render(
-    <SiteContext value={chooseSite(marker)}>
+    <SiteContext value={chooseSite(marker, pathname)}>
       <App />
     </SiteContext>,
   )

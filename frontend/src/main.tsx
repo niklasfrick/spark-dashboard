@@ -11,7 +11,10 @@ import { SITE_MARKER, chooseSite } from './lib/site'
  *  still on their way. */
 const FACE_WAIT_MS = 300
 
-const site = chooseSite(document.querySelector<HTMLMetaElement>(`meta[name="${SITE_MARKER}"]`)?.content)
+const site = chooseSite(
+  document.querySelector<HTMLMetaElement>(`meta[name="${SITE_MARKER}"]`)?.content,
+  window.location.pathname,
+)
 document.title = site.title
 
 // All room for text is measured in the app's face, so nothing is drawn before
