@@ -8,15 +8,19 @@ to **`ghcr.io/niklasfrick/spark-dashboard`**, tagged `:vX.Y.Z`, `:vX.Y`, and
 ## Quick start
 
 ```bash
-docker run --rm --gpus all --pid=host -p 3000:3000 \
+docker run --rm --gpus all --pid=host --network host \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  -v spark-dashboard-state:/var/lib/spark-dashboard \
   --group-add "$(getent group docker | cut -d: -f3)" \
   ghcr.io/niklasfrick/spark-dashboard:latest
 ```
 
-The dashboard is served on port 3000. `--group-add` joins the host's docker
-group so container-based engine discovery works — see
-[The DOCKER_GID gotcha](#the-docker_gid-gotcha). Prefer Compose for anything
+The dashboard is served on port 3000. `--network host` lets it reach the engines on
+the host. With `-p 3000:3000` instead, it runs on a bridge network and does not reach
+engines on the host network or in containers on other networks, see [Bridge](#bridge-opt-in). `--group-add` joins the host's docker
+group so container-based engine discovery works, see
+[The DOCKER_GID gotcha](#the-docker_gid-gotcha). The named volume keeps
+[saved dashboards](#saved-dashboards-persistent-state). Prefer Compose for anything
 long-lived.
 
 ## Prerequisites
@@ -122,8 +126,9 @@ the public dashboard shows, so a visitor can read all of them in the browser's
 developer tools. In place of an engine address they hold an alias such as
 `engine-9c136dfa`, and in place of a model path its last part. The alias keeps the
 address off the page and out of the feed, but someone who wants to can work out a LAN
-address and its port from it. The [README](../../README.md#public-dashboard) lists
-what visitors receive.
+address and its port from it.
+[What visitors receive](../../docs/public-dashboard.md#what-visitors-receive) lists the
+rest.
 
 Put a reverse proxy or a tunnel in front of the public port, for TLS and for rate
 limiting. The app speaks plain HTTP. The public port holds at most 256 connections
@@ -139,7 +144,8 @@ docker compose -f docker-compose.yml -f docker-compose.bridge.yml \
   -f docker-compose.bridge-public.yml up -d
 ```
 
-With plain `docker run`, add `-e SPARK_DASHBOARD_PUBLIC_PORT=3001 -p 3001:3001`.
+With plain `docker run --network host`, add `-e SPARK_DASHBOARD_PUBLIC_PORT=3001`. On a
+bridge network, add `-p 3001:3001` as well.
 
 ## Saved dashboards (persistent state)
 
@@ -160,7 +166,7 @@ holds for it too.
 
 The same volume holds `retention.json`, the per-model totals and latency
 figures the dashboard keeps across restarts
-([Per-model retention](../../README.md#per-model-retention)).
+([Per-model retention](../../docs/retention.md)).
 
 `docker compose down && docker compose up -d`, an image upgrade, or a
 `docker compose pull` all keep the saved dashboards. **`docker compose down -v`
@@ -258,7 +264,7 @@ The three engine variables and `SPARK_DASHBOARD_PUBLIC_PORT` are passed to the
 container only when set; leave them unset rather than empty (an empty
 `SPARK_DASHBOARD_PUBLIC_PORT` keeps the app from starting, and an empty
 `SPARK_DASHBOARD_ENGINE` is read as one engine of type `""` and logs a warning).
-See the README's engine sections for the pairing rules.
+See [Engine API keys](../../docs/configuration.md#engine-api-keys) for the pairing rules.
 
 ## Health
 

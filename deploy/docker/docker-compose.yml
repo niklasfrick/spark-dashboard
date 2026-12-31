@@ -78,8 +78,8 @@ services:
       - SPARK_DASHBOARD_ENGINE_URL
       - SPARK_DASHBOARD_ENGINE_API_KEY
       # Opt-in log viewer (/ws/logs). Off by default: the endpoint is
-      # unauthenticated and engine logs can contain prompts — see the README's
-      # "Log viewer" section before enabling.
+      # unauthenticated and engine logs can contain prompts — see
+      # docs/log-viewer.md before enabling.
       - SPARK_DASHBOARD_ENABLE_LOG_VIEWER=${SPARK_DASHBOARD_ENABLE_LOG_VIEWER:-0}
       - RUST_LOG=${RUST_LOG:-info}
 

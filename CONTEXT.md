@@ -515,7 +515,7 @@ dashboard rework (#68, spec #70), or since, and deliberately left out.
 - **Import and export of the configuration.** Sharing the document would turn
   its schema into a public contract and multiply the migration burden for a thin
   use case on a single-instance tool. The file's location is documented instead
-  (README, `deploy/docker/docker.md`): copying it is the backup story.
+  (`docs/configuration-api.md`, `deploy/docker/docker.md`): copying it is the backup story.
 - **Accounts or a password on the public dashboard.** It is there to be seen by
   anyone, and the project has no identity system to hang them on. A reverse proxy
   can ask for one. See
