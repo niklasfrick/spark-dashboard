@@ -66,7 +66,8 @@ describe('alarms beside the page tabs', () => {
       .map((tab) => tab.textContent)
 
   it.each(
-    [1280, 1024, 820].flatMap((width) =>
+    // The logo is there from 1320 px.
+    [1320, 1280, 1024, 820].flatMap((width) =>
       [1, 3, 5].flatMap((pages) => [0, 1, 6].map((alarms) => [width, pages, alarms] as const)),
     ),
   )('leave the tabs alone at %i px, with %i pages and %i alarms', async (width, count, alarms) => {

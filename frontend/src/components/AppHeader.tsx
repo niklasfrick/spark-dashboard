@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from 'react'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { Clock } from './Clock'
 import { PHONE } from './grid/breakpoint'
+import { LogoMark } from './LogoMark'
 import { MobileMenu } from './MobileMenu'
 
 /**
@@ -84,8 +85,14 @@ export function AppHeader({
   return (
     <>
       <HeaderRow banner={banner}>
-        {/* The page's own name matters more where not both fit. */}
-        <h1 className="shrink-0 text-[15px] font-bold max-lg:sr-only">Spark Dashboard</h1>
+        {/* The page's own name matters more where not both fit, and the logo gives
+            way before the product's name. Both go by the window and not by the
+            room left, or a new alarm would shift the tabs. The logo is raised by
+            2 px, so that the trace runs in on the line the name stands on. */}
+        <h1 className="flex shrink-0 items-center gap-2 text-[15px] font-bold max-lg:sr-only">
+          <LogoMark className="-translate-y-0.5 max-[1320px]:hidden" />
+          Spark Dashboard
+        </h1>
         {pages?.()}
         {!narrow && status}
         <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2" />
