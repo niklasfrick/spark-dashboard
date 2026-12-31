@@ -26,7 +26,7 @@ Every option of the server has a variable:
 | `--gpu-index <IDX>` | `SPARK_DASHBOARD_GPU_INDEX` | unset | [Monitor one GPU](#gpu-selection), by NVML index |
 | `--simulate-gpus <N>` | `SPARK_DASHBOARD_SIMULATE_GPUS` | `0` | Append N fictive GPUs with simulated data. A [development aid](../dev/README.md#simulating-extra-gpus) |
 | `--demo` | `SPARK_DASHBOARD_DEMO` | off | Run on simulated data only. See [Demo mode](#demo-mode) |
-| `--engine <TYPE>` | `SPARK_DASHBOARD_ENGINE` | unset | [Engine type](#engines-given-by-hand): `vllm`, `sglang`, `llamacpp`, `infernix`, `hibana`, `basalt`, `tensorrt-llm`, `tensorfold`, `dgpp` or `ollama` |
+| `--engine <TYPE>` | `SPARK_DASHBOARD_ENGINE` | unset | [Engine type](#engines-given-by-hand): `vllm`, `sglang`, `llamacpp`, `infernix`, `hibana`, `basalt`, `tensorrt-llm`, `tensorfold`, `dgpp`, `nemochonk` or `ollama` |
 | `--engine-url <URL>` | `SPARK_DASHBOARD_ENGINE_URL` | unset | Endpoint of that engine, paired by position with `--engine` |
 | `--engine-api-key <KEY>` | `SPARK_DASHBOARD_ENGINE_API_KEY` | unset | [API key](#engine-api-keys) for an endpoint, paired by position with `--engine-url` |
 | `--provider-api-key <KEY>` | `SPARK_DASHBOARD_PROVIDER_API_KEY` | unset | Fallback API key for any endpoint |

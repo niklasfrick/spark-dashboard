@@ -14,6 +14,7 @@ API. This page says how it finds them, and what each engine needs and reports.
 | [TensorRT-LLM](#tensorrt-llm) | `tensorrt-llm`, `trtllm`, `trt-llm` or `tensorrtllm` | 8000 | Set `return_perf_metrics: true` in its `--config` YAML |
 | [TensorFold](#tensorfold) | `tensorfold` | 8080 | Always on |
 | [DGPP](#dgpp) | `dgpp` | 8080 | Always on |
+| [NemoChonk](#nemochonk) | `nemochonk` | 8888 | Always on |
 | [Ollama](#ollama) | `ollama` | 11434 | None. It shows status and loaded models only |
 
 A figure that an engine does not report reads "not reported" in its panel, never zero or
@@ -390,6 +391,26 @@ Verified against responses captured from build `0.4.0+gb3a0f9979b90.dirty`, and 
 2026-12-18 against a live DGPP 0.4.2 (`0.4.2+g5f96b86931a3`) on a DGX Spark, where the
 values matched `/metrics/prometheus`. [Discovery notes on DGPP](./dgpp.md) cover its
 routes and metrics.
+
+## NemoChonk
+
+| | |
+| --- | --- |
+| Found as | A Python process running NemoChonk's `server/http_server.py` or `server.http_server` module, or a container whose image, name or command identifies it |
+| Confirmed by | Its own `/metrics` readiness gauge |
+| Port | `--port`, else 8888 from `scripts/config.sh` |
+| Reports | Throughput, running and queued requests, request total, KV and prefix cache, token totals and caching, and MTP speculative decoding |
+| Not reported | vLLM latency histograms, request slots, batch size, queue time and other scheduler timing groups |
+| API key | Supported through `--engine-api-key` for a manual endpoint |
+
+- Detection reads `--host`, `--port`, `--model-dir`, `--model-name` and
+  `--served-model-name`. Model identity comes from `/v1/models` when available.
+- A launch wrapper can override the default port. For an instance on port `8008`, pass
+  `--engine nemochonk --engine-url http://localhost:8008`, or set
+  `SPARK_DASHBOARD_ENGINE=nemochonk` and `SPARK_DASHBOARD_ENGINE_URL=http://localhost:8008`.
+- Its scheduler timing counters do not map to the dashboard's latency metric groups, so
+  those panels read "not reported" rather than substituting another value.
+
 
 ## Ollama
 

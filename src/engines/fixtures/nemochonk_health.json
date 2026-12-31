@@ -1,0 +1,20 @@
+{
+  "status": "ok",
+  "device": "sm100",
+  "sm": "10.0",
+  "vision": true,
+  "max_slots": 8,
+  "active_sessions": 3,
+  "pending_requests": 2,
+  "max_seq_len": 32768,
+  "kv_used_tokens": 20000,
+  "kv_capacity_tokens": 32000,
+  "prompt_tokens_total": 1000,
+  "cached_tokens_total": 400,
+  "generation_tokens_total": 600,
+  "prefix_cache_hits": 80,
+  "prefix_cache_queries": 100,
+  "mtp_drafted_total": 200,
+  "mtp_accepted_total": 150,
+  "copy_draft_accepted_total": 20
+}

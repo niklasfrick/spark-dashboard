@@ -58,6 +58,7 @@ and cloud VMs.
 | <img src="./frontend/public/icons/basalt.svg" alt="" width="24" align="center">&nbsp;[Basalt](./docs/engines/README.md#basalt) | Throughput, latency, requests, prefix cache, a map of a model's experts | Nothing |
 | <img src="./frontend/public/icons/tensorfold.svg" alt="" width="24" align="center">&nbsp;[TensorFold](./docs/engines/README.md#tensorfold) | Throughput, latency, requests, KV cache | Nothing |
 | <img src="./frontend/public/icons/dgpp.svg" alt="" width="24" align="center">&nbsp;[DGPP](./docs/engines/README.md#dgpp) | Throughput, latency, requests, KV cache | Nothing |
+| <img src="./frontend/public/icons/nemochonk.svg" alt="" width="24" align="center">&nbsp;[NemoChonk](./docs/engines/README.md#nemochonk) | Throughput, requests, KV and prefix cache, speculative decoding | Nothing; latency is not reported |
 | <img src="./frontend/public/icons/ollama.svg" alt="" width="24" align="center">&nbsp;[Ollama](./docs/engines/README.md#ollama) | Status and loaded models only. It exposes no metrics | Nothing |
 
 An engine started with an API key needs the dashboard to have

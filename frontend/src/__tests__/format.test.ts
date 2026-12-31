@@ -181,6 +181,11 @@ describe('engineDisplayName and engineIconPath', () => {
     expect(engineDisplayName('Dgpp')).toBe('DGPP')
     expect(engineIconPath('Dgpp')).toBe('/icons/dgpp.svg')
   })
+
+  it('names a NemoChonk engine and points at its own icon', () => {
+    expect(engineDisplayName('NemoChonk')).toBe('NemoChonk')
+    expect(engineIconPath('NemoChonk')).toBe('/icons/nemochonk.svg')
+  })
 })
 
 describe('engineModelLabel', () => {

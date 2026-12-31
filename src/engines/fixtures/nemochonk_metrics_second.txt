@@ -1,0 +1,78 @@
+# HELP nemochonk_up Engine health status (1=up).
+# TYPE nemochonk_up gauge
+nemochonk_up 1
+# HELP vllm:num_requests_running Number of active concurrent requests.
+# TYPE vllm:num_requests_running gauge
+vllm:num_requests_running{model_name="NemoChonk-Nano"} 4
+# HELP vllm:num_requests_waiting Number of queued requests.
+# TYPE vllm:num_requests_waiting gauge
+vllm:num_requests_waiting{model_name="NemoChonk-Nano"} 1
+# HELP vllm:gpu_cache_usage_perc Fraction of KV/SSM slot capacity in use.
+# TYPE vllm:gpu_cache_usage_perc gauge
+vllm:gpu_cache_usage_perc{model_name="NemoChonk-Nano"} 0.750000
+# HELP vllm:prompt_tokens_total Cumulative prompt tokens processed.
+# TYPE vllm:prompt_tokens_total counter
+vllm:prompt_tokens_total{model_name="NemoChonk-Nano"} 1400
+# HELP vllm:generation_tokens_total Cumulative generated tokens emitted.
+# TYPE vllm:generation_tokens_total counter
+vllm:generation_tokens_total{model_name="NemoChonk-Nano"} 1000
+# HELP vllm:prefix_cache_hits_total Prefix cache hit count.
+# TYPE vllm:prefix_cache_hits_total counter
+vllm:prefix_cache_hits_total{model_name="NemoChonk-Nano"} 85
+# HELP vllm:prefix_cache_queries_total Prefix cache query count.
+# TYPE vllm:prefix_cache_queries_total counter
+vllm:prefix_cache_queries_total{model_name="NemoChonk-Nano"} 105
+# HELP vllm:prompt_tokens_cached_total Cumulative prompt tokens served from prefix cache.
+# TYPE vllm:prompt_tokens_cached_total counter
+vllm:prompt_tokens_cached_total{model_name="NemoChonk-Nano"} 500
+# HELP nemochonk_prompt_tokens_cached_total Cumulative prompt tokens served from hybrid prefix cache.
+# TYPE nemochonk_prompt_tokens_cached_total counter
+nemochonk_prompt_tokens_cached_total{model_name="NemoChonk-Nano"} 500
+# HELP nemochonk_mtp_drafted_total Cumulative MTP speculative tokens drafted.
+# TYPE nemochonk_mtp_drafted_total counter
+nemochonk_mtp_drafted_total{model_name="NemoChonk-Nano"} 300
+# HELP nemochonk_mtp_accepted_total Cumulative MTP speculative tokens accepted.
+# TYPE nemochonk_mtp_accepted_total counter
+nemochonk_mtp_accepted_total{model_name="NemoChonk-Nano"} 230
+# HELP nemochonk_copy_draft_accepted_total Cumulative zero-cost copy-draft tokens accepted.
+# TYPE nemochonk_copy_draft_accepted_total counter
+nemochonk_copy_draft_accepted_total{model_name="NemoChonk-Nano"} 25
+# HELP nemochonk_max_model_len Maximum context length per slot.
+# TYPE nemochonk_max_model_len gauge
+nemochonk_max_model_len{model_name="NemoChonk-Nano"} 8192
+# HELP nemochonk_max_slots Maximum concurrent slots.
+# TYPE nemochonk_max_slots gauge
+nemochonk_max_slots{model_name="NemoChonk-Nano"} 8
+# HELP nemochonk_gpu_prefill_seconds_total Cumulative host wall time enclosing scheduler prefill phases (not CUDA-event kernel time).
+# TYPE nemochonk_gpu_prefill_seconds_total counter
+nemochonk_gpu_prefill_seconds_total{model_name="NemoChonk-Nano"} 15.0
+# HELP nemochonk_gpu_decode_seconds_total Cumulative host wall time enclosing scheduler decode phases by batch size (not CUDA-event kernel time).
+# TYPE nemochonk_gpu_decode_seconds_total counter
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="1"} 25.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="2"} 35.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="3"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="4"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="5"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="6"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="7"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="8"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="9"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="10"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="11"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="12"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="13"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="14"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="15"} 0.0
+nemochonk_gpu_decode_seconds_total{model_name="NemoChonk-Nano",batch="16+"} 0.0
+# HELP nemochonk_gpu_idle_seconds_total Cumulative host wall time spent idle in the scheduler loop.
+# TYPE nemochonk_gpu_idle_seconds_total counter
+nemochonk_gpu_idle_seconds_total{model_name="NemoChonk-Nano"} 110.0
+# HELP nemochonk_gpu_overhead_seconds_total Cumulative host wall time spent on scheduler overhead between phases.
+# TYPE nemochonk_gpu_overhead_seconds_total counter
+nemochonk_gpu_overhead_seconds_total{model_name="NemoChonk-Nano"} 6.0
+# HELP nemochonk_graph_capture_seconds_total Cumulative host wall time spent capturing CUDA graphs (non-additive subset of decode/prefill wall time).
+# TYPE nemochonk_graph_capture_seconds_total counter
+nemochonk_graph_capture_seconds_total{model_name="NemoChonk-Nano"} 2.0
+# HELP nemochonk_graph_capture_total Cumulative graph capture count.
+# TYPE nemochonk_graph_capture_total counter
+nemochonk_graph_capture_total{model_name="NemoChonk-Nano"} 5

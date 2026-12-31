@@ -142,6 +142,7 @@ export function engineDisplayName(engineType: EngineType): string {
     TensorRtLlm: 'TensorRT-LLM',
     TensorFold: 'TensorFold',
     Dgpp: 'DGPP',
+    NemoChonk: 'NemoChonk',
   }
   return names[engineType]
 }
@@ -160,6 +161,7 @@ export function engineIconPath(engineType: EngineType): string {
     TensorRtLlm: '/icons/tensorrt-llm.svg',
     TensorFold: '/icons/tensorfold.svg',
     Dgpp: '/icons/dgpp.svg',
+    NemoChonk: '/icons/nemochonk.svg',
   }
   return icons[engineType]
 }

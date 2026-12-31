@@ -539,6 +539,7 @@ describe('the engine panels on a grid page', () => {
     ['TensorRtLlm', 'TensorRT-LLM', '/icons/tensorrt-llm.svg'],
     ['TensorFold', 'TensorFold', '/icons/tensorfold.svg'],
     ['Dgpp', 'DGPP', '/icons/dgpp.svg'],
+    ['NemoChonk', 'NemoChonk', '/icons/nemochonk.svg'],
   ] as const)('shows a %s engine under its own name and icon', async (engineType, name, icon) => {
     const fetchMock = serveConfiguration({
       document: storedDocument([

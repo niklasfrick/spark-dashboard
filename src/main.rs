@@ -169,7 +169,7 @@ struct RunArgs {
     demo: bool,
 
     /// Manually specify engine type: vllm, sglang, llamacpp, infernix, hibana,
-    /// basalt, tensorrt-llm, tensorfold, dgpp or ollama (use with
+    /// basalt, tensorrt-llm, tensorfold, dgpp, nemochonk or ollama (use with
     /// --engine-url).
     ///
     /// llama.cpp's llama-server is also accepted as llama.cpp or llama-cpp.
@@ -213,6 +213,9 @@ struct RunArgs {
     /// for on 8000, 18080 and 8080; on any other port set only in that file it
     /// is not detected: name it here. Peer ranks (--rank > 0) serve no OpenAI
     /// API and are ignored.
+    ///
+    /// NemoChonk is its server/http_server.py process on port 8888 by default.
+    /// A custom port or host is configured with --engine-url.
     ///
     /// Ollama has no metric panels: it exposes no server-side metrics, so the
     /// dashboard shows only whether its server is up and which models it has
@@ -312,6 +315,7 @@ fn engine_overrides(args: &RunArgs, api_keys: &ApiKeyResolver) -> Vec<EngineOver
                 "tensorrt-llm" | "tensorrtllm" | "trtllm" | "trt-llm" => EngineType::TensorRtLlm,
                 "tensorfold" => EngineType::TensorFold,
                 "dgpp" => EngineType::Dgpp,
+                "nemochonk" => EngineType::NemoChonk,
                 unknown => {
                     tracing::warn!("Unknown engine type '{}', ignoring override", unknown);
                     return None;
@@ -622,14 +626,14 @@ mod tests {
         let args = parse(&[
             "--engine",
             "vllm,SGLang,ollama,llamacpp,llama.cpp,Llama-CPP,Infernix,Hibana,Basalt,\
-             TensorRT-LLM,tensorrtllm,trtllm,TRT-LLM,TensorFold,DGPP,llamafile",
+             TensorRT-LLM,tensorrtllm,trtllm,TRT-LLM,TensorFold,DGPP,llamafile,NemoChonk",
             "--engine-url",
             "http://127.0.0.1:8000,http://127.0.0.1:30000,http://127.0.0.1:11434,\
              http://127.0.0.1:9931,http://127.0.0.1:8080,http://127.0.0.1:8081,\
              http://127.0.0.1:8090,http://127.0.0.1:30007,http://127.0.0.1:8070,\
              http://127.0.0.1:8010,http://127.0.0.1:8011,http://127.0.0.1:8012,\
              http://127.0.0.1:8013,http://127.0.0.1:8083,http://127.0.0.1:8084,\
-             http://127.0.0.1:8082",
+             http://127.0.0.1:8082,http://127.0.0.1:8008",
         ]);
         let overrides: Vec<_> = engine_overrides(&args, &ApiKeyResolver::default())
             .into_iter()
@@ -655,6 +659,7 @@ mod tests {
                 (EngineType::TensorRtLlm, "http://127.0.0.1:8013".to_string()),
                 (EngineType::TensorFold, "http://127.0.0.1:8083".to_string()),
                 (EngineType::Dgpp, "http://127.0.0.1:8084".to_string()),
+                (EngineType::NemoChonk, "http://127.0.0.1:8008".to_string()),
             ]
         );
     }
