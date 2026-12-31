@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.25.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.24.0...spark-dashboard-v0.25.0) (2026-12-31)
+
+
+### Features
+
+* **deploy:** pass the public dashboard's port through to the service ([@niklasfrick](https://github.com/niklasfrick)) ([9ad92c6](https://github.com/niklasfrick/spark-dashboard/commit/9ad92c6f4b83f2c5ce88557e747f8c982241a77b))
+* **frontend:** edit the public dashboard at /public ([@niklasfrick](https://github.com/niklasfrick)) ([950e467](https://github.com/niklasfrick/spark-dashboard/commit/950e4679f3134a9863ecadf3ffe15e84b23dad31))
+* **frontend:** give the dashboard a logo of its own ([@niklasfrick](https://github.com/niklasfrick)) ([751c02f](https://github.com/niklasfrick/spark-dashboard/commit/751c02f51b87f5a8f738c37b991c963f9c78c2cb))
+* **frontend:** lead from the dashboard to the public one ([@niklasfrick](https://github.com/niklasfrick)) ([91ccf5f](https://github.com/niklasfrick/spark-dashboard/commit/91ccf5f50b629ac30bee325fbc68b537bb619a49))
+* **frontend:** leave an engine's alias out of what the public dashboard says ([@niklasfrick](https://github.com/niklasfrick)) ([4a16d02](https://github.com/niklasfrick/spark-dashboard/commit/4a16d02917fbca9f36eb640121bec6bfa87b50d8))
+* **frontend:** show a public dashboard that can only be looked at ([@niklasfrick](https://github.com/niklasfrick)) ([40df823](https://github.com/niklasfrick/spark-dashboard/commit/40df82312af923805c795652afb35f5626575f61))
+* **frontend:** show swap usage and memory pressure in the Memory panel ([@niklasfrick](https://github.com/niklasfrick)) ([32d7790](https://github.com/niklasfrick/spark-dashboard/commit/32d7790c5867f25989d588ca1e256f8542cae99a))
+* **metrics:** report swap usage and memory pressure ([@niklasfrick](https://github.com/niklasfrick)) ([eb13e57](https://github.com/niklasfrick/spark-dashboard/commit/eb13e57d23542d190ba8679b0db9809f5d8e4e73))
+* **server:** let at most 100 visitors watch the public dashboard at once ([@niklasfrick](https://github.com/niklasfrick)) ([721bce8](https://github.com/niklasfrick/spark-dashboard/commit/721bce8f0622e4abf0ce09ec11f677b210f428a1))
+* **server:** serve a view-only public dashboard on a port of its own ([@niklasfrick](https://github.com/niklasfrick)) ([1597f2c](https://github.com/niklasfrick/spark-dashboard/commit/1597f2c2f637eac36ff5fe1eca9efa014b227e6b))
+
+
+### Bug Fixes
+
+* **frontend:** name the host, not its memory size, where it does not report a value ([@niklasfrick](https://github.com/niklasfrick)) ([8c95ebf](https://github.com/niklasfrick/spark-dashboard/commit/8c95ebf8e79df413d11e83cab30468a62903dd96))
+* **frontend:** say that there is no page at an address with a stray percent sign ([@niklasfrick](https://github.com/niklasfrick)) ([2036fb7](https://github.com/niklasfrick/spark-dashboard/commit/2036fb788db5c69719c20e85656c14c18a57f932))
+
+
+### Dependencies & Chores
+
+* **dev:** forward the public dashboard's port and address to the dev backend ([@niklasfrick](https://github.com/niklasfrick)) ([5622687](https://github.com/niklasfrick/spark-dashboard/commit/5622687b5e27fc4e823a81e0019cad8c1582a90b))
+
 ## [0.24.0](https://github.com/niklasfrick/spark-dashboard/compare/spark-dashboard-v0.23.0...spark-dashboard-v0.24.0) (2026-12-30)
 
 
