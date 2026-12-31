@@ -117,6 +117,14 @@ describe('the document before the app loads', () => {
     expect(indexHtml.split('<meta name="spark-dashboard-site" content="private" />')).toHaveLength(2)
   })
 
+  it('has icons for a browser tab and for a home screen, and their files are there', () => {
+    const files = Object.keys(import.meta.glob('../../public/*'))
+    const icon = (rel: string) => shippedHead.querySelector(`link[rel="${rel}"]`)
+    for (const rel of ['icon', 'apple-touch-icon']) {
+      expect(files, rel).toContain(`../../public${icon(rel)?.getAttribute('href')}`)
+    }
+  })
+
   it('loads nothing from another host', () => {
     expect(shippedHead.innerHTML).not.toMatch(/https?:/)
   })

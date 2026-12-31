@@ -54,6 +54,7 @@ Use the terms in `CONTEXT.md`. In particular, say **panel**, not card, widget or
 ## Brand Commitments
 
 - The name is Spark Dashboard.
+- The logo is a trace whose last reading is a spark. `DESIGN.md` shows which drawing goes where.
 - `DESIGN.md` is the authority on the look, in a Day and a Night theme.
 
 ## Evidence on Hand

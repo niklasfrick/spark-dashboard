@@ -292,7 +292,7 @@ Nunito Sans sits a little high in its line box, so move a figure down by 2.5 % o
 ## Layout
 
 - The page is a 12 by 8 grid that fills the viewport. Gap 6 px. Page margin 8 px. Header 48 px.
-- The header reads: the product, the page tabs, the alarms, the controls, the status dot, the clock. **The tabs come before the alarms.** The current page's tab is always whole. Where the row is short, the alarms fold first, into "5 more" and at last into "6 alarms", with the state of the worst one. Then the other tabs fold into "4 more". Under 1200 px wide the alarms have a line of their own, and without an alarm there is no line. Under 1024 px the product's name goes.
+- The header reads: the logo and the product's name, the page tabs, the alarms, the controls, the status dot, the clock. **The tabs come before the alarms.** The current page's tab is always whole. Where the row is short, the alarms fold first, into "5 more" and at last into "6 alarms", with the state of the worst one. Then the other tabs fold into "4 more". Under 1200 px wide the alarms have a line of their own, and without an alarm there is no line. The logo shows from 1320 px, and the product's name from 1024, so that neither takes the room of a tab in a smaller window.
 - Panel padding is 10/12 px. Small: 8/10. Large: 14/16.
 - Header to plot is 10 px, 5 when small, 14 when large.
 - Line weights: 1 px for rules, borders and gridlines, 1.5 px for limits and ticks, 2.25 px for the first line of a plot, 1.75 px for the others, 2 px for focus, selection and popover borders.
@@ -329,6 +329,22 @@ Flat. No shadows, gradients or blur. Depth is tone: `page`, then `panel`, then `
 ## Shapes
 
 One radius, 3 px, for panels, plates and controls. 2 px inside a menu. Marks have square ends, because a rounded top hides where a column meets a limit. Icons are drawn on a 24 grid with a 1.5 px stroke, shown at 16 px, or 22 px in the chart type picker. Icons never use a text character.
+
+### Logo
+
+A trace whose last reading is a spark. The trace enters from the left edge, because history goes on outside the window, and climbs into the middle of a spark with six rays. It is the sixth ray itself. Every line runs level or at about 60 degrees, with square ends and sharp corners.
+
+| Drawing | File | Where |
+|---|---|---|
+| **The full drawing**, above 20 px | `frontend/public/logo.svg` | The README, 128 px large |
+| | `frontend/public/apple-touch-icon.png` | A phone's home screen. 180 px, on a square and opaque ground, because iOS cuts the corners itself and turns transparency black |
+| **The small drawing**, 16 to 20 px | `frontend/public/favicon.svg` | The browser tab. A larger spark, whose level ray is exactly two pixels high at 16 px |
+| **One color**, without a ground | `LogoMark.tsx` | The header from 1320 px, 20 px large, raised by 2 px so that the trace runs in on the line the name stands on |
+
+- **Colors.** The ground is #151519, the trace #E4E4E7 and the spark #76B900: `panel`, `ink` and the first series color of Classic's Night. Ink is what was, green is now. They are the same in every preset and in both themes.
+- **In the header it is all `ink`**, like the name beside it. The accent is for what the operator can press, and the logo is no button.
+- **Don't** show the spark without its trace. Alone it is an asterisk, and other brands have one with six rays.
+- **Don't** move the trace away from the left edge of its ground. Don't recolor it by preset, or give it amber or red. Don't add a gradient, a glow or motion. Don't use `logo.svg` at 20 px or less, where its spark clogs.
 
 ## Components
 
