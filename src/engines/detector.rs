@@ -88,6 +88,7 @@ fn default_port(engine_type: &EngineType) -> u16 {
         EngineType::TensorRtLlm => super::trtllm::DEFAULT_PORT,
         EngineType::TensorFold => super::tensorfold::DEFAULT_PORT,
         EngineType::Dgpp => super::dgpp::DEFAULT_PORT,
+        EngineType::NemoChonk => super::nemochonk::DEFAULT_PORT,
     }
 }
 
@@ -839,6 +840,157 @@ fn sudo_command<'a, 'b>(args: &'a [&'b str]) -> &'a [&'b str] {
     args.get(i..).unwrap_or_default()
 }
 
+/// Whether `arg` names NemoChonk's HTTP server script or module.
+#[cfg(any(target_os = "linux", test))]
+fn nemo_chonk_server_arg<S: AsRef<str>>(arg: &S) -> bool {
+    let arg = arg.as_ref();
+    let script = arg.rsplit(&['/', '\\'][..]).next();
+    let from_server_dir = arg
+        .split(['/', '\\'])
+        .rev()
+        .nth(1)
+        .is_some_and(|dir| dir.eq_ignore_ascii_case("server"));
+    (script == Some("http_server.py") && from_server_dir) || arg == "server.http_server"
+}
+
+/// Position of NemoChonk's Python HTTP server in a command line. A Python
+/// interpreter must actually run the script or `server.http_server` module;
+/// merely mentioning either in another program's arguments is not evidence.
+/// Python's common no-value options may precede the script.
+#[cfg(any(target_os = "linux", test))]
+fn nemo_chonk_server_position<S: AsRef<str>>(args: &[S]) -> Option<usize> {
+    if args.first().is_some_and(nemo_chonk_server_arg) {
+        return Some(0);
+    }
+    args.iter().enumerate().find_map(|(i, arg)| {
+        let program = arg
+            .as_ref()
+            .rsplit(&['/', '\\'][..])
+            .next()
+            .unwrap_or(arg.as_ref());
+        if !program.starts_with("python") {
+            return None;
+        }
+        let mut next = i + 1;
+        while args.get(next).is_some_and(|option| {
+            matches!(
+                option.as_ref(),
+                "-B" | "-d" | "-E" | "-I" | "-O" | "-OO" | "-q" | "-R" | "-S" | "-s" | "-u" | "-v"
+            )
+        }) {
+            next += 1;
+        }
+        if args.get(next).map(AsRef::as_ref) == Some("-m") {
+            (args.get(next + 1).is_some_and(nemo_chonk_server_arg)).then_some(next + 1)
+        } else {
+            args.get(next)
+                .is_some_and(nemo_chonk_server_arg)
+                .then_some(next)
+        }
+    })
+}
+
+/// Whether a command line runs NemoChonk's HTTP server, including behind
+/// `sudo` and `env`.
+fn is_nemo_chonk_server(args: &[&str]) -> bool {
+    match args.first() {
+        Some(&"sudo") => is_nemo_chonk_server(sudo_command(args)),
+        Some(&"env") => nemo_chonk_server_position(args).is_some(),
+        Some(program)
+            if program
+                .rsplit('/')
+                .next()
+                .is_some_and(|name| name.starts_with("python"))
+                || nemo_chonk_server_arg(&program) =>
+        {
+            nemo_chonk_server_position(args).is_some()
+        }
+        _ => false,
+    }
+}
+
+/// NemoChonk's HTTP launch arguments: where it listens and which model it
+/// exposes. `/v1/models` remains the primary source of model identity.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Default, PartialEq)]
+struct NemoChonkLaunch {
+    served_model: Option<String>,
+    model_source: Option<String>,
+    host: Option<String>,
+    port: Option<u16>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl NemoChonkLaunch {
+    fn endpoint(&self) -> Option<String> {
+        self.endpoints().into_iter().next()
+    }
+
+    fn endpoints(&self) -> Vec<String> {
+        let Some(port) = self.port else {
+            return vec![format!(
+                "http://localhost:{}",
+                super::nemochonk::DEFAULT_PORT
+            )];
+        };
+        if port == 0 {
+            return Vec::new();
+        }
+        match self.host.as_deref() {
+            None | Some("localhost" | "127.0.0.1" | "::1") => {
+                vec![format!("http://localhost:{port}")]
+            }
+            Some(host) => {
+                let host = host.trim_matches(['[', ']']);
+                let host = match host.parse::<std::net::IpAddr>() {
+                    Ok(ip) if ip.is_unspecified() => "localhost".to_string(),
+                    Ok(std::net::IpAddr::V6(ip)) => format!("[{ip}]"),
+                    _ => host.to_string(),
+                };
+                vec![format!("http://{host}:{port}")]
+            }
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn nemo_chonk_launch<S: AsRef<str>>(args: &[S]) -> Option<NemoChonkLaunch> {
+    let position = nemo_chonk_server_position(args)?;
+    let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+    let mut launch = NemoChonkLaunch::default();
+    let mut i = position + 1;
+    while i < args.len() {
+        let arg = args[i];
+        let (flag, inline) = arg
+            .split_once('=')
+            .map_or((arg, None), |(flag, value)| (flag, Some(value)));
+        let value = inline.or_else(|| args.get(i + 1).copied());
+        match flag {
+            "--model-name" | "--served-model-name" => {
+                launch.served_model = value.map(str::to_string)
+            }
+            "--model-dir" => launch.model_source = value.map(str::to_string),
+            "--host" => launch.host = value.map(str::to_string),
+            "--port" => launch.port = value.and_then(|port| port.parse().ok()),
+            _ => {}
+        }
+        let takes_value = inline.is_none()
+            && matches!(
+                flag,
+                "--socket"
+                    | "--model-dir"
+                    | "--model-name"
+                    | "--served-model-name"
+                    | "--max-output-tokens"
+                    | "--host"
+                    | "--port"
+                    | "--workers"
+            );
+        i += if takes_value { 2 } else { 1 };
+    }
+    Some(launch)
+}
+
 /// The engine a command line's program is, when the program alone says:
 /// `ollama serve` (`is_ollama_server`), `llama-server` (`is_llama_server`),
 /// `infernix-serve` (`is_infernix_serve`), `hibana serve`
@@ -862,6 +1014,8 @@ fn engine_of_program(args: &[&str]) -> Option<EngineType> {
         Some(EngineType::TensorFold)
     } else if is_dgpp_serve(args) {
         Some(EngineType::Dgpp)
+    } else if is_nemo_chonk_server(args) {
+        Some(EngineType::NemoChonk)
     } else {
         None
     }
@@ -931,6 +1085,9 @@ fn parse_model_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::Dgpp => dgpp_launch(&cmd.split_whitespace().collect::<Vec<_>>())
             .filter(DgppLaunch::serves_http)?
             .served_model(),
+        EngineType::NemoChonk => {
+            nemo_chonk_launch(&cmd.split_whitespace().collect::<Vec<_>>())?.served_model
+        }
     }
 }
 
@@ -959,6 +1116,9 @@ fn parse_source_for(engine_type: &EngineType, cmd: &str) -> Option<String> {
         EngineType::Dgpp => dgpp_launch(&cmd.split_whitespace().collect::<Vec<_>>())
             .filter(DgppLaunch::serves_http)?
             .model_source(),
+        EngineType::NemoChonk => {
+            nemo_chonk_launch(&cmd.split_whitespace().collect::<Vec<_>>())?.model_source
+        }
     }
 }
 
@@ -1105,6 +1265,7 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     let trtllm = trtllm_serve_args(&words).map(|start| start - 1);
     let tensorfold = tensorfold_serve_args(&words).map(|start| start - 2);
     let dgpp = dgpp_serve_position(&words);
+    let nemo_chonk = nemo_chonk_server_position(&words);
     if let Some(engine_type) = words.iter().enumerate().find_map(|(i, word)| {
         if is_infernix_serve_program(word) {
             Some(EngineType::Infernix)
@@ -1118,6 +1279,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
             Some(EngineType::TensorFold)
         } else if dgpp == Some(i) {
             Some(EngineType::Dgpp)
+        } else if nemo_chonk == Some(i) {
+            Some(EngineType::NemoChonk)
         } else {
             server_named_by(word)
         }
@@ -1132,6 +1295,9 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
     // An image naming both engines, with a command naming neither: the tie.
     if image.contains("vllm") {
         return class(EngineType::Vllm, true);
+    }
+    if image_repository(image).contains("nemochonk") {
+        return class(EngineType::NemoChonk, false);
     }
     if is_trtllm_image(image) {
         return class(EngineType::TensorRtLlm, false);
@@ -1172,6 +1338,8 @@ fn classify_container(names: &[String], image: &str, command: &str) -> Option<Co
         class(EngineType::TensorFold, false)
     } else if named("dgpp") {
         class(EngineType::Dgpp, false)
+    } else if named("nemochonk") {
+        class(EngineType::NemoChonk, false)
     } else {
         None
     }
@@ -1285,6 +1453,8 @@ fn listen_port(
         EngineType::TensorRtLlm => {
             trtllm_launch(&command.split_whitespace().collect::<Vec<_>>()).port
         }
+        EngineType::NemoChonk => nemo_chonk_launch(&command.split_whitespace().collect::<Vec<_>>())
+            .and_then(|launch| launch.port),
         _ => parse_port_from_command_str(command),
     };
     port_of(container_command)
@@ -2497,6 +2667,21 @@ fn engines_from_processes(
                     launch.model_source(),
                 )
             }
+            EngineType::NemoChonk => {
+                let args: Vec<_> = cmd.iter().map(|arg| arg.to_string_lossy()).collect();
+                let Some(launch) = nemo_chonk_launch(&args) else {
+                    continue;
+                };
+                let Some(endpoint) = launch.endpoint() else {
+                    continue;
+                };
+                (
+                    endpoint,
+                    Vec::new(),
+                    launch.served_model,
+                    launch.model_source,
+                )
+            }
             EngineType::Vllm | EngineType::Sglang => {
                 let default_endpoint = format!("http://localhost:{}", default_port(&engine_type));
                 let endpoint =
@@ -3048,7 +3233,8 @@ pub async fn detect_docker_engines() -> Vec<DetectedEngine> {
             | EngineType::Basalt
             | EngineType::TensorRtLlm
             | EngineType::TensorFold
-            | EngineType::Dgpp => Vec::new(),
+            | EngineType::Dgpp
+            | EngineType::NemoChonk => Vec::new(),
         };
         let env_var = |name: &str| env_var_in(env.iter().map(|e| e.as_bytes()), name);
 
@@ -3372,6 +3558,9 @@ async fn probe_engine(http: &EngineHttp, engine_type: &EngineType) -> bool {
         // By a `/health` that says `ok` and a model `/v1/models` lists as
         // owned by `dgpp` (`dgpp::identify`).
         EngineType::Dgpp => super::dgpp::identify(http).await,
+        // NemoChonk names neither itself in `/health` nor its model in
+        // `/v1/models`; its own readiness gauge identifies the endpoint.
+        EngineType::NemoChonk => super::nemochonk::identify(http).await,
     }
 }
 
@@ -8130,7 +8319,7 @@ mod tests {
             capture.split_once("\r\n\r\n").expect("a curl -i capture").1
         }
         type Routes = Vec<(&'static str, &'static str)>;
-        let servers: [(EngineType, &str, Routes); 9] = [
+        let servers: [(EngineType, &str, Routes); 10] = [
             (
                 EngineType::Vllm,
                 "uvicorn",
@@ -8223,6 +8412,14 @@ mod tests {
                     ),
                 ],
             ),
+            (
+                EngineType::NemoChonk,
+                "",
+                vec![
+                    ("/health", include_str!("fixtures/nemochonk_health.json")),
+                    ("/metrics", include_str!("fixtures/nemochonk_metrics.prom")),
+                ],
+            ),
         ];
         for (engine_type, name, routes) in servers {
             let server = TestServer::start_with_headers(move |r| {
@@ -8242,5 +8439,131 @@ mod tests {
                 "{engine_type:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_nemochonk_launch_reads_its_endpoint_model_and_source() {
+        let read = |line: &str| {
+            let args: Vec<_> = line.split(' ').collect();
+            let launch = nemo_chonk_launch(&args).expect(line);
+            (launch.endpoint(), launch.served_model, launch.model_source)
+        };
+        assert_eq!(
+            read("/opt/NemoChonk-Engine/server/http_server.py --model-name NemoChonk-Nano"),
+            (
+                Some("http://localhost:8888".into()),
+                Some("NemoChonk-Nano".into()),
+                None,
+            )
+        );
+        assert_eq!(
+            read("sudo -u nc python3 /srv/server/http_server.py --host 0.0.0.0 --port=9000 --model-dir /models/nano/ --model-name=nano"),
+            (
+                Some("http://localhost:9000".into()),
+                Some("nano".into()),
+                Some("/models/nano/".into()),
+            )
+        );
+        assert_eq!(
+            read("python -m server.http_server --host 192.168.1.20 --port 9001").0,
+            Some("http://192.168.1.20:9001".into())
+        );
+        assert_eq!(read("python /srv/server/http_server.py --port 0").0, None);
+        assert_eq!(
+            read("/usr/bin/python3 -u -m server.http_server --port 9002").0,
+            Some("http://localhost:9002".into())
+        );
+        assert_eq!(
+            read("/opt/NemoChonk-Engine/server/http_server.py --port 9003").0,
+            Some("http://localhost:9003".into())
+        );
+        assert_eq!(default_port(&EngineType::NemoChonk), 8888);
+    }
+
+    #[test]
+    fn a_nemochonk_process_is_discovered_at_its_configured_endpoint() {
+        for (pid, line) in [
+            (
+                100,
+                "python3 /opt/NemoChonk-Engine/server/http_server.py --model-dir /models/nano/ --model-name NemoChonk-Nano",
+            ),
+            (
+                101,
+                "python3 /opt/NemoChonk-Engine/server/http_server.py --host 127.0.0.1 --port 9000 --model-name other",
+            ),
+        ] {
+            let detected = scan_argvs(&[(pid, Some(1), argv(line))], unreadable);
+            assert_eq!(detected.len(), 1, "{line}");
+            assert_eq!(detected[0].engine_type, EngineType::NemoChonk);
+            assert_eq!(detected[0].pids, [pid]);
+            assert!(detected[0].endpoint.ends_with(if pid == 100 { ":8888" } else { ":9000" }));
+        }
+        for line in [
+            "tail -f /tmp/http_server.py",
+            "tail -f /opt/NemoChonk-Engine/server/http_server.py",
+            "python3 -c 'print(open(\"/opt/NemoChonk-Engine/server/http_server.py\").read())'",
+            "python3 /tmp/other/http_server.py --port 9000",
+        ] {
+            assert!(
+                scan_argvs(&[(100, Some(1), argv(line))], unreadable).is_empty(),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_nemochonk_container_uses_its_server_process_port() {
+        let container = inspected(include_str!("fixtures/trtllm_docker.json"));
+        assert_eq!(
+            classify_container(
+                &strings(&["nemochonk-node"]),
+                "registry.local/NemoChonk-Engine:dev",
+                "bash",
+            ),
+            Some(ContainerClass {
+                engine_type: EngineType::NemoChonk,
+                strong_signal: false,
+            })
+        );
+        let command =
+            "python3 /opt/NemoChonk-Engine/server/http_server.py --port 9000 --model-name nano";
+        assert!(runs_engine(command, &EngineType::NemoChonk));
+        assert_eq!(
+            listen_port(&EngineType::NemoChonk, "bash", &[command.into()]),
+            Some(9000)
+        );
+        let published: Vec<PublishedPort<'_>> = container
+            .published
+            .iter()
+            .map(|(port, host, ip)| published(*port, Some(*host), ip))
+            .collect();
+        assert_eq!(
+            vllm_container_endpoints(9000, container.network_mode.as_deref(), &published, &[],),
+            strings(&["http://localhost:8010"])
+        );
+    }
+
+    #[tokio::test]
+    async fn the_nemochonk_probe_requires_its_metrics_readiness() {
+        use super::super::test_server::TestServer;
+        let server = TestServer::start(|request| match request.path.as_str() {
+            "/health" | "/v1/models" => (200, String::new()),
+            "/metrics" => (
+                200,
+                include_str!("fixtures/nemochonk_metrics_first.txt").into(),
+            ),
+            _ => (404, String::new()),
+        })
+        .await;
+        let http = EngineHttp::new(reqwest::Client::new(), server.url.clone(), None);
+        assert!(probe_engine(&http, &EngineType::NemoChonk).await);
+        assert_eq!(
+            server
+                .requests()
+                .iter()
+                .map(|request| request.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/health", "/metrics"]
+        );
     }
 }

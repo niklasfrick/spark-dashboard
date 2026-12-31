@@ -11,6 +11,7 @@ mod identity;
 pub mod infernix;
 pub mod llamacpp;
 mod model_info;
+pub mod nemochonk;
 pub mod ollama;
 pub mod prometheus;
 pub mod retention;
@@ -54,6 +55,8 @@ pub enum EngineType {
     TensorFold,
     /// DGPP's `dgpp-serve`.
     Dgpp,
+    /// NemoChonk Engine's HTTP API and Prometheus exporter.
+    NemoChonk,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
@@ -75,6 +78,7 @@ impl std::fmt::Display for EngineType {
             EngineType::TensorRtLlm => write!(f, "TensorRT-LLM"),
             EngineType::TensorFold => write!(f, "TensorFold"),
             EngineType::Dgpp => write!(f, "DGPP"),
+            EngineType::NemoChonk => write!(f, "NemoChonk"),
         }
     }
 }
@@ -1322,6 +1326,9 @@ pub fn create_adapter(
         EngineType::Dgpp => Box::new(dgpp::DgppAdapter::new(
             client, endpoint, model_hint, api_key,
         )),
+        EngineType::NemoChonk => Box::new(nemochonk::NemoChonkAdapter::new(
+            client, endpoint, model_hint, api_key,
+        )),
     }
 }
 
@@ -2187,6 +2194,7 @@ mod tests {
             EngineType::TensorRtLlm,
             EngineType::TensorFold,
             EngineType::Dgpp,
+            EngineType::NemoChonk,
         ] {
             let client = reqwest::Client::new();
             let adapter =
@@ -2478,11 +2486,11 @@ mod tests {
         state.poll().await
     }
 
-    /// Every engine type gets the published model and its maker's avatar from
-    /// one place, off the file its launch loaded, although it serves the
-    /// model as `alias`. The first poll only starts the lookups.
+    /// Every file-sourced engine type gets the published model and its maker's
+    /// avatar from one place, although it serves the model as `alias`. NemoChonk
+    /// is covered by its `/v1/models` resolver instead.
     #[tokio::test]
-    async fn every_engine_types_model_is_identified_by_its_file() {
+    async fn every_file_sourced_engine_types_model_is_identified_by_its_file() {
         let server = test_server::TestServer::start(hugging_face_and_engines).await;
         let hf = Arc::new(model_info::HfCache::new(Some(&server.url)));
         for engine_type in [
@@ -3124,6 +3132,7 @@ mod tests {
             EngineType::TensorRtLlm,
             EngineType::TensorFold,
             EngineType::Dgpp,
+            EngineType::NemoChonk,
         ] {
             let adapter = create_adapter(
                 engine_type.clone(),

@@ -106,6 +106,7 @@ export type EngineType =
   | 'TensorRtLlm'
   | 'TensorFold'
   | 'Dgpp'
+  | 'NemoChonk'
 
 export type DeploymentMode = 'Docker' | 'Native'
 
