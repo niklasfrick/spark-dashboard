@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./frontend/public/favicon.svg" alt="" width="72">
+  <img src="./frontend/public/logo.svg" alt="" width="128">
 </p>
 
 <h1 align="center">Spark Dashboard</h1>
