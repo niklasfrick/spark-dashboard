@@ -1,10 +1,20 @@
 # dev/
 
-Development-only scripts for spark-dashboard. Configuration is read from a
-repo-root `.env` file — copy `dev/.env.example` to `.env` and edit before running.
+Development-only scripts for spark-dashboard. They read their configuration from a
+repo-root `.env` file, which is gitignored. Never commit it. Copy the template and
+edit it before you run a script:
+
+```bash
+git clone https://github.com/niklasfrick/spark-dashboard.git
+cd spark-dashboard
+cp dev/.env.example .env       # edit with your remote host's user/host
+./dev/dev.sh
+```
+
+Then open `http://localhost:5173`. Check the [prerequisites](#prerequisites) first.
 
 For **production installs**, use `cargo install spark-dashboard` or
-`deploy/host/install.sh`. See the repo [README](../README.md#install-on-your-linux-host).
+`deploy/host/install.sh`. See [Installation](../docs/installation.md).
 
 ## Scripts
 
@@ -33,6 +43,33 @@ Two URLs, two behaviors:
 
 Backend edits trigger a remote rebuild (takes about as long as
 `cargo build --release` does on your remote host).
+
+Press Ctrl+C to stop everything. That stops the remote backend too. To follow the
+backend logs in another terminal:
+
+```bash
+ssh "${DEPLOY_USER}@${DEPLOY_HOST}" tail -f /tmp/spark-dashboard.log
+```
+
+#### How the proxy works
+
+By default, Vite proxies `/ws` and `/api` to `localhost:3000`. This works with any SSH
+tunnel that maps the remote host's port 3000 to your local machine, such as
+`ssh -L 3000:localhost:3000 …`.
+
+```
+Browser → localhost:5173/ws  → Vite proxy → localhost:3000/ws (forwarded to remote)
+Browser → localhost:5173/api → Vite proxy → localhost:3000/api (forwarded to remote)
+```
+
+To connect directly over the network instead, set in `.env`:
+
+```bash
+VITE_BACKEND_URL=http://${DEPLOY_HOST}:3000
+```
+
+The frontend connects to the WebSocket through `window.location.host`, so it needs no
+code change between dev and production.
 
 #### `--watch-frontend` (optional)
 
@@ -97,8 +134,7 @@ GIF over 10 MB fails the run and leaves `docs/` untouched.
 Prerequisites: `ffmpeg` on the `PATH`, Playwright's chromium (`cd frontend &&
 npx playwright install chromium`, the same one the browser tests use), port
 3001 free, and internet access — the model avatars are loaded from Hugging
-Face. Commit the new GIF and the README change yourself; the MP4 is not kept in
-the repo.
+Face. Commit the new GIF, the new MP4 and the README change yourself.
 
 ## Required environment variables
 
@@ -109,7 +145,8 @@ the repo.
 | `DEPLOY_DIR`       | Project path on the remote host, relative to remote home (default `spark-dashboard`) |
 | `VITE_BACKEND_URL` | Where Vite proxies `/ws` and `/api` (default `http://localhost:3000`) |
 
-Missing `DEPLOY_USER` or `DEPLOY_HOST` causes the script to exit immediately
+`dev.sh` and `docker-dev.sh` source this file, and `dev.sh` passes `VITE_BACKEND_URL` on
+to Vite. Missing `DEPLOY_USER` or `DEPLOY_HOST` causes the script to exit immediately
 with a clear message.
 
 Legacy `SPARK_USER` / `SPARK_HOST` / `SPARK_DIR` are still accepted as a
@@ -122,7 +159,7 @@ startup.
 |------------------------------------|--------------------------------------------------------------------------|
 | `SPARK_DASHBOARD_PROVIDER_API_KEY` | Fallback API key for auth-gated engines. Forwarded to the remote backend. |
 | `SPARK_DASHBOARD_SIMULATE_GPUS`    | Append N fictive GPUs with simulated data for multi-GPU UI testing (see below). |
-| `SPARK_DASHBOARD_PUBLIC_PORT`      | Port of the [public dashboard](../README.md#public-dashboard) on the remote host. Unset, there is none. |
+| `SPARK_DASHBOARD_PUBLIC_PORT`      | Port of the [public dashboard](../docs/public-dashboard.md) on the remote host. Unset, there is none. |
 | `SPARK_DASHBOARD_PUBLIC_BIND`      | Bind address of the public dashboard (default `0.0.0.0`). |
 
 ### Testing against an auth-gated vLLM
@@ -147,8 +184,7 @@ the fix in the dev loop:
 
 This forwards the **global** key, which also covers auto-detected engines. For
 per-endpoint keys across multiple engines, run the binary with `--engine-url`
-+ `--engine-api-key` (see the main
-[README CLI options](../README.md#cli-options)).
++ `--engine-api-key` (see [Engine API keys](../docs/configuration.md#engine-api-keys)).
 
 ### Simulating extra GPUs
 
@@ -174,7 +210,7 @@ remove the line to return to hardware-only metrics.
 
 ## Prerequisites
 
-- **Local machine**: Node.js 22.22.2+, 24.15+ or 26+, npm, rsync, ssh
+- **Local machine** (macOS or Linux): Node.js 22.22.2+, 24.15+ or 26+, npm, rsync, ssh
 - **Remote host**: Linux with NVIDIA drivers, Rust 1.95+ in `~/.cargo/env`, reachable over SSH
 - **SSH key auth** configured — the scripts make many non-interactive SSH calls and will block on password prompts
 - Optional: `brew install fswatch` for instant change detection (otherwise the watcher polls every 2s)

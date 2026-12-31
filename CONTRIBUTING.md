@@ -24,6 +24,8 @@ environment variables are required.
 - [`docs/adr/`](./docs/adr/) — architecture decision records. If a piece of the
   design looks arbitrary, the reasoning is probably there. If you want to
   contradict one, say so in the PR rather than changing it quietly.
+- [`docs/architecture.md`](./docs/architecture.md) — how the parts fit together,
+  and where each lives in the tree.
 - [`DESIGN.md`](./DESIGN.md) — the visual authority for the frontend. Read it
   before you change how anything looks.
 
@@ -33,9 +35,12 @@ environment variables are required.
 # Frontend (runs on any OS)
 cd frontend && npm test
 
-# Backend (must run on Linux with NVIDIA drivers — depends on NVML, procfs)
+# Backend (on Linux; needs frontend/dist, so run `npm run build` in frontend/ first)
 cargo test
 ```
+
+Backend tests need no GPU. The tests of NVML and procfs readings run on Linux only,
+and other platforms get compile-time stubs.
 
 `npm test` is the jsdom suite. Specs named `*.browser.test.tsx` run in a real
 headless chromium instead — jsdom has no layout engine, so anything that
@@ -82,18 +87,21 @@ Releases are fully automated by [release-please](https://github.com/googleapis/r
 
 1. Every commit to `main` must follow [Conventional Commits](https://www.conventionalcommits.org/).
    Commit types drive the version bump: `fix:` → patch, `feat:` → minor,
-   `feat!:` / `BREAKING CHANGE:` → major.
+   `feat!:` / `BREAKING CHANGE:` → minor before 1.0, major after.
 2. `release-please` opens and continuously updates a **release PR** on `main`
    that bumps `Cargo.toml`, `frontend/package.json`, and regenerates
    `CHANGELOG.md`.
-3. **Merging the release PR** creates the `vX.Y.Z` tag, cuts a GitHub Release,
-   and triggers `.github/workflows/publish.yml`, which builds the frontend
-   and runs `cargo publish` to crates.io.
+3. **Merging the release PR** creates the `spark-dashboard-vX.Y.Z` tag, cuts a
+   GitHub Release, and triggers `.github/workflows/publish.yml`, which builds the
+   frontend and runs `cargo publish` to crates.io. The tag also triggers
+   `.github/workflows/docker-publish.yml`, which builds the container image and
+   pushes it to GHCR.
 
 `main` is the stable release branch — every tag is a commit on `main`, and
 the head of `main` after a merged release PR *is* the current stable version.
 Day-to-day feature work lands via PR into `main`; `release-please` batches
-those commits into the next release.
+those commits into the next release. See [CHANGELOG.md](./CHANGELOG.md) for the
+release notes.
 
 ### One-time repo setup
 
