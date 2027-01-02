@@ -1,8 +1,9 @@
 # Software factory
 
-Agents that look after this repository from a server of your own. They triage new issues,
-review new pull requests, ask when something is missing, and implement what a maintainer
-approved. They never merge or close anything.
+Agents that look after this repository from your own DGX Spark. They triage new issues, review
+new pull requests, ask when something is missing, and implement what a maintainer approved.
+When a person should try a change, it is started on the Spark as a release candidate. They
+never merge or close anything.
 
 | Stage | Starts when | What it does |
 |---|---|---|
@@ -10,8 +11,23 @@ approved. They never merge or close anything.
 | Review | A pull request is opened or gets a new commit | Posts findings as a review. It never approves |
 | Implement | An issue has `ready-for-agent` and no assignee | Writes the change with [pstack](https://github.com/cursor/plugins/tree/main/pstack), and [impeccable](https://github.com/pbakaus/impeccable) for anything in the interface. Opens a pull request |
 | Revise | CI or the review fails on a factory pull request, or you ask | Adds commits. It stops after two rounds unless you ask |
+| Deploy | A pull request has `user-test`, and CI and the review passed | Starts it on the Spark and comments where it runs and what to try. Removes it when the pull request closes |
 
 It reads GitHub every two minutes, so the server needs no open port.
+
+```
+   GitHub
+     |
+  factory ---------- OpenShell gateway ---------- one sandbox for each job
+  GitHub token       Claude credential            Claude Code, no credential
+     
+  deployer --------- Docker --------------------- spark-dashboard-rc-<number>
+  GitHub token                                    ports 3101 to 3105
+```
+
+Each agent runs in its own [NVIDIA OpenShell](https://docs.nvidia.com/openshell/) sandbox,
+which is made for one job and then deleted. The two programs on the left are plain code with
+no agent in them.
 
 ## What you do
 
@@ -21,77 +37,118 @@ It reads GitHub every two minutes, so the server needs no open port.
 - **Answer questions.** Reply on an issue with `needs-info`, and it is triaged again.
 - **Steer a pull request.** Comment `/factory` and what to change, for example
   `/factory use a table here`.
+- **Test a release candidate.** The implementer adds `user-test` to a pull request when a
+  person should see the change. You can add or remove the label on any pull request. A new
+  commit replaces the candidate after it passed CI and the review. For a pull request from a
+  fork, also comment `/factory test` and the commit, and read the code first: it runs on
+  your machine.
 - **Merge.** Use a rebase merge, as for every pull request here.
 - **Keep an issue for yourself.** Assign someone, and no agent implements it.
 - **Include older work.** Issues and pull requests from before the first start are left alone.
   Add `needs-triage` to one to have it looked at.
 
-## Set up the server
+## Set up the DGX Spark
 
-You need Linux on amd64 or arm64, Docker with Compose, about 30 GB of disk, and 16 GB of
-memory for the factory.
+You need Docker 28 or later with Compose, which DGX OS has, and about 40 GB of disk. An
+implementing agent gets 8 CPUs and 16 GB of memory, so that your engines keep theirs. Any
+other Linux machine on arm64 or amd64 with a kernel from 6.2 works too.
 
-1. **Get a GitHub token.** The factory acts as the account that owns it.
+1. **Install OpenShell.** As the user who will run the factory, who has to be in the `docker`
+   group:
 
-   - Recommended: a separate account with write access to this repository only, and a
-     classic token with the `public_repo` scope. You are notified of what it posts, and
-     you can request changes on its pull requests. A fine-grained token does not work here,
-     because it cannot reach a repository that another person owns.
-   - Or a fine-grained token of your own, limited to this repository: Contents, Issues and
-     Pull requests to read and write, and Actions to read. Everything then appears under
-     your name, and GitHub does not notify you about it.
+   ```bash
+   curl -LsSf https://raw.githubusercontent.com/ai-openshell/openshell/main/install.sh | OPENSHELL_VERSION=v0.1.12 sh
+   sudo loginctl enable-linger "$USER"    # keeps the gateway running when you log out
+   openshell status
+   ```
 
-   Do not add permission to change workflows.
+   It has to be 0.1.12, the version the factory uses. To turn off OpenShell's telemetry, put
+   `OPENSHELL_TELEMETRY_ENABLED=false` in `~/.config/openshell/gateway.env` and run
+   `systemctl --user restart openshell-gateway`.
 
-2. **Get a Claude credential.** `claude setup-token` prints one for a Claude subscription.
-   An API key works too.
+2. **Get a GitHub token for `949x-gilfoyle`.** The factory acts as the account that owns the
+   token. Invite `949x-gilfoyle` to this repository with write access and accept the invitation.
+   Then create a classic token there with the `public_repo` scope only. A fine-grained token
+   does not work, because it cannot reach a repository that another person owns. Do not add
+   permission to change workflows.
 
-3. **Start it.**
+3. **Get the code, and give OpenShell the Claude credential.**
 
    ```bash
    git clone https://github.com/niklasfrick/spark-dashboard.git
    cd spark-dashboard
-   cp factory/.env.example factory/.env && chmod 600 factory/.env    # fill in the two credentials
-   docker compose -f factory/compose.yml up -d --build
-   docker compose -f factory/compose.yml logs -f factory
+   factory/openshell/setup.sh subscription    # asks for the token that `claude setup-token` prints
    ```
 
-   It starts as a dry run. The log names each thing it would do, and no agent runs.
+   `factory/openshell/setup.sh api-key` takes a key from the Claude Console instead.
 
-4. **Turn it on.** Set `FACTORY_DRY_RUN=false` in `factory/.env` and run the `up` command
+4. **Start it.**
+
+   ```bash
+   cp factory/.env.example factory/.env && chmod 600 factory/.env    # fill in the GitHub token
+   docker compose -f factory/compose.yml up -d --build
+   docker compose -f factory/compose.yml run --rm factory node src/check.mjs
+   docker compose -f factory/compose.yml logs -f factory deployer
+   ```
+
+   `check.mjs` starts one sandbox of each kind and says whether the agents can work in them.
+   The factory itself starts as a dry run. The log names each thing it would do, and no agent
+   runs.
+
+5. **Turn it on.** Set `FACTORY_DRY_RUN=false` in `factory/.env` and run the `up` command
    again. To start small, set `FACTORY_STAGES=triage,review` first.
 
-To stop it, use `docker compose -f factory/compose.yml stop`. To update it, pull and run the
-`up` command again. The other settings are in [`.env.example`](./.env.example).
+Set `FACTORY_CANDIDATE_URL` to have a link in the comment about a release candidate. The
+other settings are in [`.env.example`](./.env.example).
+
+To stop it, use `docker compose -f factory/compose.yml stop`. Release candidates keep running.
+To update it, pull and run the `up` command again.
 
 ## How it is kept safe
 
 The repository is public, so anyone can write text that an agent reads.
 
-- **Agents never have the GitHub token.** They return a result in a fixed form. The factory
-  checks it and posts it. Agents run as other users, who cannot read the factory's
-  environment.
-- **Agents that read strangers' text can do nothing else.** Triage and review have no shell
-  and no network tool, and can open only the folders of their job. Code from a pull request
-  is never run. Its `CLAUDE.md`, `.claude/` and symlinks are removed first.
+- **Agents hold no credential.** They never get the GitHub token: they return a result in a
+  fixed form, and the factory checks it and posts it. OpenShell adds the Claude credential to
+  a request after it has left the sandbox, so an agent sees only a placeholder.
+- **The network is closed.** A sandbox has no network of its own. OpenShell makes the
+  connections its policy allows, which for triage and review is the Claude API alone.
+  Implementing agents can also download from the hosts in
+  [`openshell/write.yaml`](./openshell/write.yaml), and can send nothing to them. Your own
+  network is out of reach.
+- **The machine is out of reach.** A sandbox can write only in its home folder. It has no
+  Docker socket and no GPU, and nothing in it outlives the job.
+- **Agents that read strangers' text can do nothing else.** Triage and review have no shell,
+  and can open only the folders of their job. Code from a pull request is never run. Its
+  `CLAUDE.md`, `.claude/` and symlinks are removed first.
 - **A stranger's words do not reach the implementer.** It sees the brief you approved and
   maintainers' comments, not the original issue.
 - **Commits are checked before they are pushed.** Every one must be a Conventional Commit.
   A change to `.github/`, `factory/`, `CLAUDE.md` or a release-please file is refused.
-- **The network is closed.** Agents reach only the hosts listed in
-  [`src/proxy.mjs`](./src/proxy.mjs), and not your own network. `FACTORY_EXTRA_HOSTS` adds
-  more.
 - **Cost is limited**, per run and by the number of jobs in a day.
 
-What remains: an implementing agent has a shell and the Claude credential, and it installs
-npm and Cargo packages. A malicious package could misuse that credential through an allowed
-host. Use a credential you can revoke, and read a pull request before you merge it.
+What remains:
+
+- **The deployer has the Docker socket**, which is as good as root on the Spark. It has to, to
+  start release candidates, and OpenShell gives no sandbox that access. It runs no agent,
+  and hands a branch to `docker build` without unpacking it.
+- **A release candidate is not in a sandbox.** It finds engines the way the real dashboard
+  does, so it is on the Spark's network and sees its processes. It runs without root, cannot
+  change its own files, and gets a filtered Docker socket that only answers lookups and leaves
+  out keys and tokens. Its code passed CI and the review, but no person has read it yet. To
+  decide each time, remove the `user-test` label until you have looked.
+- **An implementing agent can spend Claude usage** until its budget is used up, and it installs
+  npm and Cargo packages. Read a pull request before you merge it.
 
 ## When something goes wrong
 
+Run `check.mjs` from step 4 first. It tells a problem with OpenShell or Claude from one with a
+job. `openshell sandbox list` shows what is running, and `openshell logs factory-implement-12`
+what a sandbox was refused.
+
 The log has one JSON line for each event. A job that fails is tried again after ten minutes
 and after an hour. After the third failure the factory leaves it, and an issue gets a comment
-and `needs-info`. When Claude is out of reach or at its usage limit, the factory waits half
+and `needs-info`. When OpenShell or Claude is out of reach, or Claude is at its usage limit, the factory waits half
 an hour and does not count it as a failure.
 
 To make the factory forget its failures and its first start, stop it and delete
@@ -102,6 +159,7 @@ then left alone.
 
 - What the agents are told is in [`prompts/`](./prompts). When they act is in
   [`src/select.mjs`](./src/select.mjs).
-- Claude Code and both skills are pinned in the [`Dockerfile`](./Dockerfile). Read what
-  changed before you raise a pin, because agents follow those files.
+- Claude Code, both skills and the OpenShell client are pinned in the
+  [`Dockerfile`](./Dockerfile). Read what changed before you raise a pin, because agents follow
+  the skills. Raise OpenShell there and on the Spark together.
 - `npm test` in this folder needs Node and git, and no network.

@@ -1,13 +1,45 @@
-// Repositories and worktrees. The factory owns a bare mirror. Agents only ever
-// get copies, and their work comes back as a git bundle, so the factory never
-// runs git inside a repository an agent could have put hooks or config in.
+// Repositories. The factory owns a bare mirror. Agents only ever get copies, and
+// their work comes back as a git bundle, so the factory never runs git inside a
+// repository an agent could have put hooks or config in.
 
-import { chown, lstat, mkdir, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { run } from "./exec.mjs";
 
 // Instructions in a contributor's branch must not reach the reviewer as such.
 const INSTRUCTION_FILES = new Set(["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude", ".mcp.json"]);
+
+async function script(sandbox, text, args) {
+  const { code, stdout, stderr } = await sandbox.exec(["bash", "-euc", text, "bash", ...args]);
+  if (code !== 0) throw new Error(`git in the sandbox exited with ${code}: ${stderr.slice(-800)}`);
+  return stdout.trim();
+}
+
+/** Makes a clone for an agent to commit in. It has no remote and no credentials. */
+export const cloneIn = (sandbox, { bundle, ref, branch, login }) =>
+  script(
+    sandbox,
+    `git init --quiet --initial-branch=factory-init repo
+     cd repo
+     git fetch --quiet "../$1" main:refs/remotes/origin/main "$2:refs/heads/$3"
+     git checkout --quiet "$3"
+     git config user.name "$4"
+     git config user.email "$4@users.noreply.github.com"`,
+    [bundle, ref, branch, login],
+  );
+
+/** Returns a bundle of what the agent committed, or null when there is nothing. */
+export async function bundleFrom(sandbox, { branch, startSha }) {
+  const made = await script(
+    sandbox,
+    `cd repo
+     [ "$(git rev-parse "refs/heads/$1")" = "$2" ] && exit
+     git bundle create --quiet ../result.bundle "refs/heads/$1" "^$2"
+     echo made`,
+    [branch, startSha],
+  );
+  return made ? sandbox.download("result.bundle") : null;
+}
 
 /** Each lane passes its own name, so two lanes never fetch into the same mirror. */
 export function createGit(config, lane) {
@@ -23,8 +55,6 @@ export function createGit(config, lane) {
     GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
   };
   const git = (args, options = {}) => run("git", args, { cwd: mirror, env, ...options });
-  const asAgent = (args, cwd) =>
-    run("git", args, { cwd, uid: config.agentUid, env: { PATH: process.env.PATH, HOME: config.agentHome } });
 
   async function freshDir(name) {
     const dir = join(config.workDir, "jobs", name);
@@ -62,6 +92,8 @@ export function createGit(config, lane) {
     diff: (base, head) => git(["diff", "--no-ext-diff", "--no-textconv", `${base}...${head}`]),
     log: (base, head) => git(["log", "--reverse", "--format=%h %s%n%n%b", `${base}..${head}`]),
 
+    archive: (sha, file) => git(["archive", "--format=tar", `--output=${file}`, sha]),
+
     /** A contributor's tree as plain data: no symlinks, no agent instructions. */
     async exportUntrusted(ref, dir) {
       await exportTree(ref, dir);
@@ -75,30 +107,11 @@ export function createGit(config, lane) {
       await clean(dir);
     },
 
-    /** A clone for an agent to commit in. It has no remote and no credentials. */
-    async agentClone(dir, startRef, branch) {
-      const bundle = join(dir, "start.bundle");
-      const clone = join(dir, "repo");
-      await git(["bundle", "create", "--quiet", bundle, startRef, "main"]);
-      await mkdir(clone);
-      if (config.agentUid != null) {
-        await chown(dir, config.agentUid, config.agentUid);
-        await chown(clone, config.agentUid, config.agentUid);
-      }
-      await asAgent(["init", "--quiet", "--initial-branch=factory-init"], clone);
-      await asAgent(["fetch", "--quiet", bundle, "main:refs/remotes/origin/main", `${startRef}:refs/heads/${branch}`], clone);
-      await asAgent(["checkout", "--quiet", branch], clone);
-      await asAgent(["config", "user.name", config.login], clone);
-      await asAgent(["config", "user.email", `${config.login}@users.noreply.github.com`], clone);
-      return clone;
-    },
+    /** Puts a branch and main into a file that `cloneIn` can clone from. */
+    bundle: (ref, file) => git(["bundle", "create", "--quiet", file, ref, "main"]),
 
     /** Takes an agent's commits into the mirror and describes them. */
-    async collect(dir, clone, branch, startSha) {
-      const bundle = join(dir, "result.bundle");
-      const head = (await asAgent(["rev-parse", `refs/heads/${branch}`], clone)).trim();
-      if (head === startSha) return { head, subjects: [], files: [] };
-      await asAgent(["bundle", "create", "--quiet", bundle, `refs/heads/${branch}`, `^${startSha}`], clone);
+    async collect(bundle, branch, startSha) {
       if (!(await lstat(bundle)).isFile()) throw new Error("The agent's bundle is not a regular file");
       const ref = `refs/factory/result/${branch}`;
       await git(["fetch", "--quiet", bundle, `+refs/heads/${branch}:${ref}`]);

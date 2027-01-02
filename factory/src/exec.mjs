@@ -1,13 +1,12 @@
 import { spawn } from "node:child_process";
 
 /** Runs a program without a shell. Kills its whole process group on timeout. */
-export function exec(command, args, { cwd, env, uid, input = "", timeoutMs = 300_000 } = {}) {
+export function exec(command, args, { cwd, env, input = "", timeoutMs = 300_000 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd,
       env,
       detached: true,
-      ...(uid == null ? {} : { uid, gid: uid }),
     });
     const out = { stdout: "", stderr: "" };
     let timedOut = false;

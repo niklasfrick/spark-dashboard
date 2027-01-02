@@ -5,11 +5,11 @@
 
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ServiceUnavailable, runAgent } from "./agent.mjs";
 import { loadConfig } from "./config.mjs";
 import { createGit } from "./git.mjs";
 import { createGitHub } from "./github.mjs";
 import { createJobs } from "./jobs.mjs";
+import { ServiceUnavailable, createSandboxes } from "./sandbox.mjs";
 import * as select from "./select.mjs";
 import { openState } from "./state.mjs";
 
@@ -106,13 +106,17 @@ async function main() {
   };
   log({ started: true, login: ctx.login, repo: config.repo, stages: config.stages, dryRun: config.dryRun, newSince: ctx.since });
 
+  const { connect, withSandbox } = createSandboxes(config);
+  // A dry run needs no OpenShell, so what the factory would do can be seen first.
+  if (!config.dryRun) await connect();
+
   const once = process.argv.includes("--once");
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   // Two lanes, so an implementation that takes hours does not hold up triage.
   const lane = async (stages) => {
-    const git = createGit({ ...config, login: ctx.login }, stages[0]);
-    const jobs = createJobs({ config, github, git, runAgent, ctx, log });
+    const git = createGit(config, stages[0]);
+    const jobs = createJobs({ config, github, git, withSandbox, ctx, log });
     for (;;) {
       let pause = config.pollMs;
       try {

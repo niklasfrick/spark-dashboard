@@ -17,3 +17,4 @@ You run unattended, so be fully autonomous. Nobody can answer a question while y
 - `outcome`: `done` if you committed a change, or `blocked` if nothing should change or you need a decision.
 - `title`: one line on what you changed.
 - `body`: a short comment for the pull request. Answer each point: what you changed, or why you did not. List the commands you ran and their results.
+- `userTest`: short numbered steps for the maintainer to try the change in a running dashboard, when a person should see or use it before it merges: anything new or different in the interface, or behavior that depends on real hardware or engines. Say what to look for. Leave it empty when tests prove the change. With steps, the pull request is started on the maintainer's DGX Spark as a release candidate.

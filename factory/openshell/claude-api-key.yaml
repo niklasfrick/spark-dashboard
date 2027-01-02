@@ -1,0 +1,23 @@
+# Lets Claude Code reach its API with an API key from the Claude Console. The
+# key stays with OpenShell. In the sandbox, the variable holds a placeholder.
+id: spark-dashboard-claude-api-key
+display_name: Claude Code with an API key
+description: Claude Code for the spark-dashboard factory
+category: agent
+inference_capable: true
+credentials:
+  - name: api_key
+    description: API key from the Claude Console
+    env_vars: [ANTHROPIC_API_KEY]
+    required: true
+    auth_style: header
+    header_name: x-api-key
+discovery:
+  credentials: [api_key]
+endpoints:
+  - host: api.anthropic.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+binaries: [/usr/local/lib/node_modules/@anthropic-ai/claude-code/**]

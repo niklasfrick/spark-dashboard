@@ -2,13 +2,15 @@
 // and only then writes to GitHub.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { runAgent } from "./agent.mjs";
+import { bundleFrom, cloneIn } from "./git.mjs";
 import { marker } from "./markers.mjs";
 import { SCHEMAS, commitProblems, isConventional, publishable, renderReview } from "./output.mjs";
-import { STATE_LABELS, implementationInput, triageLabel } from "./select.mjs";
+import { STATE_LABELS, USER_TEST, implementationInput, triageLabel } from "./select.mjs";
 
 const MAX_DIFF = 600_000;
-const FOOTER = "\n\n---\n_Posted by the [software factory](https://github.com/niklasfrick/spark-dashboard/tree/main/factory). A maintainer makes every decision to merge or close._\n";
+export const FOOTER = "\n\n---\n_Posted by the [software factory](https://github.com/niklasfrick/spark-dashboard/tree/main/factory). A maintainer makes every decision to merge or close._\n";
 
 const promptFile = (name) => readFile(new URL(`../prompts/${name}.md`, import.meta.url), "utf8");
 
@@ -19,9 +21,8 @@ const post = ({ user, body, created_at, submitted_at, path, line }) => ({
   body,
 });
 
-export function createJobs({ config, github, git, runAgent, ctx, log }) {
-  const secrets = [config.githubToken, ...Object.entries(config.claudeAuth).filter(([k]) => k !== "ANTHROPIC_BASE_URL").map(([, v]) => v)];
-  const safe = (markdown) => publishable(markdown, secrets);
+export function createJobs({ config, github, git, withSandbox, ctx, log }) {
+  const safe = (markdown) => publishable(markdown, [config.githubToken]);
 
   async function setState(item, label) {
     const current = item.labels.map((l) => l.name);
@@ -31,39 +32,46 @@ export function createJobs({ config, github, git, runAgent, ctx, log }) {
     }
   }
 
-  /** Runs a read-only agent in a copy of main, with its input in files beside it. */
+  /**
+   * Runs a read-only agent in a copy of main, with its input in files beside it.
+   * `prepare` may add folders. It returns a label and a path for each, and a
+   * relative path is one in the job's folder.
+   */
   async function readRun(name, files, prepare = async () => []) {
     const dir = await git.freshDir(name);
-    const repo = join(dir, "repo");
     const context = join(dir, "context");
-    await git.exportTree("main", repo);
+    await git.exportTree("main", join(dir, "repo"));
     await mkdir(context);
     for (const [file, content] of Object.entries(files)) await writeFile(join(context, file), content);
-    const extraDirs = await prepare(dir);
+    const folders = [["Input", "context"], ...(await prepare(dir))];
     const kind = name.split("-")[0];
-    const prompt = `${await promptFile(kind)}\n\n## Folders\n\n- Repository at \`main\`: ${repo}\n- Input: ${context}\n${extraDirs.map(([label, path]) => `- ${label}: ${path}\n`).join("")}`;
-    const result = await runAgent(config, {
-      mode: "read",
-      cwd: repo,
-      prompt,
-      schema: SCHEMAS[kind],
-      dirs: [context, ...extraDirs.map(([, path]) => path)],
+    const text = await promptFile(kind);
+    const { output, costUsd } = await withSandbox({ mode: "read", dir }, (sandbox) => {
+      const cwd = join(sandbox.dir, "repo");
+      const placed = folders.map(([label, path]) => [label, resolve(sandbox.dir, path)]);
+      const prompt = `${text}\n\n## Folders\n\n- Repository at \`main\`: ${cwd}\n${placed.map(([label, path]) => `- ${label}: ${path}\n`).join("")}`;
+      return runAgent(config, sandbox, { mode: "read", cwd, prompt, schema: SCHEMAS[kind], dirs: placed.map(([, path]) => path) });
     });
-    log({ job: name, costUsd: result.costUsd });
-    return result.output;
+    log({ job: name, costUsd });
+    return output;
   }
 
   /** Runs a writing agent in its own clone and returns commits that passed the checks. */
-  async function writeRun(name, startRef, branch, input) {
+  async function writeRun(name, startRef, input) {
+    const branch = "work";
     const startSha = await git.resolve(startRef);
     const dir = await git.freshDir(name);
-    const clone = await git.agentClone(dir, startRef, branch);
+    await git.bundle(startRef, join(dir, "start.bundle"));
     const kind = name.split("-")[0];
     const prompt = `/pstack:poteto-mode ${await promptFile(kind)}\n\n## Input\n\n\`\`\`json\n${JSON.stringify(input, null, 2)}\n\`\`\`\n`;
-    const { output, costUsd } = await runAgent(config, { mode: "write", cwd: clone, prompt, schema: SCHEMAS[kind] });
+    const { output, costUsd, bundle } = await withSandbox({ mode: "write", dir }, async (sandbox) => {
+      await cloneIn(sandbox, { bundle: "start.bundle", ref: startRef, branch, login: ctx.login });
+      const result = await runAgent(config, sandbox, { mode: "write", cwd: join(sandbox.dir, "repo"), prompt, schema: SCHEMAS[kind] });
+      return { ...result, bundle: result.output.outcome === "done" ? await bundleFrom(sandbox, { branch, startSha }) : null };
+    });
     log({ job: name, costUsd, outcome: output.outcome });
-    if (output.outcome === "blocked") return { output };
-    const work = await git.collect(dir, clone, branch, startSha);
+    if (output.outcome !== "done") return { output };
+    const work = bundle ? await git.collect(bundle, branch, startSha) : { head: startSha, subjects: [], files: [] };
     const problems = commitProblems(work);
     if (await git.versionsDiffer(startSha, work.head)) problems.push("changes a version that release-please owns");
     if (problems.length) throw new Error(`The agent's commits were refused: ${problems.join("; ")}`);
@@ -115,10 +123,9 @@ export function createJobs({ config, github, git, runAgent, ctx, log }) {
           "changes.diff": diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[cut at ${MAX_DIFF} characters; read the rest in the pull request's files]\n` : diff,
         },
         async (dir) => {
-          const head = join(dir, "head");
-          await git.exportUntrusted(pull.head.sha, head);
+          await git.exportUntrusted(pull.head.sha, join(dir, "head"));
           return [
-            ["The pull request's files", head],
+            ["The pull request's files", "head"],
             ["pstack skills", join(config.pluginDir, "pstack")],
             ["impeccable skill", join(config.pluginDir, "impeccable", "skills", "impeccable")],
           ];
@@ -139,7 +146,6 @@ export function createJobs({ config, github, git, runAgent, ctx, log }) {
       const { output, head } = await writeRun(
         `implement-${issue.number}`,
         "main",
-        "work",
         implementationInput(issue, comments, ctx),
       );
       if (!head) return blocked(issue, `## Blocked\n\n${output.body}`);
@@ -152,21 +158,25 @@ export function createJobs({ config, github, git, runAgent, ctx, log }) {
         title: safe(output.title),
         head: branch,
         base: "main",
-        body: `${safe(output.body)}\n\nCloses #${issue.number}${FOOTER}`,
+        body: `${safe(output.body)}${output.userTest ? `\n\n## To test\n\n${safe(output.userTest)}` : ""}\n\nCloses #${issue.number}${FOOTER}`,
       });
+      if (output.userTest) await github.addLabels(pull.number, [USER_TEST]);
       await github.removeLabel(issue.number, "ready-for-agent");
       log({ job: `implement-${issue.number}`, opened: pull.html_url });
     },
 
     async revise({ pull, reason }) {
       await git.fetchPull(pull.number, pull.head.sha);
-      const { output, head } = await writeRun(`revise-${pull.number}`, `refs/factory/pull-${pull.number}`, "work", {
+      const { output, head } = await writeRun(`revise-${pull.number}`, `refs/factory/pull-${pull.number}`, {
         pullRequest: pull.number,
         title: pull.title,
         body: pull.body,
         reason,
       });
       if (head) await git.push(head, pull.head.ref);
+      if (head && output.userTest && !pull.labels.some((l) => l.name === USER_TEST)) {
+        await github.addLabels(pull.number, [USER_TEST]);
+      }
       const heading = head ? "## Revised" : "## Not changed";
       await github.comment(
         pull.number,

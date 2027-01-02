@@ -1,7 +1,9 @@
 *
 !factory/package.json
+!factory/chromium.sh
 !factory/pstack-models.md
 !factory/src
 !factory/prompts
+!factory/openshell
 !frontend/package.json
 !frontend/package-lock.json

@@ -1,12 +1,14 @@
 // Runs the real loop, jobs and git against an in-memory GitHub, with a stand-in
-// for the agent that commits for real.
+// for the sandbox that runs its commands here and an agent that commits for real.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, existsSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, existsSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
+import { testSteps } from "../src/candidates.mjs";
+import { exec } from "../src/exec.mjs";
 import { createGit } from "../src/git.mjs";
 import { createJobs } from "../src/jobs.mjs";
 import { tick } from "../src/main.mjs";
@@ -33,8 +35,8 @@ async function setup({ agent, issues = [], pulls = [], dryRun = false }) {
   sh(seed, "push", "-q", remote, "main");
 
   const config = {
-    repo: "o/r", login: "bot", githubToken: "gh-secret", gitRemote: remote, workDir: join(root, "work"), pluginDir: join(root, "plugins"),
-    agentUid: null, agentHome: root, claudeAuth: { ANTHROPIC_API_KEY: "claude-secret" }, maxJobsPerDay: 10, dryRun,
+    repo: "o/r", githubToken: "gh-secret", gitRemote: remote, workDir: join(root, "work"), pluginDir: join(root, "plugins"),
+    readTimeoutMs: 60_000, writeTimeoutMs: 60_000, maxJobsPerDay: 10, dryRun,
   };
   const ctx = { login: "bot", repo: "o/r", maintainers: ["niklas"], maxReviseRounds: 2, since: "2020-01-01T00:00:00Z" };
   const posts = { comments: {}, reviews: {} };
@@ -62,13 +64,23 @@ async function setup({ agent, issues = [], pulls = [], dryRun = false }) {
   };
   const runs = [];
   const git = createGit(config, "test");
-  const runAgent = async (_config, run) => {
-    runs.push(run);
-    return { output: await agent(run), costUsd: 0 };
+  const withSandbox = async ({ mode, dir }, use) => {
+    const inside = join(mkdtempSync(join(tmpdir(), "sandbox-")), basename(dir));
+    cpSync(dir, inside, { recursive: true, verbatimSymlinks: true });
+    return use({
+      dir: inside,
+      download: async (file) => join(inside, file),
+      exec: async ([command, ...args], { cwd = inside, input } = {}) => {
+        if (command !== "claude") return exec(command, args, { cwd, env: { PATH: process.env.PATH, HOME: inside } });
+        const run = { mode, cwd, prompt: input };
+        runs.push(run);
+        return { code: 0, stdout: JSON.stringify({ structured_output: await agent(run), total_cost_usd: 0 }), stderr: "" };
+      },
+    });
   };
   const logs = [];
   const log = (entry) => logs.push(entry);
-  const jobs = createJobs({ config, github, git, runAgent, ctx, log });
+  const jobs = createJobs({ config, github, git, withSandbox, ctx, log });
   const state = await openState(join(root, "state.json"));
   const go = (...stages) => tick(stages, { config, github, git, jobs, state, ctx });
   return { root, remote, seed, mainSha, posts, issues, pulls, runs, go, state, find };
@@ -87,7 +99,7 @@ test("an issue goes from triage to a reviewed pull request", async () => {
     put(cwd, "src/fan.rs", "fn fan() {}");
     commit(cwd, "feat: show fan speed");
     assert.equal(execFileSync("git", ["config", "user.name"], { cwd, encoding: "utf8" }), "bot\n");
-    return { outcome: "done", title: "feat: show fan speed", body: "## Why\n\nFans." };
+    return { outcome: "done", title: "feat: show fan speed", body: "## Why\n\nFans.", userTest: "1. Look at the fans." };
   };
   const f = await setup({ agent, issues: [issue()] });
   await f.go("triage", "review");
@@ -95,6 +107,8 @@ test("an issue goes from triage to a reviewed pull request", async () => {
   await f.go("implement");
   assert.equal(f.pulls[0].head.ref, "feat/issue-7");
   assert.match(f.pulls[0].body, /Closes #7/);
+  assert.equal(testSteps(f.pulls[0].body), "1. Look at the fans.");
+  assert.deepEqual(names(f.pulls[0]), ["user-test"]);
   assert.equal(sh(f.remote, "show", "feat/issue-7:src/fan.rs"), "fn fan() {}");
   assert.deepEqual(names(f.find(7)), ["enhancement"]);
   await f.go("triage", "review");

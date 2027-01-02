@@ -1,28 +1,36 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { mkdtemp } from "node:fs/promises";
-import http from "node:http";
-import net from "node:net";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { agentArgs, agentEnv } from "../src/agent.mjs";
+import { agentArgs } from "../src/agent.mjs";
 import { loadConfig } from "../src/config.mjs";
-import { createProxy } from "../src/proxy.mjs";
+import { createArgs } from "../src/sandbox.mjs";
 import { openState } from "../src/state.mjs";
 
-const env = { FACTORY_GITHUB_TOKEN: "gh-secret", CLAUDE_CODE_OAUTH_TOKEN: "claude" };
+const env = { FACTORY_GITHUB_TOKEN: "gh-secret" };
 
 test("the factory starts as a dry run and reports every missing setting", () => {
   assert.equal(loadConfig(env).dryRun, true);
   assert.equal(loadConfig({ ...env, FACTORY_DRY_RUN: "false" }).dryRun, false);
-  assert.throws(() => loadConfig({ FACTORY_STAGES: "deploy" }), /GITHUB_TOKEN[\s\S]*OAUTH_TOKEN[\s\S]*deploy/);
+  assert.throws(() => loadConfig({ FACTORY_STAGES: "deploy" }), /GITHUB_TOKEN[\s\S]*deploy/);
 });
 
-test("an agent's environment never holds the GitHub token", () => {
-  const passed = agentEnv(loadConfig(env), "write", { ...env, PATH: "/bin", FACTORY_GITHUB_TOKEN: "gh-secret" });
-  assert.doesNotMatch(JSON.stringify(passed), /gh-secret/);
-  assert.equal(passed.CLAUDE_CODE_OAUTH_TOKEN, "claude");
+test("a sandbox gets its policy, a limit and the Claude provider, and no secret", () => {
+  const args = createArgs(loadConfig(env), "factory-triage-7", "read");
+  const value = (flag) => args[args.indexOf(flag) + 1];
+  assert.match(value("--policy"), /openshell\/read\.yaml$/);
+  assert.equal(value("--provider"), "spark-dashboard-claude");
+  assert.equal(value("--memory"), "4Gi");
+  assert.doesNotMatch(JSON.stringify(args), /gh-secret/);
+});
+
+test("only a writing agent's policy opens the network, and only to read", async () => {
+  const policy = (mode) => readFile(new URL(`../openshell/${mode}.yaml`, import.meta.url), "utf8");
+  assert.doesNotMatch(await policy("read"), /network_policies|host:/);
+  const endpoints = (await policy("write")).split("\n").filter((line) => line.includes("host:"));
+  assert.ok(endpoints.length > 0);
+  for (const line of endpoints) assert.match(line, /protocol: rest, enforcement: enforce, access: read-only/);
 });
 
 test("a run that reads strangers' text has no shell, and a writing run has both skills", () => {
@@ -59,23 +67,4 @@ test("the daily job count starts again the next day", async () => {
   assert.equal(state.jobsToday(), 1);
   time += 2 * 3_600_000;
   assert.equal(state.jobsToday(), 0);
-});
-
-test("the proxy tunnels to an allowed host and refuses the rest", async (t) => {
-  const upstream = net.createServer((socket) => socket.end("hello")).listen(0, "127.0.0.1");
-  await once(upstream, "listening");
-  const proxy = createProxy(["ok.test"], (_port, _host, ready) => net.connect(upstream.address().port, "127.0.0.1", ready));
-  proxy.listen(0, "127.0.0.1");
-  await once(proxy, "listening");
-  t.after(() => (proxy.close(), upstream.close()));
-  const connect = async (path) => {
-    const request = http.request({ host: "127.0.0.1", port: proxy.address().port, method: "CONNECT", path, agent: false }).end();
-    const [response, socket] = await once(request, "connect");
-    socket.on("error", () => {}).destroy();
-    return response.statusCode;
-  };
-  assert.equal(await connect("ok.test:443"), 200);
-  for (const path of ["ok.test:22", "evil.test:443", "192.168.1.1:443", "ok.test.evil.test:443"]) {
-    assert.equal(await connect(path), 403, path);
-  }
 });

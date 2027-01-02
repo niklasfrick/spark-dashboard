@@ -1,49 +1,63 @@
 # Run from the repository root: docker compose -f factory/compose.yml up -d --build
+#
+# No agent runs in these containers. Each one runs in a sandbox that the OpenShell
+# gateway on this machine makes from the `agent` image.
 name: spark-dashboard-factory
 
 services:
-  factory:
+  # Only builds the image the sandboxes are made from, and stops.
+  agent:
     build:
       context: ..
       dockerfile: factory/Dockerfile
-    image: spark-dashboard-factory
+      target: agent
+    image: spark-dashboard-factory-agent
+    command: ["true"]
+    network_mode: none
+
+  factory:
+    build: &build
+      context: ..
+      dockerfile: factory/Dockerfile
+      target: factory
+    image: &image spark-dashboard-factory
     restart: unless-stopped
     env_file: .env
-    environment:
-      HTTPS_PROXY: http://proxy:3128
-    # No route out except through the proxy, and none to the server's own network.
-    networks: [inside]
-    depends_on: [proxy]
+    depends_on:
+      agent:
+        condition: service_completed_successfully
+    # The gateway only listens on the machine's own loopback address.
+    network_mode: host
     volumes:
       - work:/work
-      - cache:/cache
+      # The address of the gateway and the certificate that opens it.
+      - ${OPENSHELL_CONFIG:-${HOME}/.config/openshell}:/openshell:ro
     cap_drop: [ALL]
-    # To start agents as their own user, hand them their folders, and stop them.
-    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, KILL]
+    # That certificate's key can only be read by the user who installed OpenShell.
+    cap_add: [DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
-    # Chromium needs more shared memory than Docker's 64 MB.
-    shm_size: 1gb
-    pids_limit: 4096
-    mem_limit: ${FACTORY_MEMORY:-16g}
-    cpus: ${FACTORY_CPUS:-0}
 
-  proxy:
-    image: spark-dashboard-factory
+  # Starts release candidates on this machine. It has the Docker socket, which is
+  # as good as root here, so it cannot run in a sandbox. No agent runs in it, and
+  # it has no way to reach OpenShell.
+  deployer:
+    build: *build
+    image: *image
     restart: unless-stopped
-    command: ["node", "src/proxy.mjs"]
-    user: "1000:1000"
-    environment:
-      FACTORY_EXTRA_HOSTS: ${FACTORY_EXTRA_HOSTS:-}
-    networks: [inside, outside]
+    command: ["node", "src/deploy.mjs"]
+    env_file: .env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - deployer:/work
+      - candidates:/candidates
     cap_drop: [ALL]
+    # The Docker socket belongs to another group on the host.
+    cap_add: [DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
-    read_only: true
-
-networks:
-  inside:
-    internal: true
-  outside:
 
 volumes:
   work:
-  cache:
+  deployer:
+  candidates:
+    # Candidates mount it by this name.
+    name: spark-dashboard-rc-socket

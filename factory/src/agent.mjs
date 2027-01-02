@@ -1,16 +1,14 @@
-// Starts Claude Code for one job. There are two kinds of run:
+// Starts Claude Code for one job, in a sandbox. There are two kinds of run:
 //
 // - `read` handles text from strangers. It can only read the folders it is
 //   given, has no shell and no network tool, and ignores project settings.
 // - `write` implements work a maintainer approved. It has every tool, and the
-//   container plus the egress proxy are what hold it in.
+//   sandbox's policy is what holds it in.
 
 import { join } from "node:path";
-import { exec } from "./exec.mjs";
+import { ServiceUnavailable } from "./sandbox.mjs";
 
-/** The account or service is the problem, not the job, so the job is not charged for it. */
-export class ServiceUnavailable extends Error {}
-
+const TIMED_OUT = 124;
 const SERVICE_PROBLEM = /authentication|not signed in|log ?in|api key|usage limit|limit reached|rate limit|overloaded|credit balance|connection error|API Error: (401|403|429|5\d\d)/i;
 
 export function agentArgs(config, { mode, schema, dirs = [] }) {
@@ -41,33 +39,10 @@ export function agentArgs(config, { mode, schema, dirs = [] }) {
   ];
 }
 
-export function agentEnv(config, mode, base = process.env) {
-  const passed = ["PATH", "LANG", "HTTPS_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY", "NODE_EXTRA_CA_CERTS", "RUSTUP_HOME", "CARGO_HOME", "CARGO_TARGET_DIR", "PLAYWRIGHT_BROWSERS_PATH"];
-  return {
-    ...Object.fromEntries(passed.filter((name) => base[name]).map((name) => [name, base[name]])),
-    ...config.claudeAuth,
-    HOME: mode === "read" ? config.readerHome : config.agentHome,
-    CI: "true",
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-    DISABLE_AUTOUPDATER: "1",
-  };
-}
-
-/**
- * Stops what a writing agent left running, such as a dev server it detached.
- * Only one writing agent runs at a time, and readers have their own user.
- */
-const stopEverythingOf = (uid) => exec("bash", ["-c", "kill -KILL -1"], { uid, env: { PATH: process.env.PATH } });
-
-export async function runAgent(config, { mode, cwd, prompt, schema, dirs }) {
-  const uid = mode === "read" ? config.readerUid : config.agentUid;
-  const { code, stdout, stderr } = await exec("claude", agentArgs(config, { mode, schema, dirs }), {
-    cwd,
-    uid,
-    env: agentEnv(config, mode),
-    input: prompt,
-    timeoutMs: mode === "read" ? config.readTimeoutMs : config.writeTimeoutMs,
-  }).finally(() => mode === "write" && uid != null && stopEverythingOf(uid));
+export async function runAgent(config, sandbox, { mode, cwd, prompt, schema, dirs }) {
+  const timeoutMs = mode === "read" ? config.readTimeoutMs : config.writeTimeoutMs;
+  const { code, stdout, stderr } = await sandbox.exec(["claude", ...agentArgs(config, { mode, schema, dirs })], { cwd, input: prompt, timeoutMs });
+  if (code === TIMED_OUT) throw new Error(`Claude Code was stopped after ${timeoutMs / 60_000} minutes`);
   let result;
   try {
     result = JSON.parse(stdout);

@@ -1,0 +1,9 @@
+# For agents that read text from strangers: triage and review. There is no
+# network rule here. The Claude provider adds the one host they can reach.
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only: [/usr, /etc, /opt, /proc, /dev/urandom]
+  read_write: [/tmp, /dev/null]
+landlock:
+  compatibility: hard_requirement

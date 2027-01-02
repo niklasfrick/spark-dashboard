@@ -17,3 +17,4 @@ You run unattended, so be fully autonomous. Nobody can answer a question or look
 - `outcome`: `done`, with every check you could run passing, or `blocked`.
 - `title`: the pull request title, as a Conventional Commit.
 - `body`: for `done`, the pull request's text with the headings Why, What changed, Tradeoffs, Blast Radius and Verification. Under Verification, list each command you ran and its result, and what you did not check. For `blocked`, what is missing and what you need to know.
+- `userTest`: short numbered steps for the maintainer to try the change in a running dashboard, when a person should see or use it before it merges: anything new or different in the interface, or behavior that depends on real hardware or engines. Say what to look for. Leave it empty when tests prove the change. With steps, the pull request is started on the maintainer's DGX Spark as a release candidate.

@@ -5,6 +5,9 @@ import { ownMarkers } from "./markers.mjs";
 
 export const STATE_LABELS = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"];
 
+/** On a pull request that a person should try in a running dashboard. */
+export const USER_TEST = "user-test";
+
 const FACTORY_BRANCH = /^[a-z]+\/issue-(\d+)(?:-\d+)?$/;
 
 const labelsOf = (item) => item.labels.map((label) => label.name);
@@ -39,7 +42,7 @@ export function needsReview(pull, comments, reviews, ctx) {
   const labels = labelsOf(pull);
   if (pull.draft || labels.some((label) => label.startsWith("autorelease:"))) return false;
   const last = ownMarkers(reviews, ctx.login, "review").at(-1);
-  if (!last) return pull.created_at >= ctx.since || labels.includes("needs-triage");
+  if (!last) return pull.created_at >= ctx.since || labels.includes("needs-triage") || labels.includes(USER_TEST);
   if (last.sha !== pull.head.sha) return true;
   return last.verdict === "needs-info" && repliesSince([...comments, ...reviews], last.at, pull.user, ctx);
 }
@@ -70,7 +73,7 @@ export function revisionReason(pull, { comments, reviews, failedJobs }, ctx) {
   const since = rounds.at(-1)?.at ?? pull.created_at;
 
   const asks = [
-    ...comments.filter((c) => /^\/factory\b/.test(c.body ?? "")),
+    ...comments.filter((c) => /^\/factory\b(?! test\b)/.test(c.body ?? "")),
     ...reviews.filter((r) => r.state === "CHANGES_REQUESTED"),
   ].filter((post) => isMaintainer(post.user, ctx) && (post.created_at ?? post.submitted_at) > since);
   if (asks.length) return { kind: "maintainer", asks: asks.map((a) => a.body) };

@@ -1,6 +1,8 @@
 // Reads the factory's settings from the environment. Everything that can be
 // wrong in them is reported here, before any work starts.
 
+import { fileURLToPath } from "node:url";
+
 const HOUR = 3_600_000;
 
 const list = (value) => value.split(",").map((s) => s.trim()).filter(Boolean);
@@ -27,11 +29,17 @@ export function loadConfig(env) {
     dryRun: env.FACTORY_DRY_RUN !== "false",
     workDir: env.FACTORY_WORK_DIR || "/work",
     pluginDir: env.FACTORY_PLUGIN_DIR || "/opt/plugins",
-    // Unset outside the container, where agents run as the current user.
-    agentUid: env.FACTORY_AGENT_UID ? Number(env.FACTORY_AGENT_UID) : null,
-    agentHome: env.FACTORY_AGENT_HOME || "/home/agent",
-    readerUid: env.FACTORY_READER_UID ? Number(env.FACTORY_READER_UID) : null,
-    readerHome: env.FACTORY_READER_HOME || "/home/reader",
+    openshell: {
+      gateway: env.FACTORY_OPENSHELL_GATEWAY || "openshell",
+      configDir: env.FACTORY_OPENSHELL_CONFIG_DIR || "/openshell",
+      policyDir: fileURLToPath(new URL("../openshell", import.meta.url)),
+      image: env.FACTORY_AGENT_IMAGE || "spark-dashboard-factory-agent",
+      provider: env.FACTORY_CLAUDE_PROVIDER || "spark-dashboard-claude",
+      limits: {
+        read: { cpus: 2, memory: "4Gi" },
+        write: { cpus: positive("FACTORY_CPUS", 8), memory: env.FACTORY_MEMORY || "16Gi" },
+      },
+    },
     pollMs: positive("FACTORY_POLL_SECONDS", 120) * 1000,
     maxJobsPerDay: positive("FACTORY_MAX_JOBS_PER_DAY", 40),
     maxReviseRounds: positive("FACTORY_MAX_REVISE_ROUNDS", 2),
@@ -40,17 +48,15 @@ export function loadConfig(env) {
     writeBudgetUsd: positive("FACTORY_WRITE_BUDGET_USD", 50),
     readTimeoutMs: 0.5 * HOUR,
     writeTimeoutMs: positive("FACTORY_WRITE_TIMEOUT_HOURS", 4) * HOUR,
-    // Only these reach an agent. The GitHub token is deliberately not among them.
-    claudeAuth: Object.fromEntries(
-      ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]
-        .filter((name) => env[name])
-        .map((name) => [name, env[name]]),
-    ),
+    candidates: {
+      ports: Array.from({ length: positive("FACTORY_CANDIDATE_COUNT", 5) }, (_, n) => positive("FACTORY_CANDIDATE_PORT", 3101) + n),
+      gpu: env.FACTORY_CANDIDATE_GPU !== "false",
+      url: env.FACTORY_CANDIDATE_URL || null,
+      socketVolume: "spark-dashboard-rc-socket",
+      socketDir: env.FACTORY_CANDIDATE_SOCKET_DIR || "/candidates",
+    },
   };
 
-  if (!config.claudeAuth.CLAUDE_CODE_OAUTH_TOKEN && !config.claudeAuth.ANTHROPIC_API_KEY) {
-    problems.push("set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY");
-  }
   for (const stage of config.stages) {
     if (!["triage", "review", "implement", "revise"].includes(stage)) {
       problems.push(`FACTORY_STAGES names an unknown stage: ${stage}`);

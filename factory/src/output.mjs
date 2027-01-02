@@ -33,6 +33,7 @@ export const SCHEMAS = {
     outcome: { enum: ["done", "blocked"] },
     title: text,
     body: text,
+    userTest: { type: "string" },
   }),
 };
 SCHEMAS.revise = SCHEMAS.implement;
