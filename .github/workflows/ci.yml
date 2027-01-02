@@ -18,6 +18,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       installer: ${{ steps.filter.outputs.installer }}
       docker: ${{ steps.filter.outputs.docker }}
+      factory: ${{ steps.filter.outputs.factory }}
     steps:
       - uses: actions/checkout@v7
       - id: filter
@@ -46,6 +47,9 @@ jobs:
               - '.dockerignore'
               - 'src/**'
               - 'frontend/**'
+              - '.github/workflows/ci.yml'
+            factory:
+              - 'factory/**'
               - '.github/workflows/ci.yml'
 
   rust:
@@ -139,6 +143,37 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y systemd
           systemd-analyze verify deploy/host/systemd/spark-dashboard.service || \
             echo "(warnings above are OK on a CI host without the service user)"
+
+  factory:
+    name: Software factory
+    needs: changes
+    if: needs.changes.outputs.factory == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - run: npm test
+        working-directory: factory
+      - uses: docker/setup-buildx-action@v4
+      # Publishes nothing. It proves that the pinned skills still download and
+      # that impeccable's engine runs, which the build itself checks.
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: factory/Dockerfile
+          push: false
+          load: true
+          tags: spark-dashboard-factory
+      - name: Check the tools an agent needs
+        run: |
+          docker run --rm --user agent spark-dashboard-factory bash -ec '
+            claude --version; cargo clippy --version; cargo fmt --version
+            node --version; npm --version; git --version; rg --version | head -1
+            ls /opt/plugins/pstack/skills/poteto-mode/SKILL.md /opt/plugins/impeccable/skills/impeccable/SKILL.md
+            find "$PLAYWRIGHT_BROWSERS_PATH" -name "chrome*" -type f -perm -u+x | grep -q .'
 
   docker:
     name: Docker build (${{ matrix.arch }})

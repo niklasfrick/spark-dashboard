@@ -1,0 +1,7 @@
+*
+!factory/package.json
+!factory/pstack-models.md
+!factory/src
+!factory/prompts
+!frontend/package.json
+!frontend/package-lock.json

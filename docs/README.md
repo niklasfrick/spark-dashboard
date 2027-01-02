@@ -31,6 +31,8 @@ details.
 ## Project
 
 - [Contributing](../CONTRIBUTING.md): setup, tests, style, commits, releases
+- [Software factory](../factory/README.md): the agents that triage issues, review pull
+  requests and implement what is approved
 - [Development scripts](../dev/README.md): the dev loop, its `.env`, the proxy, the demo
   recorder
 - [Architecture decision records](./adr/): why the design is the way it is

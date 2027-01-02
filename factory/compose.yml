@@ -1,0 +1,49 @@
+# Run from the repository root: docker compose -f factory/compose.yml up -d --build
+name: spark-dashboard-factory
+
+services:
+  factory:
+    build:
+      context: ..
+      dockerfile: factory/Dockerfile
+    image: spark-dashboard-factory
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HTTPS_PROXY: http://proxy:3128
+    # No route out except through the proxy, and none to the server's own network.
+    networks: [inside]
+    depends_on: [proxy]
+    volumes:
+      - work:/work
+      - cache:/cache
+    cap_drop: [ALL]
+    # To start agents as their own user, hand them their folders, and stop them.
+    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, KILL]
+    security_opt: ["no-new-privileges:true"]
+    # Chromium needs more shared memory than Docker's 64 MB.
+    shm_size: 1gb
+    pids_limit: 4096
+    mem_limit: ${FACTORY_MEMORY:-16g}
+    cpus: ${FACTORY_CPUS:-0}
+
+  proxy:
+    image: spark-dashboard-factory
+    restart: unless-stopped
+    command: ["node", "src/proxy.mjs"]
+    user: "1000:1000"
+    environment:
+      FACTORY_EXTRA_HOSTS: ${FACTORY_EXTRA_HOSTS:-}
+    networks: [inside, outside]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+
+networks:
+  inside:
+    internal: true
+  outside:
+
+volumes:
+  work:
+  cache:
