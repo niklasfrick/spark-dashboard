@@ -1,0 +1,31 @@
+# For agents that implement work a maintainer approved. They can also download
+# what a build needs. Everything here is read-only, so nothing can be published
+# or posted, and a host that is not listed cannot be reached at all.
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only: [/usr, /etc, /opt, /proc, /sys, /dev/urandom]
+  read_write: [/tmp, /dev/null, /dev/shm]
+landlock:
+  compatibility: hard_requirement
+network_policies:
+  packages:
+    endpoints:
+      # Scoped packages have an encoded slash in their path.
+      - { host: registry.npmjs.org, port: 443, protocol: rest, enforcement: enforce, access: read-only, allow_encoded_slash: true }
+      - { host: crates.io, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: index.crates.io, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: static.crates.io, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: static.rust-lang.org, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+    # A program that Claude Code starts counts as Claude Code.
+    binaries:
+      - path: /usr/local/lib/node_modules/@anthropic-ai/claude-code/**
+  github:
+    endpoints:
+      - { host: github.com, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: api.github.com, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: codeload.github.com, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: raw.githubusercontent.com, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+      - { host: release-assets.githubusercontent.com, port: 443, protocol: rest, enforcement: enforce, access: read-only }
+    binaries:
+      - path: /usr/local/lib/node_modules/@anthropic-ai/claude-code/**

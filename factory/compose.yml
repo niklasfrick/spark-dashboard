@@ -1,0 +1,63 @@
+# Run from the repository root: docker compose -f factory/compose.yml up -d --build
+#
+# No agent runs in these containers. Each one runs in a sandbox that the OpenShell
+# gateway on this machine makes from the `agent` image.
+name: spark-dashboard-factory
+
+services:
+  # Only builds the image the sandboxes are made from, and stops.
+  agent:
+    build:
+      context: ..
+      dockerfile: factory/Dockerfile
+      target: agent
+    image: spark-dashboard-factory-agent
+    command: ["true"]
+    network_mode: none
+
+  factory:
+    build: &build
+      context: ..
+      dockerfile: factory/Dockerfile
+      target: factory
+    image: &image spark-dashboard-factory
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      agent:
+        condition: service_completed_successfully
+    # The gateway only listens on the machine's own loopback address.
+    network_mode: host
+    volumes:
+      - work:/work
+      # The address of the gateway and the certificate that opens it.
+      - ${OPENSHELL_CONFIG:-${HOME}/.config/openshell}:/openshell:ro
+    cap_drop: [ALL]
+    # That certificate's key can only be read by the user who installed OpenShell.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+
+  # Starts release candidates on this machine. It has the Docker socket, which is
+  # as good as root here, so it cannot run in a sandbox. No agent runs in it, and
+  # it has no way to reach OpenShell.
+  deployer:
+    build: *build
+    image: *image
+    restart: unless-stopped
+    command: ["node", "src/deploy.mjs"]
+    env_file: .env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - deployer:/work
+      - candidates:/candidates
+    cap_drop: [ALL]
+    # The Docker socket belongs to another group on the host.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  work:
+  deployer:
+  candidates:
+    # Candidates mount it by this name.
+    name: spark-dashboard-rc-socket

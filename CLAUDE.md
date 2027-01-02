@@ -57,6 +57,12 @@ Docker changes (`deploy/docker/Dockerfile`, `deploy/docker/docker-compose*.yml`)
 ./dev/docker-dev.sh --build-local   # buildx multi-stage build smoke test (no GPU)
 ```
 
+Factory changes (`factory/`, the agents that triage, review and implement):
+
+```bash
+cd factory && npm test
+```
+
 ## Dependencies — pick the latest stable
 
 When a dependency is **introduced or selected for the first time** — a crate, npm

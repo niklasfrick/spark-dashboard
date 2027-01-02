@@ -18,6 +18,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       installer: ${{ steps.filter.outputs.installer }}
       docker: ${{ steps.filter.outputs.docker }}
+      factory: ${{ steps.filter.outputs.factory }}
     steps:
       - uses: actions/checkout@v7
       - id: filter
@@ -46,6 +47,9 @@ jobs:
               - '.dockerignore'
               - 'src/**'
               - 'frontend/**'
+              - '.github/workflows/ci.yml'
+            factory:
+              - 'factory/**'
               - '.github/workflows/ci.yml'
 
   rust:
@@ -139,6 +143,48 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y systemd
           systemd-analyze verify deploy/host/systemd/spark-dashboard.service || \
             echo "(warnings above are OK on a CI host without the service user)"
+
+  factory:
+    name: Software factory
+    needs: changes
+    if: needs.changes.outputs.factory == 'true'
+    # The factory runs on a DGX Spark, which is arm64.
+    runs-on: ubuntu-26.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - run: npm test
+        working-directory: factory
+      - run: shellcheck factory/openshell/setup.sh factory/chromium.sh
+      # Publishes nothing. It proves that the pinned skills still download and
+      # that impeccable's engine runs, which the build itself checks.
+      - name: Build images
+        run: |
+          echo FACTORY_GITHUB_TOKEN=unused > factory/.env
+          docker compose -f factory/compose.yml build
+      # The version in factory/Dockerfile. It starts the gateway the way the
+      # package's systemd unit does, because a runner has no user session.
+      - name: Start OpenShell
+        env:
+          OPENSHELL_TELEMETRY_ENABLED: "false"
+        run: |
+          curl -fsSLO https://github.com/ai-openshell/openshell/releases/download/v0.1.12/openshell_0.1.12-1_arm64.deb
+          echo "9c16016e9d1857c99f09087af6bbf02424205b4e01cb6168a288ecaa810b489d  openshell_0.1.12-1_arm64.deb" | sha256sum --check
+          sudo dpkg --install openshell_0.1.12-1_arm64.deb
+          export OPENSHELL_LOCAL_TLS_DIR="$HOME/.local/state/openshell/tls"
+          openshell-gateway generate-certs --output-dir "$OPENSHELL_LOCAL_TLS_DIR" --server-san host.openshell.internal
+          nohup openshell-gateway > gateway.log 2>&1 &
+          for _ in $(seq 60); do grep -q "Gateway listener bound" gateway.log && break; sleep 2; done
+          openshell gateway add https://127.0.0.1:17670 --local --name openshell
+          openshell status
+          echo unused | factory/openshell/setup.sh api-key
+      - name: Check the sandboxes the agents get
+        run: docker compose -f factory/compose.yml run --rm factory node src/check.mjs --without-claude
+      - name: OpenShell's log
+        if: failure()
+        run: tail -n 200 gateway.log
 
   docker:
     name: Docker build (${{ matrix.arch }})
